@@ -1,0 +1,33 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Create Worktree",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/create_worktree.sh",
+      "args": ["${input:branchName}"],
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "new"
+      }
+    },
+    {
+      "label": "Remove Worktree",
+      "type": "shell",
+      "command": "${workspaceFolder}/scripts/remove_worktree.sh",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "new"
+      }
+    }
+  ],
+  "inputs": [
+    {
+      "id": "branchName",
+      "description": "Branch name for the worktree",
+      "type": "promptString"
+    }
+  ]
+}

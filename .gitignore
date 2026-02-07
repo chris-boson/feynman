@@ -4,3 +4,6 @@
 
 # Spec-kit generated commands (regenerated on container startup)
 .claude/commands/speckit.*.md
+
+# Git worktrees (local development artifacts)
+.worktrees/
