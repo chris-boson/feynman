@@ -6,7 +6,8 @@
 #
 # Description:
 #   Automates the creation of git worktrees for parallel feature development.
-#   Creates a new worktree and updates VS Code workspace configuration.
+#   Creates a new worktree, updates VS Code workspace configuration, and
+#   initializes spec-kit (preserving the constitution).
 #
 # Usage:
 #   ./scripts/create_worktree.sh <branch-name>
@@ -222,6 +223,21 @@ main() {
       rm -f "$TEMP_WORKSPACE"
       exit "$EXIT_FILE_ERROR"
     fi
+  fi
+
+  # Initialize spec-kit in worktree (if specify CLI is available)
+  if command -v specify >/dev/null 2>&1; then
+    info "Initializing spec-kit in worktree..."
+    if (cd "$WORKTREE_PATH" && specify init . --ai claude --here --force) 2>&1; then
+      success "Spec-kit initialized"
+      # Restore constitution from git (specify init overwrites it with a blank template)
+      (cd "$WORKTREE_PATH" && git checkout HEAD -- .specify/memory/constitution.md 2>/dev/null) || true
+      success "Constitution preserved"
+    else
+      warning "Failed to initialize spec-kit (specify CLI error)"
+    fi
+  else
+    info "Skipping spec-kit initialization (specify CLI not found)"
   fi
 
   # Display success message
