@@ -5,7 +5,7 @@
 **Status**: Draft
 **Input**: User description: "Under the scripts folder you find two scripts from another repository that help creating and removing git worktrees. Can you adapt it to this project and also add the commands to vscode tasks.json"
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Create Worktree for Parallel Development (Priority: P1)
 
@@ -63,7 +63,7 @@ As a developer using VS Code, I want to run the worktree scripts from the VS Cod
 - **Workspace file missing/malformed**: Abort with error (create script) or warn and skip workspace update (remove script)
 - **Worktree doesn't exist**: Abort with error message when attempting removal
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -99,7 +99,7 @@ As a developer using VS Code, I want to run the worktree scripts from the VS Cod
 - The `.worktrees/` directory pattern is acceptable for storing worktrees (vs sibling directories)
 - The workspace file path structure will be relative paths from the workspace file location
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

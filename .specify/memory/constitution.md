@@ -100,15 +100,16 @@ internet outage fails its users precisely when they need manual control.
 
 The following vendor integrations are in scope for the initial release:
 
-| Vendor | Category | API Type | Notes |
-|--------|----------|----------|-------|
-| **Kostal Solar** | Solar Inverter | REST (local) | Plenticore/PIKO inverters expose local REST API |
-| **MyPV** | Heating Rod | REST (local) | AC ELWA 2 / AC THOR; local Modbus or REST |
-| **Awair** | Air Quality | REST (cloud) | Awair Element; OAuth2 cloud API |
-| **Warema** | Blinds/Shading | REST (local) | WMS WebControl Pro; local REST API |
-| **Porsche** | Electric Vehicle | REST (cloud) | Porsche Connect API; OAuth2, rate-limited |
+| Vendor           | Category         | API Type     | Notes                                           |
+| ---------------- | ---------------- | ------------ | ----------------------------------------------- |
+| **Kostal Solar** | Solar Inverter   | REST (local) | Plenticore/PIKO inverters expose local REST API |
+| **MyPV**         | Heating Rod      | REST (local) | AC ELWA 2 / AC THOR; local Modbus or REST       |
+| **Awair**        | Air Quality      | REST (cloud) | Awair Element; OAuth2 cloud API                 |
+| **Warema**       | Blinds/Shading   | REST (local) | WMS WebControl Pro; local REST API              |
+| **Porsche**      | Electric Vehicle | REST (cloud) | Porsche Connect API; OAuth2, rate-limited       |
 
 **Integration Priority**:
+
 1. Kostal Solar — core energy production data
 2. MyPV — energy consumption/diversion visibility
 3. Awair Element — indoor environment monitoring
@@ -116,6 +117,7 @@ The following vendor integrations are in scope for the initial release:
 5. Porsche — EV charging status (stretch goal, complex OAuth)
 
 **Common Patterns**:
+
 - Local APIs (Kostal, MyPV, Warema): poll on local network, no cloud dependency
 - Cloud APIs (Awair, Porsche): require credential storage, handle rate limits, cache aggressively
 
@@ -123,19 +125,20 @@ The following vendor integrations are in scope for the initial release:
 
 **Recommended approach**: Progressive Web App (PWA) with Next.js
 
-| Layer | Technology | Rationale |
-|-------|------------|-----------|
-| **Framework** | Next.js 14+ (App Router) | React ecosystem, SSR for fast loads, API routes for backend |
-| **Language** | TypeScript | Type safety across frontend and backend |
-| **Styling** | Tailwind CSS + shadcn/ui | Rapid beautiful UI, consistent design system |
-| **State** | Zustand or TanStack Query | Lightweight, excellent for real-time data |
-| **Real-time** | Server-Sent Events | Simpler than WebSocket for unidirectional updates |
-| **Charts** | Recharts or Tremor | React-native charting, responsive |
-| **PWA** | next-pwa | Service worker, offline support, installable |
-| **Testing** | Vitest + Playwright | Fast unit tests, cross-browser E2E |
-| **Deployment** | Vercel or self-hosted | Edge functions, or Docker for home server |
+| Layer          | Technology                | Rationale                                                   |
+| -------------- | ------------------------- | ----------------------------------------------------------- |
+| **Framework**  | Next.js 14+ (App Router)  | React ecosystem, SSR for fast loads, API routes for backend |
+| **Language**   | TypeScript                | Type safety across frontend and backend                     |
+| **Styling**    | Tailwind CSS + shadcn/ui  | Rapid beautiful UI, consistent design system                |
+| **State**      | Zustand or TanStack Query | Lightweight, excellent for real-time data                   |
+| **Real-time**  | Server-Sent Events        | Simpler than WebSocket for unidirectional updates           |
+| **Charts**     | Recharts or Tremor        | React-native charting, responsive                           |
+| **PWA**        | next-pwa                  | Service worker, offline support, installable                |
+| **Testing**    | Vitest + Playwright       | Fast unit tests, cross-browser E2E                          |
+| **Deployment** | Vercel or self-hosted     | Edge functions, or Docker for home server                   |
 
 **Why PWA over Native App**:
+
 - Single codebase for desktop and mobile
 - No App Store approval delays for iteration
 - "Add to Home Screen" provides app-like experience on iPhone
@@ -143,6 +146,7 @@ The following vendor integrations are in scope for the initial release:
 - Can transition to React Native later if native features needed
 
 **Backend Considerations**:
+
 - API routes in Next.js handle vendor API proxying
 - Credentials stored server-side (never exposed to browser)
 - Local vendor APIs accessed from server running on home network
@@ -168,17 +172,20 @@ All design decisions, code reviews, and architectural choices MUST be evaluated 
 principles.
 
 **Amendment Process**:
+
 1. Propose changes via pull request to this file
 2. Changes require explicit approval from project maintainers
 3. Breaking changes (principle removal or redefinition) require migration plan
 4. Version increments follow semantic versioning (see below)
 
 **Versioning Policy**:
+
 - MAJOR: Backward-incompatible governance changes (principle removal, fundamental redefinition)
 - MINOR: New principles added, existing principles materially expanded
 - PATCH: Clarifications, wording improvements, typo fixes
 
 **Compliance Review**:
+
 - All PRs MUST reference applicable principles when introducing architectural changes
 - Deviations from principles MUST be documented with justification in plan.md Complexity Tracking
 - Periodic reviews (quarterly) to assess principle relevance and update as needed
