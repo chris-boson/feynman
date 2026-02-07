@@ -1,0 +1,6 @@
+# Spec-kit generated scaffold (regenerated on container startup)
+.specify/templates/
+.specify/scripts/
+
+# Spec-kit generated commands (regenerated on container startup)
+.claude/commands/speckit.*.md
