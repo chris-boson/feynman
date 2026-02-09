@@ -30,6 +30,9 @@ MIT License - see LICENSE file.
 - TypeScript 5.x (per constitution and existing scaffold) + Next.js 14+ (App Router), React 18, Zustand (state), Zod (validation) (004-integration-framework)
 - Local storage for configuration persistence (browser localStorage + server-side JSON file for credentials) (004-integration-framework)
 
+- TypeScript 5.7.2, Node.js 20.x LTS + Next.js 14.2.35 (App Router), React 18.3.1, Tailwind CSS 3.4.17, react-grid-layout (grid management) (003-dashboard-widgets)
+- localStorage for widget positions/sizes (with future backend API abstraction) (003-dashboard-widgets)
+
 - TypeScript 5.x, Node.js 20.x LTS + Next.js 14+ (App Router), React 18, Tailwind CSS 3.4+, shadcn/ui (001-project-scaffolding)
 - N/A (no persistent storage in scaffold; future features will add) (001-project-scaffolding)
 - Bash (POSIX-compatible with bash extensions) + git, jq (JSON processor) (002-worktree-scripts)
