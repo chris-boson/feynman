@@ -64,3 +64,4 @@ public/workbox-*.js.map
 *.log
 *.tmp
 *.swp
+.data/
