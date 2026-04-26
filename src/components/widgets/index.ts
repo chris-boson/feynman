@@ -6,6 +6,7 @@
 import { registerWidget } from './registry'
 import { PlaceholderWidget, PlaceholderIcon } from './PlaceholderWidget'
 import { ClockWidget, ClockIcon } from './ClockWidget'
+import { SolarWidget, SolarIcon } from './SolarWidget'
 
 // Register placeholder widget
 registerWidget({
@@ -33,6 +34,19 @@ registerWidget({
   category: 'info',
 })
 
+// Register solar widget
+registerWidget({
+  type: 'solar',
+  name: 'Solar Overview',
+  description: 'Live solar production, home consumption, grid, and battery from a Kostal integration',
+  icon: SolarIcon,
+  component: SolarWidget,
+  defaultSize: { w: 2, h: 3 },
+  minSize: { w: 2, h: 2 },
+  maxSize: { w: 4, h: 6 },
+  category: 'energy',
+})
+
 // Re-export registry functions
 export {
   registerWidget,
@@ -46,5 +60,6 @@ export {
 // Re-export widget components
 export { PlaceholderWidget, PlaceholderIcon } from './PlaceholderWidget'
 export { ClockWidget, ClockIcon } from './ClockWidget'
+export { SolarWidget, SolarIcon } from './SolarWidget'
 export { WidgetCard } from './WidgetCard'
 export { WidgetCatalog } from './WidgetCatalog'

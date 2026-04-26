@@ -112,6 +112,18 @@ class IntegrationManagerClass {
       instance.lastError = null
       this.notifyConnectionChange(id, 'connected')
 
+      // Wire polling state updates to the event bus
+      if ('onStateUpdate' in adapter) {
+        (adapter as BaseAdapter & { onStateUpdate: ((s: IntegrationState) => void) | null }).onStateUpdate = (state) => {
+          const stored = this.instances.get(id)
+          if (stored) {
+            stored.currentState = state
+            this.instances.set(id, stored)
+          }
+          this.notifyStateChange(id, state)
+        }
+      }
+
       return this.getInstanceOrThrow(id)
     } catch (error) {
       // T021: State transition - connecting → error

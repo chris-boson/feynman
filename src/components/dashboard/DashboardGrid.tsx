@@ -25,7 +25,8 @@ export function DashboardGrid({ isEditing = true }: DashboardGridProps) {
   const [GridComponent, setGridComponent] = useState<any>(null)
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
-  const widgets = useDashboardStore((state) => Object.values(state.widgets))
+  const widgetsMap = useDashboardStore((state) => state.widgets)
+  const widgets = Object.values(widgetsMap)
   const layouts = useDashboardStore((state) => state.layouts)
   const updateAllLayouts = useDashboardStore((state) => state.updateAllLayouts)
   const setCurrentBreakpoint = useDashboardStore(
@@ -43,9 +44,8 @@ export function DashboardGrid({ isEditing = true }: DashboardGridProps) {
     import('react-grid-layout').then((RGL) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const mod = RGL as any
-      const WidthProvider = mod.WidthProvider
-      const Responsive = mod.Responsive
-      setGridComponent(() => WidthProvider(Responsive))
+      // v2+: ResponsiveGridLayout is already width-aware; WidthProvider was removed
+      setGridComponent(() => mod.ResponsiveGridLayout ?? mod.default?.ResponsiveGridLayout)
       setMounted(true)
     })
 

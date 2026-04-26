@@ -194,7 +194,15 @@ export abstract class BaseAdapter<TConfig = unknown> {
   private inferFieldType(
     field: z.ZodTypeAny
   ): 'string' | 'number' | 'boolean' | 'url' | 'email' | 'select' {
-    const typeName = field._def?.typeName
+    // Unwrap ZodOptional and ZodDefault to reach the inner type
+    let inner = field
+    while (
+      inner._def?.typeName === 'ZodOptional' ||
+      inner._def?.typeName === 'ZodDefault'
+    ) {
+      inner = inner._def.innerType
+    }
+    const typeName = inner._def?.typeName
 
     if (typeName === 'ZodNumber') return 'number'
     if (typeName === 'ZodBoolean') return 'boolean'
@@ -202,7 +210,7 @@ export abstract class BaseAdapter<TConfig = unknown> {
 
     // Check for URL or email refinements in string types
     if (typeName === 'ZodString') {
-      const checks = (field as z.ZodString)._def?.checks ?? []
+      const checks = (inner as z.ZodString)._def?.checks ?? []
       for (const check of checks) {
         if (check.kind === 'url') return 'url'
         if (check.kind === 'email') return 'email'
