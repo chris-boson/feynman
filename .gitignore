@@ -6,6 +6,9 @@
 .claude/commands/speckit.*.md
 .claude/skills/speckit*
 .specify/*
+
+.playwright-mcp/*
+*.png
 # Git worktrees (local development artifacts)
 .worktrees/
 

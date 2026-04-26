@@ -20,6 +20,7 @@ export type WidgetType =
   | 'notes'
   | 'todo'
   | 'placeholder'
+  | 'solar'
 
 /**
  * Widget category for catalog organization.

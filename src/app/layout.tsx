@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
+import { AppNav } from '@/components/layout/AppNav'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -38,7 +39,10 @@ export default function RootLayout({
       <head>
         <link rel="apple-touch-icon" href="/icons/icon-192x192.svg" />
       </head>
-      <body className={inter.className}>{children}</body>
+      <body className={inter.className}>
+        <AppNav />
+        {children}
+      </body>
     </html>
   )
 }

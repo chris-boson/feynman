@@ -1,0 +1,1 @@
+export { KostalAdapter } from './adapter'
