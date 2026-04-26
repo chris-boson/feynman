@@ -4,6 +4,9 @@ import { updateIntegrationSchema, IntegrationError } from '@/lib/integrations/ty
 // Import to trigger adapter registration
 import '@/lib/integrations/adapters'
 
+// Force Node.js runtime for file system access in storage
+export const runtime = 'nodejs'
+
 interface RouteParams {
   params: Promise<{ id: string }>
 }

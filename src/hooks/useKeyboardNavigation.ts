@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef } from 'react'
 import { useDashboardStore } from '@/stores/dashboard-store'
-import type { Breakpoint, WidgetLayout, ResponsiveLayouts } from '@/lib/widget-types'
+import type { WidgetLayout } from '@/lib/widget-types'
 
 interface UseKeyboardNavigationOptions {
   enabled?: boolean
@@ -15,7 +15,6 @@ interface UseKeyboardNavigationOptions {
 export function useKeyboardNavigation({ enabled = true }: UseKeyboardNavigationOptions = {}) {
   const focusedWidgetRef = useRef<string | null>(null)
 
-  const widgets = useDashboardStore((state) => state.widgets)
   const layouts = useDashboardStore((state) => state.layouts)
   const currentBreakpoint = useDashboardStore((state) => state.currentBreakpoint)
   const removeWidget = useDashboardStore((state) => state.removeWidget)

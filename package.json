@@ -4,9 +4,9 @@
   "private": true,
   "description": "Feynman Home Dashboard - Progressive Web App",
   "scripts": {
-    "dev": "next dev --turbo",
+    "dev": "next dev --turbo -p 3034",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 3034",
     "lint": "next lint",
     "format": "prettier --write .",
     "test": "vitest",
@@ -31,9 +31,9 @@
     "next": "^14.2.35",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-"react-grid-layout": "^2.2.2",
+    "react-grid-layout": "^2.2.2",
     "tailwind-merge": "^2.5.5",
-    "zod": "^4.3.6",
+    "zod": "^3.25.76",
     "zustand": "^5.0.11"
   },
   "devDependencies": {

@@ -4,6 +4,9 @@ import { createIntegrationSchema, IntegrationError } from '@/lib/integrations/ty
 // Import to trigger adapter registration
 import '@/lib/integrations/adapters'
 
+// Force Node.js runtime for file system access in storage
+export const runtime = 'nodejs'
+
 /**
  * GET /api/integrations
  *

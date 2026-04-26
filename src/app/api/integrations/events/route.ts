@@ -5,6 +5,9 @@ import { IntegrationEvent } from '@/lib/integrations/types'
 // Import to trigger adapter registration
 import '@/lib/integrations/adapters'
 
+// Force Node.js runtime for file system access in storage
+export const runtime = 'nodejs'
+
 /**
  * GET /api/integrations/events
  *

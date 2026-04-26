@@ -41,13 +41,6 @@ function generateWidgetId(type: WidgetType): string {
   return `${type}-${timestamp}-${random}`
 }
 
-// Grid column counts per breakpoint
-const BREAKPOINT_COLS: Record<Breakpoint, number> = {
-  lg: 12,
-  md: 10,
-  sm: 6,
-  xs: 4,
-}
 
 // =============================================================================
 // Store
