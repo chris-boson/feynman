@@ -17,12 +17,6 @@ function stubFetch(status: number, body: unknown) {
 }
 
 describe('HistoryPanel', () => {
-  it('says the heating rod has no history', async () => {
-    stubFetch(200, { date: '2026-11-14', rows: [] })
-    render(<HistoryPanel today="2026-11-15" />)
-    expect(screen.getByText(/heating rod keeps no history/i)).toBeTruthy()
-  })
-
   it('shows an empty state for a day without log rows', async () => {
     stubFetch(200, { date: '2026-11-15', rows: [] })
     render(<HistoryPanel today="2026-11-15" />)
@@ -35,7 +29,7 @@ describe('HistoryPanel', () => {
     await waitFor(() => expect(screen.getByText(/not connected/i)).toBeTruthy())
   })
 
-  it('renders the chart and totals table when rows arrive', async () => {
+  it('renders the chart when rows arrive', async () => {
     stubFetch(200, {
       date: '2026-11-15',
       rows: [
@@ -45,6 +39,5 @@ describe('HistoryPanel', () => {
     })
     render(<HistoryPanel today="2026-11-15" />)
     await waitFor(() => expect(screen.getByTestId('chart')).toBeTruthy())
-    expect(screen.getByRole('table')).toBeTruthy()
   })
 })

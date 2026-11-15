@@ -10,6 +10,9 @@ export const REAL_LIVE_DATA: ProcessDataResponse[] = [
       { id: 'HomePv_P', value: 1376 },
       { id: 'HomeGrid_P', value: 446 },
       { id: 'HomeBat_P', value: 0 },
+      { id: 'PV2Bat_P', value: 4 },
+      { id: 'Grid2Bat_P', value: 0 },
+      { id: 'Bat2Grid_P', value: 0 },
     ],
   },
   { moduleid: 'devices:local:pv1', processdata: [{ id: 'P', value: 1425.4 }] },
@@ -19,6 +22,7 @@ export const REAL_LIVE_DATA: ProcessDataResponse[] = [
     processdata: [
       { id: 'SoC', value: 5 },
       { id: 'P', value: -1 },
+      { id: 'WorkCapacity', value: 8759.9998474121 },
     ],
   },
 ]

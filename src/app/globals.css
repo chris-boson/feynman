@@ -58,16 +58,30 @@
   }
 }
 
-/* Energy history series (validated categorical slots 1-4, light and dark steps). */
+/* Energy series colours (validated categorical slots). Dark mode is out of scope. */
 :root {
   --energy-grid: #2a78d6;
   --energy-from-pv: #eb6834;
   --energy-battery: #1baf7a;
   --energy-solar: #eda100;
+  --energy-house: #64748b;
 }
-.dark {
-  --energy-grid: #3987e5;
-  --energy-from-pv: #d95926;
-  --energy-battery: #199e70;
-  --energy-solar: #c98500;
+
+/* Dashes run from source to target; the line weight carries the power. */
+.flow-line {
+  stroke-dasharray: 14 9;
+  animation: flow-dash 1.1s linear infinite;
+}
+.flow-line-est {
+  stroke-opacity: 0.5;
+}
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -23;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-line {
+    animation: none;
+  }
 }

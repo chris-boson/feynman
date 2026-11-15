@@ -20,3 +20,13 @@ export function shiftDate(date: string, days: number): string {
 export function berlinTime(ms: number): string {
   return new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(ms)
 }
+
+/** "14:02" for today (Berlin), "Sat 14:02" within a week, else "12 Nov 14:02". */
+export function berlinClock(iso: string, now: number = Date.now()): string {
+  const ms = Date.parse(iso)
+  const time = berlinTime(ms)
+  if (berlinDate(new Date(ms)) === berlinDate(new Date(now))) return time
+  const opts: Intl.DateTimeFormatOptions =
+    now - ms < 6 * 86400000 ? { weekday: 'short' } : { day: 'numeric', month: 'short' }
+  return `${new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', ...opts }).format(ms)} ${time}`
+}

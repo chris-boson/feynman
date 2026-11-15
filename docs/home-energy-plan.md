@@ -42,10 +42,11 @@ The owner reviewed the first version on 2026-11-15 and overruled the earlier def
 ## Current state
 
 - **Stack:** Next.js 14.2 App Router, React 18, TypeScript, Tailwind, Zod, recharts, Vitest. Dev server: `npm run dev` on port 3034.
-- **Config:** `feynman.config.json` (git-ignored; `FEYNMAN_CONFIG` overrides the path): `devices.<adapterId>` blocks plus owner settings `car.minChargeW` (default 4100), `car.detectAboveW` (default 3000, must be below `minChargeW`), `house.baseLoadW` (default 500). Parsed by `src/lib/config.ts`; settings schema in `src/lib/settings.ts`.
+- **Config:** `feynman.config.json` (git-ignored; `FEYNMAN_CONFIG` overrides the path): `devices.<adapterId>` blocks plus owner settings `car.minChargeW` (default 4100), `car.detectAboveW` (default 3800, must be below `minChargeW`), `house.baseLoadW` (default 250). Parsed by `src/lib/config.ts`; settings schema in `src/lib/settings.ts`.
 - **Devices:** `src/lib/integrations/adapters/index.ts` maps config block names to adapter factories (`kostal`, `mypv`). `runtime.ts` connects each, retries a failed connect forever (5 s doubling to 60 s), marks a device offline when no state has arrived for three poll intervals (at least 30 s), and tears down and reconnects after two minutes offline. `server.ts` holds the one runtime on `globalThis` and `instrumentation.ts` starts it at server start.
 - **API:** `GET /api/snapshot`, `GET /api/stream` (SSE), `GET /api/energy/history?date=`.
-- **UI:** the energy page at `/` (`src/components/energy/`), fed by `useHome()` from the SSE stream.
+- **UI:** one page at `/` (`EnergyPage` → `EnergyView`), fed by `useHome()` from the SSE stream. Top: a one-sentence situation (`now.ts`) and a small device-health line. Then an SVG flow diagram (solar, grid, battery, house; heating rod and car hang off the house; line weight = power, dashes run in the flow direction, the car line is dashed and marked est.), the spare-solar-for-the-car indicator (`surplus.ts`), one row of today's totals (`today.ts`), then history. Offline devices grey their nodes and say since when.
+- **Pure logic:** `src/lib/energy/` — `now.ts` (directions, links, sentence, balance check), `surplus.ts`, `car.ts` (live inference and night-block detection), `today.ts`, `format.ts`, `dates.ts`.
 - **Old data:** `.data/integrations.json` from the removed CRUD framework is no longer read; it is left on disk.
 
 ## Verified facts
@@ -126,15 +127,22 @@ Settings (`GET /api/v1/settings` lists ids with access level; values via `POST /
 - Pollers only report successes, so a device that drops out is detected by the age of its last state, not by an error.
 - Turbopack prints a TP1004 warning on every request for an `fs` call whose path has no constant part; file paths therefore end in a literal `.json`.
 
+- Feed-in: `Yield − EnergyHomePv − EnergyHomeBat` reproduces the inverter's own-consumption rate at day, year and lifetime level; `gridFeedInTodayWh` uses it. Bought: `EnergyHomeGrid + EnergyChargeGrid` (the battery is sometimes charged from the grid: 1.5 kWh in November so far).
+- Per interval, `HC3 P + max(0, −(AC1 P + AC2 P + AC3 P))` integrates to within 0.12 % of `EnergyHomeGrid + EnergyChargeGrid` (Nov 1–15). Negative AC power is the inverter drawing from the grid to charge the battery (matches `EnergyChargeInvIn`).
+- Battery usable capacity: `devices:local:battery` `WorkCapacity` = 8760 Wh.
+- Live flow splits `PV2Bat_P`, `Grid2Bat_P`, `Bat2Grid_P` exist in `devices:local` and are used for the diagram's lines.
+- House load (`SH1 P`, Nov 1–15): median about 220 W at every hour; night blocks at 8.3–8.6 kW between 00:00 and 05:00 (car); daytime peaks up to 3.5 kW (one 4.2 kW spike), cause unknown. Hence `car.detectAboveW` default 3800 and `house.baseLoadW` default 250.
+- The dev server must be started from a shell: a server launched by the desktop app's preview tool could not reach the LAN devices (macOS local-network permission).
+
 ## Unverified (do not build on these without checking)
 
 | Item | How to settle it |
 |---|---|
 | Meaning of digits `1` and `2` in `Battery:TimeControl:Conf*` | Owner sets one time window in the Kostal web UI; read the value back. |
 | Write call for settings (believed `PUT /api/v1/settings` with `[{moduleid, settings: [{id, value}]}]`) | Read the `pykoplenti` source before the first write. |
-| `Grid_P` negative = export | Observe on a sunny day, or compare with the per-phase powermeter values. |
-| `Home_P` includes the heating rod and the car | The rod read 0 W during probing. Check that `Home_P` steps up by the rod's `power` when it runs. The house split on `/energy` depends on this. |
-| Grid feed-in today. The existing formula `Yield − EnergyHomePv − EnergyChargePv` gives −272 Wh on the sample above, so it is wrong. | Candidate: `Yield − EnergyHomePv − EnergyHomeBat` (1.8 Wh on the sample, consistent with the 99.8 % own-consumption rate). Confirm on a day with real export against the Kostal web UI. |
+| `Grid_P` negative = export | Observe on a sunny day with real export. 2026-11-15 afternoon: `Grid_P` −63 W while the rod's own reading of the same meter was −10 W, and the per-phase powermeter values are signed (L1 −35 W, L2 +190 W, L3 −154 W). Consistent with the assumption but too small to settle it. The page shows any power that does not balance as "… unaccounted" under the house, so a wrong sign shows up as a large odd number. |
+| `Home_P` includes the heating rod and the car | The rod read 0 W during every probe so far. Check that `Home_P` steps up by the rod's `power` when it runs. The night log shows `SH1 P` (= `Home_P`) at about 8.4 kW while the car charges, so the car is very likely inside it. The page shows "other" = house − rod − car estimate unclamped, so a rod outside `Home_P` shows as a negative "other". |
+| A per-interval feed-in series from the log | Candidate `AC1 P + AC2 P + AC3 P − HC1 P − HC2 P`, clamped at 0. November 1–15: 1525 Wh against 1321 Wh from the stats formula (+15 %); unclamped −202 Wh. Feed-in is a small difference of large numbers this month, so a 0.4 % error in `HC2` swamps it. Not shown in the history. Re-check over a summer month or a whole year. |
 | Heating rod scales: `temp1` and `ww1target` in tenths of °C (595 → 59.5 °C), `power` in W | Owner compares with the device display. |
 | Heating rod `status` codes and any control endpoint (`/control.html?…`) | Only documented for other my-PV models. Needs the AC ELWA-E controls document. |
 | `CO2Saving` unit (looks like grams) | Compare with the Kostal web UI. |

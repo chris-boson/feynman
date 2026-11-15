@@ -19,12 +19,12 @@ const PV_MODULE_IDS = ['devices:local:pv1', 'devices:local:pv2']
 const LIVE_MODULES = [
   {
     moduleid: 'devices:local',
-    processdataids: ['Grid_P', 'Home_P', 'HomePv_P', 'HomeBat_P', 'HomeGrid_P'],
+    processdataids: ['Grid_P', 'Home_P', 'HomePv_P', 'HomeBat_P', 'HomeGrid_P', 'PV2Bat_P', 'Grid2Bat_P', 'Bat2Grid_P'],
   },
   ...PV_MODULE_IDS.map((moduleid) => ({ moduleid, processdataids: ['P'] })),
   {
     moduleid: 'devices:local:battery',
-    processdataids: ['SoC', 'P'],
+    processdataids: ['SoC', 'P', 'WorkCapacity'],
   },
 ]
 
@@ -40,6 +40,9 @@ const STATS_MODULES = [
     processdataids: STATS_NAMES.map((name) => `Statistic:${name}:Day`),
   },
 ]
+
+const diffOrNull = (first: number | null, ...rest: (number | null)[]): number | null =>
+  first === null || rest.some((v) => v === null) ? null : rest.reduce<number>((acc, v) => acc - (v as number), first)
 
 const sumOrNull = (values: (number | null)[]): number | null =>
   values.some((v) => v !== null) ? values.reduce<number>((acc, v) => acc + (v ?? 0), 0) : null
@@ -200,9 +203,13 @@ export class KostalAdapter extends BaseAdapter<KostalConfig> {
       homeFromPvW: getField(localModule, 'HomePv_P'),
       homeFromBatteryW: getField(localModule, 'HomeBat_P'),
       homeFromGridW: getField(localModule, 'HomeGrid_P'),
+      pvToBatteryW: getField(localModule, 'PV2Bat_P'),
+      gridToBatteryW: getField(localModule, 'Grid2Bat_P'),
+      batteryToGridW: getField(localModule, 'Bat2Grid_P'),
       gridPowerW,
       batterySoC,
       batteryPowerW,
+      batteryCapacityWh: hasBatteryModule ? getField(batteryModule, 'WorkCapacity') : null,
       batteryInstalled,
       unavailableFields,
       energyStats,
@@ -224,8 +231,13 @@ export class KostalAdapter extends BaseAdapter<KostalConfig> {
       homeFromPvTodayWh: get('EnergyHomePv'),
       homeFromBatteryTodayWh: get('EnergyHomeBat'),
       homeFromGridTodayWh: get('EnergyHomeGrid'),
-      gridFeedInTodayWh: null,
+      // Reproduces the inverter's own-consumption rate at day, year and lifetime level.
+      gridFeedInTodayWh: diffOrNull(get('Yield'), get('EnergyHomePv'), get('EnergyHomeBat')),
+      gridImportTodayWh: get('EnergyHomeGrid') === null || get('EnergyChargeGrid') === null
+        ? null
+        : (get('EnergyHomeGrid') as number) + (get('EnergyChargeGrid') as number),
       batteryChargeTodayWh: sumOrNull([get('EnergyChargePv'), get('EnergyChargeGrid')]),
+      batteryFromGridTodayWh: get('EnergyChargeGrid'),
       batteryDischargeTodayWh: get('EnergyDischarge'),
       autarkyPercent: get('Autarky'),
       ownConsumptionRatePercent: get('OwnConsumptionRate'),

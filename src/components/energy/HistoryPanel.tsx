@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import type { LogRow } from '@/lib/integrations/adapters/kostal/logdata'
-import { dailyTotals, toChartPoints } from '@/lib/energy/history-chart'
+import { toChartPoints } from '@/lib/energy/history-chart'
 import { berlinDate, shiftDate } from '@/lib/energy/dates'
-import { formatWh } from '@/lib/energy/format'
 import { HistoryChart } from './HistoryChart'
 
 type Load = { kind: 'loading' } | { kind: 'error'; message: string } | { kind: 'ready'; rows: LogRow[] }
@@ -36,7 +35,6 @@ export function HistoryPanel({ today: todayProp }: { today?: string }) {
     }
   }, [date])
 
-  const totals = load.kind === 'ready' ? dailyTotals(load.rows) : null
 
   return (
     <section className="rounded-lg border border-border bg-card p-4 text-card-foreground">
@@ -76,33 +74,11 @@ export function HistoryPanel({ today: todayProp }: { today?: string }) {
       {load.kind === 'ready' && load.rows.length === 0 && (
         <p className="text-sm text-muted-foreground">No log data for this day.</p>
       )}
-      {load.kind === 'ready' && load.rows.length > 0 && totals && (
+      {load.kind === 'ready' && load.rows.length > 0 && (
         <>
           <HistoryChart points={toChartPoints(load.rows)} />
-          <table className="mt-3 w-full text-sm">
-            <caption className="sr-only">Energy totals for the day</caption>
-            <tbody className="tabular-nums">
-              {[
-                ['Solar production', totals.solarWh],
-                ['House', totals.houseWh],
-                ['from solar', totals.fromPvWh],
-                ['from battery', totals.fromBatteryWh],
-                ['from grid', totals.fromGridWh],
-              ].map(([label, wh]) => (
-                <tr key={label as string} className="border-b border-border last:border-0">
-                  <th scope="row" className="py-1 text-left font-normal text-muted-foreground">
-                    {label}
-                  </th>
-                  <td className="py-1 text-right">{formatWh(wh as number)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
         </>
       )}
-      <p className="mt-2 text-xs text-muted-foreground">
-        From the inverter&apos;s 5-minute log. The heating rod keeps no history, so it is not shown here.
-      </p>
     </section>
   )
 }

@@ -8,8 +8,8 @@ export interface HomeView {
   devices: Record<string, DeviceSnapshot>
   settings: OwnerSettings | null
   configError: string | null
-  /** False until the first snapshot arrives and whenever the server stream is down. */
-  live: boolean
+  /** True while the server stream is up; false after it dropped; null before the first snapshot. */
+  live: boolean | null
   now: number
 }
 
@@ -23,7 +23,7 @@ export function useHome(): HomeView {
   const [devices, setDevices] = useState<Record<string, DeviceSnapshot>>({})
   const [settings, setSettings] = useState<OwnerSettings | null>(null)
   const [configError, setConfigError] = useState<string | null>(null)
-  const [live, setLive] = useState(false)
+  const [live, setLive] = useState<boolean | null>(null)
   const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
@@ -40,7 +40,7 @@ export function useHome(): HomeView {
       setDevices((prev) => ({ ...prev, [d.id]: d }))
     })
     // EventSource reconnects on its own and the server resends a full snapshot.
-    es.onerror = () => setLive(false)
+    es.onerror = () => setLive((prev) => (prev === null ? null : false))
     return () => es.close()
   }, [])
 

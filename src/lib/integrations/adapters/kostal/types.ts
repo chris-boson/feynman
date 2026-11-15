@@ -30,9 +30,12 @@ export interface KostalEnergyStats {
   homeFromPvTodayWh: number | null
   homeFromBatteryTodayWh: number | null
   homeFromGridTodayWh: number | null
-  // Null until a formula is confirmed on a day with real export (see docs/home-energy-plan.md, Unverified).
+  // Yield - EnergyHomePv - EnergyHomeBat.
   gridFeedInTodayWh: number | null
+  // EnergyHomeGrid + EnergyChargeGrid: everything bought, including grid charging of the battery.
+  gridImportTodayWh: number | null
   batteryChargeTodayWh: number | null
+  batteryFromGridTodayWh: number | null
   batteryDischargeTodayWh: number | null
   autarkyPercent: number | null
   ownConsumptionRatePercent: number | null
@@ -47,11 +50,16 @@ export interface KostalState extends IntegrationState {
   homeFromPvW: number | null
   homeFromBatteryW: number | null
   homeFromGridW: number | null
+  pvToBatteryW: number | null
+  gridToBatteryW: number | null
+  batteryToGridW: number | null
   // Positive = import from grid (verified); negative = export (inferred).
   gridPowerW: number | null
   batterySoC: number | null
   // Positive = discharging (verified against HomeBat_P); negative = charging.
   batteryPowerW: number | null
+  // WorkCapacity: usable energy at 100 % SoC.
+  batteryCapacityWh: number | null
   batteryInstalled: boolean
   unavailableFields: string[]
   energyStats: KostalEnergyStats | null

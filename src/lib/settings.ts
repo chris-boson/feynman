@@ -7,13 +7,13 @@ export const ownerSettingsSchema = z
         // The charger cannot go below about 4 kW; at night it draws about 8.4 kW.
         minChargeW: z.number().positive().default(4100),
         // House load minus heating rod above this is taken as "car charging" until the car has an adapter.
-        detectAboveW: z.number().positive().default(3000),
+        detectAboveW: z.number().positive().default(3800),
       })
       .default({}),
     house: z
       .object({
         // Typical load without car and heating rod; only used to estimate the car's share.
-        baseLoadW: z.number().nonnegative().default(500),
+        baseLoadW: z.number().nonnegative().default(250),
       })
       .default({}),
   })

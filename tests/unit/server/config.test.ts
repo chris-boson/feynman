@@ -13,7 +13,7 @@ describe('parseConfig', () => {
     )
     expect(cfg.devices.map((d) => d.id)).toEqual(['kostal', 'mypv'])
     expect(cfg.devices[0].config).toMatchObject({ host: '192.168.1.10', password: '' })
-    expect(cfg.settings).toEqual({ car: { minChargeW: 4100, detectAboveW: 3000 }, house: { baseLoadW: 500 } })
+    expect(cfg.settings).toEqual({ car: { minChargeW: 4100, detectAboveW: 3800 }, house: { baseLoadW: 250 } })
   })
 
   it('keeps owner settings from the file', () => {

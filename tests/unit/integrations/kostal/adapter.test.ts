@@ -151,6 +151,14 @@ describe('KostalAdapter fetchState field mapping', () => {
     expect(state.homeFromGridW).toBe(446)
   })
 
+  it('maps the battery capacity and the battery-to/from-grid and PV-to-battery flows', async () => {
+    const state = (await adapter.fetchState()) as KostalState
+    expect(state.batteryCapacityWh).toBeCloseTo(8760, 0)
+    expect(state.pvToBatteryW).toBe(4)
+    expect(state.gridToBatteryW).toBe(0)
+    expect(state.batteryToGridW).toBe(0)
+  })
+
   it('maps Grid_P to gridPowerW (positive = import)', async () => {
     const state = await adapter.fetchState()
     expect(state.gridPowerW).toBe(444)
@@ -389,9 +397,39 @@ describe('KostalAdapter energy statistics', () => {
     expect(stats.ownConsumptionRatePercent).toBeCloseTo(99.8)
   })
 
-  it('leaves grid feed-in null until its formula is confirmed', async () => {
+  it('derives feed-in as Yield - EnergyHomePv - EnergyHomeBat (matches the own-consumption rate)', async () => {
+    const stats = ((await adapter.fetchState()) as KostalState).energyStats!
+    expect(stats.gridFeedInTodayWh).toBeCloseTo(956.7 - 947.3 - 7.6)
+  })
+
+  it('splits battery charging by source and counts grid charging as bought', async () => {
+    vi.mocked(fetchProcessData).mockImplementation((_, __, modules) => {
+      const isStats = modules.some((m) => m.moduleid === 'scb:statistic:EnergyFlow')
+      const extra = [{ id: 'Statistic:EnergyChargeGrid:Day', value: 120 }]
+      return Promise.resolve(
+        isStats
+          ? [{ ...REAL_STATS_DATA[0], processdata: [...REAL_STATS_DATA[0].processdata, ...extra] }]
+          : REAL_LIVE_DATA
+      )
+    })
+    const stats = ((await adapter.fetchState()) as KostalState).energyStats!
+    expect(stats.batteryFromGridTodayWh).toBe(120)
+    expect(stats.batteryChargeTodayWh).toBeCloseTo(281.1 + 120)
+    expect(stats.gridImportTodayWh).toBeCloseTo(34529.5 + 120)
+  })
+
+  it('leaves derived totals null when an input is missing', async () => {
+    vi.mocked(fetchProcessData).mockImplementation((_, __, modules) => {
+      const isStats = modules.some((m) => m.moduleid === 'scb:statistic:EnergyFlow')
+      return Promise.resolve(
+        isStats
+          ? [{ moduleid: 'scb:statistic:EnergyFlow', processdata: [{ id: 'Statistic:Yield:Day', value: 10 }] }]
+          : REAL_LIVE_DATA
+      )
+    })
     const stats = ((await adapter.fetchState()) as KostalState).energyStats!
     expect(stats.gridFeedInTodayWh).toBeNull()
+    expect(stats.gridImportTodayWh).toBeNull()
   })
 
   it('sets energyStats to null when scb:statistic:EnergyFlow fetch fails', async () => {
