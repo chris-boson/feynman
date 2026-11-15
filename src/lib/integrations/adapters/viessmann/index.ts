@@ -1,0 +1,1 @@
+export { ViessmannAdapter } from './adapter'
