@@ -5,7 +5,7 @@ import { existsSync, unlinkSync, mkdirSync } from 'fs'
 import { dirname } from 'path'
 
 describe('IntegrationStorage', () => {
-  const testStoragePath = './.data/test-integrations.json'
+  const testStoragePath = process.env.INTEGRATION_STORAGE_PATH!.replace(/integrations\.json$/, 'storage-test.json')
 
   beforeEach(() => {
     // Set test storage path

@@ -1,22 +1,25 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
 import type { WidgetProps } from '@/lib/widget-types'
+import { useIntegrationState } from '@/hooks/useIntegrationState'
+import type { KostalState } from '@/lib/integrations/adapters/kostal/types'
 
-interface SolarState {
-  solarProductionW: number | null
-  homeConsumptionW: number | null
-  gridPowerW: number | null
-  batterySoC: number | null
-  batteryPowerW: number | null
-  batteryInstalled: boolean
-}
+type SolarState = Pick<
+  KostalState,
+  'solarProductionW' | 'homeConsumptionW' | 'gridPowerW' | 'batterySoC' | 'batteryPowerW' | 'batteryInstalled' | 'energyStats' | 'lastUpdated'
+>
 
 function fmt(watts: number | null): string {
   if (watts === null) return '—'
   const abs = Math.abs(watts)
   if (abs >= 1000) return `${(Math.abs(watts) / 1000).toFixed(2)} kW`
   return `${Math.abs(Math.round(watts))} W`
+}
+
+function fmtEnergy(wh: number | null): string {
+  if (wh === null) return '—'
+  if (wh >= 1000) return `${(wh / 1000).toFixed(2)} kWh`
+  return `${Math.round(wh)} Wh`
 }
 
 type Badge = { label: string; color: 'green' | 'blue' | 'amber' | 'muted' }
@@ -42,44 +45,14 @@ function Row({ label, value, badge }: { label: string; value: string; badge?: Ba
 }
 
 export function SolarWidget({ widget }: WidgetProps) {
-  const instanceId = widget.config.instanceId as string | undefined
-  const [state, setState] = useState<SolarState | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const esRef = useRef<EventSource | null>(null)
+  const { state, status, stale, error } = useIntegrationState<SolarState>('kostal', {
+    instanceId: widget.config.instanceId as string | undefined,
+  })
 
-  useEffect(() => {
-    if (!instanceId) {
-      setError('No integration selected')
-      return
-    }
-
-    const es = new EventSource(`/api/integrations/events?integrationIds=${instanceId}`)
-    esRef.current = es
-
-    es.addEventListener('state_update', (e: MessageEvent) => {
-      try {
-        const data = JSON.parse(e.data)
-        setState(data.payload as SolarState)
-        setError(null)
-      } catch {}
-    })
-
-    es.addEventListener('connection_changed', (e: MessageEvent) => {
-      try {
-        const data = JSON.parse(e.data)
-        if (data.payload?.status === 'error') setError('Integration disconnected')
-      } catch {}
-    })
-
-    es.onerror = () => setError('Connection lost')
-
-    return () => { es.close(); esRef.current = null }
-  }, [instanceId])
-
-  if (!instanceId) {
+  if (status === 'missing') {
     return (
       <div className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
-        Configure an integration in widget settings
+        No solar integration connected
       </div>
     )
   }
@@ -88,6 +61,14 @@ export function SolarWidget({ widget }: WidgetProps) {
     return (
       <div className="flex h-full items-center justify-center p-4 text-center text-sm text-destructive">
         {error}
+      </div>
+    )
+  }
+
+  if (!state && (status === 'error' || status === 'disconnected')) {
+    return (
+      <div className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
+        Solar integration offline
       </div>
     )
   }
@@ -119,7 +100,8 @@ export function SolarWidget({ widget }: WidgetProps) {
     : undefined
 
   return (
-    <div className="flex h-full flex-col p-4">
+    <div className={`flex h-full flex-col p-4 ${stale ? 'opacity-60' : ''}`}>
+      {stale && <p className="mb-1 text-xs text-amber-600 dark:text-amber-400">Stale — no update for a while</p>}
       <Row label="Solar" value={fmt(state.solarProductionW)} />
       <Row label="Home" value={fmt(state.homeConsumptionW)} />
       <Row label="Grid" value={fmt(state.gridPowerW)} badge={gridBadge} />
@@ -127,6 +109,18 @@ export function SolarWidget({ widget }: WidgetProps) {
         <>
           <Row label="Battery" value={fmt(state.batteryPowerW)} badge={batBadge} />
           <Row label="Battery SoC" value={state.batterySoC !== null ? `${Math.round(state.batterySoC)}%` : '—'} />
+        </>
+      )}
+      {state.energyStats && (
+        <>
+          <div className="mt-2 border-t border-border pt-2">
+            <Row label="Solar today" value={fmtEnergy(state.energyStats.solarTodayWh)} />
+            <Row label="Yield today" value={fmtEnergy(state.energyStats.yieldTodayWh)} />
+            <Row label="Consumed today" value={fmtEnergy(state.energyStats.homeConsumptionTodayWh)} />
+            {state.energyStats.autarkyPercent !== null && (
+              <Row label="Autarky" value={`${Math.round(state.energyStats.autarkyPercent)}%`} />
+            )}
+          </div>
         </>
       )}
     </div>

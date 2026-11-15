@@ -11,6 +11,7 @@ import {
   IntegrationInstance,
   IntegrationState,
 } from './types'
+import { globalSingleton } from './singleton'
 
 /**
  * Manages integration instances and their connection lifecycle.
@@ -104,6 +105,11 @@ class IntegrationManagerClass {
 
     try {
       const validatedConfig = (adapter as BaseAdapter & { _validatedConfig?: unknown })._validatedConfig
+      adapter.onStateUpdate = (state) => {
+        const stored = this.instances.get(id)
+        if (stored) stored.currentState = state
+        this.notifyStateChange(id, state)
+      }
       await adapter.connect(validatedConfig)
 
       // T021: State transition - connecting → connected
@@ -111,18 +117,8 @@ class IntegrationManagerClass {
       instance.lastConnected = new Date()
       instance.lastError = null
       this.notifyConnectionChange(id, 'connected')
-
-      // Wire polling state updates to the event bus
-      if ('onStateUpdate' in adapter) {
-        (adapter as BaseAdapter & { onStateUpdate: ((s: IntegrationState) => void) | null }).onStateUpdate = (state) => {
-          const stored = this.instances.get(id)
-          if (stored) {
-            stored.currentState = state
-            this.instances.set(id, stored)
-          }
-          this.notifyStateChange(id, state)
-        }
-      }
+      // Stores wasConnected=true so the integration is restored at the next server start.
+      this.persistInstance(id)
 
       return this.getInstanceOrThrow(id)
     } catch (error) {
@@ -157,6 +153,8 @@ class IntegrationManagerClass {
     // T021: State transition → disconnected
     this.updateInstanceStatus(id, 'disconnected')
     this.notifyConnectionChange(id, 'disconnected')
+    // Persisting after an explicit disconnect stores wasConnected=false, so startup won't reconnect it.
+    this.persistInstance(id)
 
     return this.getInstanceOrThrow(id)
   }
@@ -188,6 +186,16 @@ class IntegrationManagerClass {
   /**
    * List all integration instances.
    */
+  /** For read methods beyond fetchState (e.g. the inverter's history log). */
+  getConnectedAdapter<T extends BaseAdapter = BaseAdapter>(adapterId: string): T | null {
+    for (const [id, instance] of Array.from(this.instances.entries())) {
+      if (instance.adapterId === adapterId && instance.status === 'connected') {
+        return (this.adapters.get(id) as T | undefined) ?? null
+      }
+    }
+    return null
+  }
+
   listInstances(): IntegrationInstance[] {
     return Array.from(this.instances.values()).map((i) => ({ ...i }))
   }
@@ -681,4 +689,4 @@ class IntegrationManagerClass {
 /**
  * Singleton integration manager instance.
  */
-export const IntegrationManager = new IntegrationManagerClass()
+export const IntegrationManager = globalSingleton('integrationManager', () => new IntegrationManagerClass())

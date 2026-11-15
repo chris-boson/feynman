@@ -123,3 +123,17 @@
     top: 4px;
   }
 }
+
+/* Energy history series (validated categorical slots 1-4, light and dark steps). */
+:root {
+  --energy-grid: #2a78d6;
+  --energy-from-pv: #eb6834;
+  --energy-battery: #1baf7a;
+  --energy-solar: #eda100;
+}
+.dark {
+  --energy-grid: #3987e5;
+  --energy-from-pv: #d95926;
+  --energy-battery: #199e70;
+  --energy-solar: #c98500;
+}

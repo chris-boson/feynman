@@ -18,6 +18,15 @@ const NAV_LINKS = [
     ),
   },
   {
+    href: '/energy',
+    label: 'Energy',
+    icon: (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+        <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z" />
+      </svg>
+    ),
+  },
+  {
     href: '/integrations',
     label: 'Integrations',
     icon: (
@@ -51,7 +60,7 @@ export function AppNav() {
                 key={link.href}
                 href={link.href}
                 className={cn(
-                  'inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
+                  'inline-flex items-center gap-2 rounded-md px-2.5 py-1.5 sm:px-3 text-sm font-medium transition-colors',
                   isActive
                     ? 'bg-muted text-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -59,7 +68,8 @@ export function AppNav() {
                 aria-current={isActive ? 'page' : undefined}
               >
                 {link.icon}
-                {link.label}
+                {/* Icons only below 640px so the bar fits a 375px phone without scrolling. */}
+                <span className="sr-only sm:not-sr-only">{link.label}</span>
               </Link>
             )
           })}

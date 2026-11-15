@@ -1,17 +1,9 @@
 import { z } from 'zod'
 import type { IntegrationState } from '../../types'
-
-const isSSRFSafe = (host: string): boolean => {
-  // Reject loopback (127.x.x.x) and link-local (169.254.x.x)
-  return !/^(127\.|169\.254\.)/.test(host)
-}
+import { lanHostSchema } from '../host-guard'
 
 export const kostalConfigSchema = z.object({
-  host: z
-    .string()
-    .min(1, 'Host is required')
-    .refine(isSSRFSafe, { message: 'Host must not be a loopback or link-local address' })
-    .describe('Inverter hostname or IP address'),
+  host: lanHostSchema('Inverter hostname or IP address'),
   password: z
     .string()
     .default('')
@@ -28,14 +20,41 @@ export const kostalConfigSchema = z.object({
 
 export type KostalConfig = z.infer<typeof kostalConfigSchema>
 
+// All energy values are Wh for the current local day, as reported by scb:statistic:EnergyFlow.
+export interface KostalEnergyStats {
+  // EnergyPv1 + EnergyPv2: what the panels produced. Not the same as Yield.
+  solarTodayWh: number | null
+  // Inverter AC output; smaller than solarTodayWh because battery charging bypasses it.
+  yieldTodayWh: number | null
+  homeConsumptionTodayWh: number | null
+  homeFromPvTodayWh: number | null
+  homeFromBatteryTodayWh: number | null
+  homeFromGridTodayWh: number | null
+  // Null until a formula is confirmed on a day with real export (see docs/home-energy-plan.md, Unverified).
+  gridFeedInTodayWh: number | null
+  batteryChargeTodayWh: number | null
+  batteryDischargeTodayWh: number | null
+  autarkyPercent: number | null
+  ownConsumptionRatePercent: number | null
+}
+
 export interface KostalState extends IntegrationState {
+  // pv1.P + pv2.P (DC). Dc_P is not used because it also counts battery discharge.
   solarProductionW: number | null
+  pvStringsW: number[]
+  // Home_P; assumed to include the heating rod and the car (unverified).
   homeConsumptionW: number | null
+  homeFromPvW: number | null
+  homeFromBatteryW: number | null
+  homeFromGridW: number | null
+  // Positive = import from grid (verified); negative = export (inferred).
   gridPowerW: number | null
   batterySoC: number | null
+  // Positive = discharging (verified against HomeBat_P); negative = charging.
   batteryPowerW: number | null
   batteryInstalled: boolean
   unavailableFields: string[]
+  energyStats: KostalEnergyStats | null
 }
 
 export interface Session {

@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { KostalAdapter } from '@/lib/integrations/adapters/kostal/adapter'
 import { ErrorCode, IntegrationError } from '@/lib/integrations/types'
+import type { KostalState } from '@/lib/integrations/adapters/kostal/types'
+import { REAL_LIVE_DATA, REAL_STATS_DATA, liveData } from './fixtures'
 
 vi.mock('@/lib/integrations/adapters/kostal/auth', () => ({
   createKostalSession: vi.fn(),
@@ -10,30 +12,27 @@ vi.mock('@/lib/integrations/adapters/kostal/client', () => ({
   fetchProcessData: vi.fn(),
 }))
 
+vi.mock('@/lib/integrations/adapters/kostal/logdata', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/integrations/adapters/kostal/logdata')>()),
+  fetchLogData: vi.fn(),
+}))
+
 import { createKostalSession } from '@/lib/integrations/adapters/kostal/auth'
 import { fetchProcessData } from '@/lib/integrations/adapters/kostal/client'
+import { fetchLogData } from '@/lib/integrations/adapters/kostal/logdata'
+import { readFileSync } from 'fs'
+import { join } from 'path'
 
-const DEFAULT_PROCESSDATA = [
-  {
-    moduleid: 'devices:local',
-    processdata: [
-      { id: 'Dc_P', value: 4000 },
-      { id: 'Home_P', value: 3500 },
-      { id: 'Grid_P', value: -500 },
-    ],
-  },
-  {
-    moduleid: 'devices:local:battery',
-    processdata: [
-      { id: 'SoC', value: 80 },
-      { id: 'P', value: 500 },
-    ],
-  },
-]
+const DEFAULT_LIVE_DATA = REAL_LIVE_DATA
+const DEFAULT_STATS_DATA = REAL_STATS_DATA
 
 function setupDefaultMocks() {
   vi.mocked(createKostalSession).mockResolvedValue('mock-session-id')
-  vi.mocked(fetchProcessData).mockResolvedValue(DEFAULT_PROCESSDATA)
+  // fetchProcessData is called twice per fetchState: first for live modules, then for stats
+  vi.mocked(fetchProcessData).mockImplementation((_, __, modules) => {
+    const isStats = modules.some((m) => m.moduleid === 'scb:statistic:EnergyFlow')
+    return Promise.resolve(isStats ? DEFAULT_STATS_DATA : DEFAULT_LIVE_DATA)
+  })
 }
 
 const validConfig = {
@@ -90,7 +89,8 @@ describe('KostalAdapter connect/disconnect', () => {
   it('triggers an immediate first poll on connect (FR-011)', async () => {
     await adapter.connect(validConfig)
 
-    expect(fetchProcessData).toHaveBeenCalledTimes(1)
+    // Two calls per poll: live modules + stats modules
+    expect(fetchProcessData).toHaveBeenCalledTimes(2)
   })
 
   it('clears pollingTimer and wipes sessionId on disconnect', async () => {
@@ -124,19 +124,36 @@ describe('KostalAdapter fetchState field mapping', () => {
     vi.useRealTimers()
   })
 
-  it('maps Dc_P to solarProductionW', async () => {
-    const state = await adapter.fetchState()
-    expect(state.solarProductionW).toBe(4000)
+  it('maps solar to the sum of the PV inputs (1425 W on the real sample, not HomePv_P + PV2Bat_P)', async () => {
+    const state = (await adapter.fetchState()) as KostalState
+    expect(state.solarProductionW).toBeCloseTo(1425.3, 1)
+    expect(state.pvStringsW).toEqual([1425.4, -0.1])
   })
 
-  it('maps Home_P to homeConsumptionW', async () => {
-    const state = await adapter.fetchState()
-    expect(state.homeConsumptionW).toBe(3500)
+  it('requests the PV input modules', async () => {
+    await adapter.fetchState()
+    const modules = vi.mocked(fetchProcessData).mock.calls[0][2].map((m) => m.moduleid)
+    expect(modules).toEqual(expect.arrayContaining(['devices:local:pv1', 'devices:local:pv2']))
   })
 
-  it('maps Grid_P to gridPowerW (negative = feed-in)', async () => {
+  it('tolerates a missing PV module', async () => {
+    vi.mocked(fetchProcessData).mockResolvedValueOnce(liveData({ pv: [1200] }))
+    const state = (await adapter.fetchState()) as KostalState
+    expect(state.solarProductionW).toBe(1200)
+    expect(state.pvStringsW).toEqual([1200])
+  })
+
+  it('maps Home_P to homeConsumptionW and its split by source', async () => {
+    const state = (await adapter.fetchState()) as KostalState
+    expect(state.homeConsumptionW).toBe(1824)
+    expect(state.homeFromPvW).toBe(1376)
+    expect(state.homeFromBatteryW).toBe(0)
+    expect(state.homeFromGridW).toBe(446)
+  })
+
+  it('maps Grid_P to gridPowerW (positive = import)', async () => {
     const state = await adapter.fetchState()
-    expect(state.gridPowerW).toBe(-500)
+    expect(state.gridPowerW).toBe(444)
   })
 
   it('returns online: true and lastUpdated on success', async () => {
@@ -146,15 +163,7 @@ describe('KostalAdapter fetchState field mapping', () => {
   })
 
   it('sets null for absent fields and adds them to unavailableFields', async () => {
-    vi.mocked(fetchProcessData).mockResolvedValueOnce([
-      {
-        moduleid: 'devices:local',
-        processdata: [
-          { id: 'Home_P', value: 2000 },
-          // Dc_P and Grid_P absent
-        ],
-      },
-    ])
+    vi.mocked(fetchProcessData).mockResolvedValueOnce(liveData({ local: { Home_P: 2000 }, pv: [] }))
 
     const state = await adapter.fetchState()
     expect(state.solarProductionW).toBeNull()
@@ -185,21 +194,12 @@ describe('KostalAdapter battery detection', () => {
   it('sets batteryInstalled: true when battery fields are present', async () => {
     const state = await adapter.fetchState()
     expect(state.batteryInstalled).toBe(true)
-    expect(state.batterySoC).toBe(80)
-    expect(state.batteryPowerW).toBe(500)
+    expect(state.batterySoC).toBe(5)
+    expect(state.batteryPowerW).toBe(-1)
   })
 
   it('sets batteryInstalled: false and null values when battery module absent', async () => {
-    vi.mocked(fetchProcessData).mockResolvedValueOnce([
-      {
-        moduleid: 'devices:local',
-        processdata: [
-          { id: 'Dc_P', value: 3000 },
-          { id: 'Home_P', value: 2000 },
-          { id: 'Grid_P', value: 1000 },
-        ],
-      },
-    ])
+    vi.mocked(fetchProcessData).mockResolvedValueOnce(liveData({ local: { Home_P: 2000, Grid_P: 1000 }, pv: [3000] }))
 
     const state = await adapter.fetchState()
     expect(state.batteryInstalled).toBe(false)
@@ -208,23 +208,7 @@ describe('KostalAdapter battery detection', () => {
   })
 
   it('treats SoC=0 with battery fields present as batteryInstalled: true (discharged, not absent)', async () => {
-    vi.mocked(fetchProcessData).mockResolvedValueOnce([
-      {
-        moduleid: 'devices:local',
-        processdata: [
-          { id: 'Dc_P', value: 0 },
-          { id: 'Home_P', value: 0 },
-          { id: 'Grid_P', value: 0 },
-        ],
-      },
-      {
-        moduleid: 'devices:local:battery',
-        processdata: [
-          { id: 'SoC', value: 0 },
-          { id: 'P', value: 0 },
-        ],
-      },
-    ])
+    vi.mocked(fetchProcessData).mockResolvedValueOnce(liveData({ battery: { SoC: 0, P: 0 } }))
 
     const state = await adapter.fetchState()
     expect(state.batteryInstalled).toBe(true)
@@ -232,23 +216,7 @@ describe('KostalAdapter battery detection', () => {
   })
 
   it('preserves battery charge/discharge sign', async () => {
-    vi.mocked(fetchProcessData).mockResolvedValueOnce([
-      {
-        moduleid: 'devices:local',
-        processdata: [
-          { id: 'Dc_P', value: 3000 },
-          { id: 'Home_P', value: 4000 },
-          { id: 'Grid_P', value: 1000 },
-        ],
-      },
-      {
-        moduleid: 'devices:local:battery',
-        processdata: [
-          { id: 'SoC', value: 50 },
-          { id: 'P', value: -200 }, // negative = charging
-        ],
-      },
-    ])
+    vi.mocked(fetchProcessData).mockResolvedValueOnce(liveData({ battery: { SoC: 50, P: -200 } }))
 
     const state = await adapter.fetchState()
     expect(state.batteryPowerW).toBe(-200)
@@ -278,16 +246,7 @@ describe('KostalAdapter re-authentication on 401', () => {
       .mockRejectedValueOnce(
         new IntegrationError(ErrorCode.UNAUTHORIZED, '401', { recoverable: true })
       )
-      .mockResolvedValueOnce([
-        {
-          moduleid: 'devices:local',
-          processdata: [
-            { id: 'Dc_P', value: 2000 },
-            { id: 'Home_P', value: 1500 },
-            { id: 'Grid_P', value: -500 },
-          ],
-        },
-      ])
+      .mockResolvedValueOnce(liveData({ local: { Home_P: 1500, Grid_P: -500 }, pv: [2000] }))
 
     const state = await adapter.fetchState()
     expect(state.solarProductionW).toBe(2000)
@@ -362,16 +321,7 @@ describe('KostalAdapter consecutive failure counter', () => {
       .mockRejectedValueOnce(
         new IntegrationError(ErrorCode.NETWORK_ERROR, 'timeout', { recoverable: true })
       )
-      .mockResolvedValue([
-        {
-          moduleid: 'devices:local',
-          processdata: [
-            { id: 'Dc_P', value: 2000 },
-            { id: 'Home_P', value: 1500 },
-            { id: 'Grid_P', value: 500 },
-          ],
-        },
-      ])
+      .mockResolvedValue(liveData({ local: { Home_P: 1500, Grid_P: 500 }, pv: [2000] }))
 
     await vi.advanceTimersByTimeAsync(5000) // failure
     expect(adapter.getStatus()).toBe('error')
@@ -392,5 +342,115 @@ describe('KostalAdapter consecutive failure counter', () => {
     }
 
     expect(adapter.getLastError()).not.toBeNull()
+  })
+})
+
+describe('KostalAdapter energy statistics', () => {
+  let adapter: KostalAdapter
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    setupDefaultMocks()
+    vi.useFakeTimers()
+    adapter = new KostalAdapter()
+    await adapter.connect(validConfig)
+    vi.clearAllMocks()
+    setupDefaultMocks()
+  })
+
+  afterEach(async () => {
+    await adapter.disconnect().catch(() => {})
+    vi.useRealTimers()
+  })
+
+  it('requests Statistic:<Name>:Day ids', async () => {
+    await adapter.fetchState()
+    const statsCall = vi.mocked(fetchProcessData).mock.calls.find((c) =>
+      c[2].some((m) => m.moduleid === 'scb:statistic:EnergyFlow')
+    )
+    const ids = statsCall![2][0].processdataids
+    expect(ids).toEqual(
+      expect.arrayContaining(['Statistic:Yield:Day', 'Statistic:EnergyPv1:Day', 'Statistic:EnergyHomeBat:Day'])
+    )
+    expect(ids.every((id) => /^Statistic:\w+:Day$/.test(id))).toBe(true)
+  })
+
+  it('maps the real daily stats sample', async () => {
+    const stats = ((await adapter.fetchState()) as KostalState).energyStats!
+    expect(stats.solarTodayWh).toBeCloseTo(1358.4)
+    expect(stats.yieldTodayWh).toBeCloseTo(956.7)
+    expect(stats.homeConsumptionTodayWh).toBeCloseTo(35485.1)
+    expect(stats.homeFromPvTodayWh).toBeCloseTo(947.3)
+    expect(stats.homeFromBatteryTodayWh).toBeCloseTo(7.6)
+    expect(stats.homeFromGridTodayWh).toBeCloseTo(34529.5)
+    expect(stats.batteryChargeTodayWh).toBeCloseTo(281.1)
+    expect(stats.batteryDischargeTodayWh).toBeCloseTo(8.2)
+    expect(stats.autarkyPercent).toBeCloseTo(2.7)
+    expect(stats.ownConsumptionRatePercent).toBeCloseTo(99.8)
+  })
+
+  it('leaves grid feed-in null until its formula is confirmed', async () => {
+    const stats = ((await adapter.fetchState()) as KostalState).energyStats!
+    expect(stats.gridFeedInTodayWh).toBeNull()
+  })
+
+  it('sets energyStats to null when scb:statistic:EnergyFlow fetch fails', async () => {
+    // First call (LIVE_MODULES) succeeds, second call (STATS_MODULES) fails
+    vi.mocked(fetchProcessData)
+      .mockResolvedValueOnce(liveData({ local: { Home_P: 1500, Grid_P: 500 }, pv: [2000] }))
+      .mockRejectedValueOnce(new Error('module not found'))
+
+    const state = await adapter.fetchState() as KostalState
+    expect(state.energyStats).toBeNull()
+  })
+
+})
+
+describe('KostalAdapter day history', () => {
+  let adapter: KostalAdapter
+  const logText = readFileSync(join(__dirname, 'fixtures/logdata-sample.txt'), 'utf8')
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    setupDefaultMocks()
+    vi.useFakeTimers()
+    adapter = new KostalAdapter()
+    await adapter.connect(validConfig)
+  })
+
+  afterEach(async () => {
+    await adapter.disconnect().catch(() => {})
+    vi.useRealTimers()
+  })
+
+  it('fetches one day of the inverter log and parses it', async () => {
+    vi.mocked(fetchLogData).mockResolvedValue(logText)
+    const rows = await adapter.fetchDayLog('2026-11-15')
+    expect(fetchLogData).toHaveBeenCalledWith('192.168.1.100', 'mock-session-id', '2026-11-15', '2026-11-15')
+    expect(rows.length).toBeGreaterThan(10)
+    expect(rows[0].t).toBeInstanceOf(Date)
+  })
+
+  it('re-authenticates once on 401', async () => {
+    vi.mocked(fetchLogData)
+      .mockRejectedValueOnce(new IntegrationError(ErrorCode.UNAUTHORIZED, '401', { recoverable: true }))
+      .mockResolvedValueOnce(logText)
+    vi.mocked(createKostalSession).mockClear()
+    await adapter.fetchDayLog('2026-11-15')
+    expect(createKostalSession).toHaveBeenCalledTimes(1)
+    expect(fetchLogData).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries once on a network error (the devices sit behind a flaky repeater)', async () => {
+    vi.mocked(fetchLogData)
+      .mockRejectedValueOnce(new IntegrationError(ErrorCode.NETWORK_ERROR, 'timeout', { recoverable: true }))
+      .mockResolvedValueOnce(logText)
+    await expect(adapter.fetchDayLog('2026-11-15')).resolves.toBeDefined()
+    expect(fetchLogData).toHaveBeenCalledTimes(2)
+  })
+
+  it('throws when not connected', async () => {
+    await adapter.disconnect()
+    await expect(adapter.fetchDayLog('2026-11-15')).rejects.toMatchObject({ code: ErrorCode.CONNECTION_FAILED })
   })
 })

@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { IntegrationManager } from '@/lib/integrations/manager'
 import { AdapterRegistry } from '@/lib/integrations/registry'
 import { MockAdapter } from '@/lib/integrations/adapters/mock'
-import { ErrorCode, IntegrationError } from '@/lib/integrations/types'
+import { IntegrationStorage } from '@/lib/integrations/storage'
+import { ErrorCode, IntegrationError, type IntegrationState } from '@/lib/integrations/types'
 
 describe('IntegrationManager', () => {
   beforeEach(() => {
@@ -244,6 +245,55 @@ describe('IntegrationManager', () => {
       await expect(
         IntegrationManager.sendCommand(instance.id, 'setPower', { value: 1000 })
       ).rejects.toThrow(IntegrationError)
+    })
+  })
+
+  describe('adapter-driven polling', () => {
+    class PollingMockAdapter extends MockAdapter {
+      override async connect(config: Parameters<MockAdapter['connect']>[0]): Promise<void> {
+        await super.connect(config)
+        // Adapters that poll push their first state from inside connect().
+        this.onStateUpdate?.({ online: true, lastUpdated: new Date(), marker: 'first-poll' } as IntegrationState)
+      }
+    }
+
+    it('receives states pushed during connect through the typed onStateUpdate hook', async () => {
+      AdapterRegistry.clear()
+      AdapterRegistry.register(new PollingMockAdapter())
+      const instance = IntegrationManager.createInstance('mock', 'Polling', {
+        host: 'http://localhost:3000',
+        apiKey: 'test-key',
+      })
+      await IntegrationManager.connect(instance.id)
+      const stored = IntegrationManager.getInstance(instance.id)
+      expect((stored?.currentState as unknown as { marker?: string })?.marker).toBe('first-poll')
+    })
+  })
+
+  describe('getConnectedAdapter', () => {
+    it('returns the adapter of a connected instance and null otherwise', async () => {
+      expect(IntegrationManager.getConnectedAdapter('mock')).toBeNull()
+      const instance = IntegrationManager.createInstance('mock', 'A', {
+        host: 'http://localhost:3000',
+        apiKey: 'test-key',
+      })
+      expect(IntegrationManager.getConnectedAdapter('mock')).toBeNull()
+      await IntegrationManager.connect(instance.id)
+      expect(IntegrationManager.getConnectedAdapter('mock')).toBeInstanceOf(MockAdapter)
+    })
+  })
+
+  describe('restore flag', () => {
+    it('persists wasConnected after connect and clears it after an explicit disconnect', async () => {
+      const instance = IntegrationManager.createInstance('mock', 'Persisted', {
+        host: 'http://localhost:3000',
+        apiKey: 'test-key',
+      })
+      expect(IntegrationStorage.load(instance.id)?.wasConnected).toBe(false)
+      await IntegrationManager.connect(instance.id)
+      expect(IntegrationStorage.load(instance.id)?.wasConnected).toBe(true)
+      await IntegrationManager.disconnect(instance.id)
+      expect(IntegrationStorage.load(instance.id)?.wasConnected).toBe(false)
     })
   })
 })

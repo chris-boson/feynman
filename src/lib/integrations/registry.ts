@@ -1,5 +1,6 @@
 import { BaseAdapter } from './adapters/base'
 import { ErrorCode, IntegrationAdapter, IntegrationError } from './types'
+import { globalSingleton } from './singleton'
 
 /**
  * Registry for managing integration adapters.
@@ -99,4 +100,4 @@ class AdapterRegistryClass {
  * Singleton adapter registry instance.
  * Use this to register and retrieve adapters.
  */
-export const AdapterRegistry = new AdapterRegistryClass()
+export const AdapterRegistry = globalSingleton('adapterRegistry', () => new AdapterRegistryClass())

@@ -17,16 +17,17 @@ describe('Widget Registry', () => {
   })
 
   it('should return correct widget count', () => {
-    expect(getWidgetCount()).toBe(2)
+    expect(getWidgetCount()).toBe(3)
   })
 
   it('should get all registered widgets', () => {
     const widgets = getAllWidgets()
-    expect(widgets).toHaveLength(2)
+    expect(widgets).toHaveLength(3)
 
     const types = widgets.map((w) => w.type)
     expect(types).toContain('placeholder')
     expect(types).toContain('clock')
+    expect(types).toContain('solar')
   })
 
   it('should get widget definition by type', () => {

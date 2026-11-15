@@ -1,4 +1,5 @@
 import { IntegrationEvent, IntegrationState, ConnectionStatus, IntegrationError } from './types'
+import { globalSingleton } from './singleton'
 
 type EventCallback = (event: IntegrationEvent) => void
 type Unsubscribe = () => void
@@ -180,4 +181,4 @@ class IntegrationEventBusClass {
 /**
  * Singleton event bus instance.
  */
-export const IntegrationEventBus = new IntegrationEventBusClass()
+export const IntegrationEventBus = globalSingleton('integrationEventBus', () => new IntegrationEventBusClass())
