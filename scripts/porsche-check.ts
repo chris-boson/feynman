@@ -47,7 +47,15 @@ async function main(): Promise<number> {
   }
 
   // Stored overview only (no wakeUpJob); cf= asks which charging commands exist without executing any.
-  const overview = await client.getStoredOverview(vehicle.vin, { commands: CHARGING_COMMAND_KEYS })
+  // If the API rejects the combination, fall back to the plain read so one login still yields the state.
+  let overview
+  try {
+    overview = await client.getStoredOverview(vehicle.vin, { commands: CHARGING_COMMAND_KEYS })
+  } catch (err) {
+    if (!(err instanceof IntegrationError) || err.code === 'UNAUTHORIZED') throw err
+    console.log(`Overview with command list failed (${err.message}); retrying without it.`)
+    overview = await client.getStoredOverview(vehicle.vin)
+  }
 
   console.log('\nMeasurements (field names only, no values):')
   const seen = new Set<string>()

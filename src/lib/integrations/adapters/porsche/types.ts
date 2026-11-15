@@ -13,8 +13,8 @@ export const PORSCHE_X_CLIENT_ID = '41843fb4-691d-4970-85c7-2673e8ecef40'
 export const PORSCHE_USER_AGENT = 'de.porsche.one/21.26.46-row+195601 (android)'
 export const PORSCHE_API_BASE_URL = 'https://api.ppa.porsche.com/app'
 
-// The token must carry the same scopes the app asks for, including the manage* ones, even though this
-// adapter never sends a command: the client is only authorised for the app's exact scope set.
+// Copied unchanged from the library, manage* scopes included, although this adapter never sends a command.
+// Whether a narrower set would be accepted is untested, and trying it costs a login.
 export const PORSCHE_SCOPES = [
   'openid',
   'profile',

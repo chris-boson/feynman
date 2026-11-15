@@ -4,7 +4,7 @@ Written 2026-11-15. Time-boxed, read-only.
 
 **Nothing in this document has been verified against the real car.** The check script has not been run yet, because `PORSCHE_EMAIL` / `PORSCHE_PASSWORD` were not set in the environment the spike ran in. Each claim carries one of these tags:
 
-- **[lib]**: read from the source of `pyporscheconnectapi` 0.2.11 (commit `dd13985`, 2026-11-14) or `ha-porscheconnect` 0.1.12 (commit `b4c5319`).
+- **[lib]**: read from the source of `pyporscheconnectapi` 0.2.11 (commit `dd13985`, 2026-11-14) or `ha-porscheconnect` 0.1.13 (`manifest.json` at commit `b4c5319`).
 - **[reports]**: from user reports in those projects' issue trackers.
 - **[inference]**: our own reasoning, not checked anywhere.
 - **[verified against the real car]**: none yet. Rows get this tag once `scripts/porsche-check.ts` has run.
@@ -12,7 +12,8 @@ Written 2026-11-15. Time-boxed, read-only.
 Sources:
 
 - Library: https://github.com/CJNE/pyporscheconnectapi (`pyporscheconnectapi/const.py`, `oauth2.py`, `connection.py`, `vehicle.py`, `remote_services.py`)
-- Home Assistant integration: https://github.com/CJNE/ha-porscheconnect (`custom_components/porscheconnect/__init__.py`, `const.py`, `sensor.py`, `switch.py`, `translations/en.json`)
+- Home Assistant integration: https://github.com/CJNE/ha-porscheconnect (`custom_components/porscheconnect/__init__.py`, `const.py`, `config_flow.py`, `sensor.py`, `switch.py`, `button.py`, `translations/en.json`)
+- Issue references: `ha#N` is https://github.com/CJNE/ha-porscheconnect/issues/N and `lib#N` is https://github.com/CJNE/pyporscheconnectapi/issues/N. Cited: ha#181, ha#313, ha#318, ha#319, ha#330, ha#451, ha#453, ha#466, lib#46, lib#63, lib#70.
 
 ## Verdict
 
@@ -46,7 +47,7 @@ Auth0 ties steps 1–4 together with session cookies. Node's `fetch` has no cook
 
 ### Captcha and MFA risk
 
-- Captcha: Auth0 can demand one at the identifier step. There have been waves where every login got one (ha#330, 2025-08; lib#70) [reports]. Home Assistant shows the image to the user and resubmits [lib/`config_flow.py`]. **Our adapter stops** with `UNAUTHORIZED`, `details.reason = 'captcha_required'`. It latches, so no later poll retries the password, and it tells the owner to sign in once on porsche.com or in the app, then reconnect.
+- Captcha: Auth0 can demand one at the identifier step. There have been waves where every login got one (ha#330, 2025-08; lib#70) [reports]. Home Assistant shows the image to the user and resubmits [lib HA `config_flow.py` `async_step_captcha`]. **Our adapter stops** with `UNAUTHORIZED`, `details.reason = 'captcha_required'`. It latches, so no later poll retries the password, and it tells the owner to sign in once on porsche.com or in the app, then reconnect.
 - MFA / 2FA: the library has no code for a one-time-code step [lib]. If the Porsche ID has 2FA enabled, the login most likely lands on an unhandled page, which our adapter reports as `login_flow_changed` [inference].
 - Passkey enrolment screen: we stop with `passkey_enrollment` instead of porting the library's decline POST, because that POST submits a choice on the account. If this screen shows up on every login, porting the decline is the decision to revisit.
 - Account lock: HTTP `423` is mapped to `ACCOUNT_LOCKED` by the library [lib `exceptions.py`]. We stop with `account_locked`.
@@ -101,7 +102,7 @@ All commands are `POST /connect/v1/vehicles/{vin}/commands` with `{"key": …, "
 | Start/stop charging | `CHARGING_START` / `CHARGING_STOP` exist in the command list [lib `const.py`] | No method in the library, payload unknown, no reports. **Unknown.** |
 | Target SoC | Newer cars with departures: `CHARGING_SETTINGS_EDIT` `{"targetSoc": 25–100, "spin": null}`. Older cars: `CHARGING_PROFILES_EDIT` with the whole profile list and the active profile's `minSoc` changed. | CLI change worked on a Taycan MY2025 (ha#313). Ignored when a location-based profile (e.g. "Home") is active instead of "General" (ha#319). Not reflected while "instant charging" is on (ha#319) [reports]. |
 | Charging profile / timers | `CHARGING_PROFILES_EDIT`, `TIMERS_EDIT`, `DEPARTURES_EDIT` | Profile time windows are not modelled by the library; the maintainer says profile support is not developed (ha#319) [reports]. |
-| Climatisation | `REMOTE_CLIMATIZER_START` / `STOP` with target temperature in K | Reported working; HA moved it to a climate entity in 2026-11 [lib]. |
+| Climatisation | `REMOTE_CLIMATIZER_START` / `STOP` with target temperature in K | Implemented in the library and exposed as an HA climate entity since 2026-11 [lib]. We did not look for Taycan reports. |
 
 `scripts/porsche-check.ts` asks the stored-overview GET for these command keys with `cf=…`. That only lists which of them this car exposes and whether they are enabled; nothing is executed.
 

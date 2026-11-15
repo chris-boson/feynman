@@ -96,6 +96,17 @@ describe('PorscheSession login', () => {
     for (const [, init] of fetchMock.mock.calls) expect(init?.redirect).toBe('manual')
   })
 
+  it('sends a fresh random state with each authorize request', async () => {
+    const a = setup()
+    const b = setup()
+    await a.session.getAccessToken()
+    await b.session.getAccessToken()
+    const stateA = a.requests[0].url.searchParams.get('state')!
+    const stateB = b.requests[0].url.searchParams.get('state')!
+    expect(stateA).toMatch(/^[A-Za-z0-9_-]{16,}$/)
+    expect(stateA).not.toBe(stateB)
+  })
+
   it('uses the code straight away when Auth0 still has a session', async () => {
     const { session, requests } = setup({ existingSession: true })
     await expect(session.getAccessToken()).resolves.toBe(ACCESS_TOKEN)

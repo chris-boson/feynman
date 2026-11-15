@@ -211,7 +211,7 @@ export class PorscheSession {
       scope: PORSCHE_SCOPES.join(' '),
       code_challenge: challenge,
       code_challenge_method: 'S256',
-      state: 'feynman',
+      state: randomBytes(16).toString('base64url'),
     }).toString()
 
     const first = await this.request(authorize.toString(), {}, jar)
