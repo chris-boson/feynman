@@ -69,3 +69,6 @@ public/workbox-*.js.map
 *.tmp
 *.swp
 .data/
+
+# Device hosts and owner settings (copy feynman.config.example.json)
+feynman.config.json

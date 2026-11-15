@@ -1,9 +1,9 @@
-import { Dashboard } from '@/components/dashboard/Dashboard'
+import { EnergyDashboard } from '@/components/energy/EnergyDashboard'
 
 export default function Home() {
   return (
-    <main className="min-h-screen p-4 sm:p-6 md:p-8">
-      <Dashboard />
+    <main className="mx-auto max-w-5xl p-4 sm:p-6">
+      <EnergyDashboard />
     </main>
   )
 }

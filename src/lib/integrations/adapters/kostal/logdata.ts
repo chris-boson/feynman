@@ -86,7 +86,9 @@ export async function fetchLogData(
   host: string,
   sessionId: string,
   begin: string,
-  end: string
+  end: string,
+  // A 76-day download completed; an 8-month one hit a 504, so callers keep ranges short.
+  timeoutMs = 180000
 ): Promise<string> {
   if (!DATE_RE.test(begin) || !DATE_RE.test(end)) {
     throw new IntegrationError(
@@ -105,6 +107,7 @@ export async function fetchLogData(
         'Authorization': `Session ${sessionId}`,
       },
       body: JSON.stringify({ begin, end }),
+      signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (err) {
     throw new IntegrationError(

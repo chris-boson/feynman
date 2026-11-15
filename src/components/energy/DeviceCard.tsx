@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import type { ReactNode } from 'react'
 import type { IntegrationView } from '@/hooks/useIntegrationState'
 
@@ -27,12 +26,7 @@ export function DeviceCard({ title, view, missingText, children }: DeviceCardPro
         {offline ? <StatusPill label="Offline" tone="red" /> : view.stale && <StatusPill label="Stale" tone="amber" />}
       </header>
       {view.status === 'missing' ? (
-        <p className="text-sm text-muted-foreground">
-          {missingText}{' '}
-          <Link href="/integrations" className="font-medium text-foreground underline underline-offset-2">
-            Add it under Integrations
-          </Link>
-        </p>
+        <p className="text-sm text-muted-foreground">{missingText}</p>
       ) : view.state === null ? (
         view.error ? (
           <p className="text-sm text-destructive">{view.error}</p>

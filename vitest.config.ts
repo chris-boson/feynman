@@ -8,7 +8,7 @@ export default defineConfig({
     environment: 'jsdom',
     include: ['tests/unit/**/*.test.{ts,tsx}'],
     globals: true,
-    setupFiles: ['./tests/setup/isolate-storage.ts'],
+    setupFiles: ['./tests/setup/isolate.ts'],
   },
   resolve: {
     alias: {

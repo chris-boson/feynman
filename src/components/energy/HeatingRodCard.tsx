@@ -8,7 +8,7 @@ export function HeatingRodCard({ view }: { view: IntegrationView<MyPvState> }) {
   const scaleNote = s && !s.tempScaleVerified ? 'scale unverified' : undefined
 
   return (
-    <DeviceCard title="Heating rod" view={view} missingText="No heating rod integration yet.">
+    <DeviceCard title="Heating rod" view={view} missingText="No heating rod in feynman.config.json.">
       {s && (
         <>
           <Stat label="Power" value={formatW(s.powerW)} note={s.boostActive ? 'boost' : undefined} />

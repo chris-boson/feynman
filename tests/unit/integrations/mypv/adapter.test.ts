@@ -20,10 +20,9 @@ describe('MyPvAdapter metadata', () => {
     expect(adapter.sendCommand).toBeUndefined()
   })
 
-  it('is registered with the adapter registry', async () => {
-    const { AdapterRegistry } = await import('@/lib/integrations/registry')
-    await import('@/lib/integrations/adapters')
-    expect(AdapterRegistry.has('mypv')).toBe(true)
+  it('is registered under its config block name', async () => {
+    const { ADAPTERS } = await import('@/lib/integrations/adapters')
+    expect(ADAPTERS.mypv().id).toBe('mypv')
   })
 })
 

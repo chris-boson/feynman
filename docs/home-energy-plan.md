@@ -6,25 +6,31 @@ Written 2026-11-15 for an implementing agent that starts without context. Everyt
 
 One page that shows where the house's energy comes from and goes: solar, battery, grid, house, heating rod. Later the car, the heating system, and a few safe controls. Monitoring comes first. The owner said the customizable widget system "went a bit overboard"; this plan adds no more of it.
 
-## Decisions (defaults; the owner may overrule)
+## Decisions
 
-| Decision | Default | Why |
+The owner reviewed the first version on 2026-11-15 and overruled the earlier defaults: one person uses this, Claude is the only integration point, so the app is one page tuned to that person.
+
+| Decision | Choice | Why |
 |---|---|---|
-| Where the energy view lives | New fixed-layout route `/energy`, linked in the nav. Widget grid at `/` stays untouched. | Owner wants the energy view, not more widget framework. |
+| Pages | One page at `/`. No nav, no widget grid, no Integrations UI. `/energy` redirects to `/`. | "Make it hyper optimized for MY usage and strip all the garbage." |
+| Device configuration | Git-ignored `feynman.config.json` at the repo root, validated with each adapter's Zod schema. No add/edit/delete API or UI. | Devices are fixed; Claude edits the file. |
+| Server shape | `runtime.ts`: one adapter per config block, started from `instrumentation.ts`, latest state per device, one SSE stream, one snapshot endpoint, the history endpoint. | Proportionate to one fixed set of devices. |
 | Control loop / rule engine | None. Only settings that live inside the devices. | It runs on a laptop that sleeps. |
 | evcc | Deferred until there is a smart wallbox and an always-on host. | Battery and heating rod already regulate themselves; the car cannot be modulated on today's charger. |
-| History source | The inverter's own 5-minute log, fetched on demand. No sampler. | Survives the laptop being off. |
-| Chart library | `recharts` | No chart library is installed; this is the one new dependency. |
+| History source | The inverter's own 5-minute log. No sampler. | Survives the laptop being off. |
+| Chart library | `recharts` | Already used. |
+| Dark mode | Out of scope. | Owner: it does not matter. |
 
 ## Hard rules
 
-1. **Tests never touch the LAN or the real storage file.** Mock `fetch`; isolate storage (Phase 0.1).
-2. **No writes to any device** except from an explicit user action in the UI, with a confirmation dialog and a read-back afterwards. No scheduled or automatic writes. Phases 0–3 are read-only.
-3. **The five uncommitted files are the starting state** (`SolarWidget.tsx`, `kostal/adapter.ts`, `kostal/types.ts`, `kostal/adapter.test.ts`, `widget-registry.test.ts`). Fix them; do not discard them. Do not commit or push unless the owner asks.
-4. **Repo rules (CLAUDE.md):** tests first (red, then green), modular code, composition over inheritance, comments only for "why", never add `Co-Authored-By: Claude` to commits.
-5. **No secrets or identifiers in the repo:** no passwords, account e-mail addresses, serial numbers or MAC addresses in code, fixtures or docs. Device hosts come from integration config, not constants.
-6. **Every phase ends with a live read-only check** against the real device, and its fixtures are trimmed copies of real responses. Mocked tests passed before with ids that do not exist on the inverter.
-7. **Stop and ask** when a step needs something listed under "Blocked tracks" or "Unverified".
+1. **Tests never touch the LAN, the real config file or the real cache.** Mock `fetch`; `tests/setup/isolate.ts` points `FEYNMAN_CONFIG` and the cache directory at a temp directory.
+2. **No writes to any device** except from an explicit user action in the UI, with a confirmation dialog and a read-back afterwards. No scheduled or automatic writes. Everything so far is read-only.
+3. **Commit after each stage** with a live read-only check first. Never push unless the owner asks.
+4. **Repo rules (CLAUDE.md):** tests first (red, then green), modular code, composition over inheritance, comments only for "why", never add `Co-Authored-By` to commits.
+5. **No secrets or identifiers in the repo:** no passwords, account e-mail addresses, serial numbers or MAC addresses in code, fixtures or docs. Device hosts live only in the git-ignored `feynman.config.json`; the committed example uses placeholder hosts.
+6. **Every stage ends with a live read-only check** against the real devices, and fixtures are trimmed copies of real responses.
+7. **Keep stable:** `adapters/base.ts`, `adapters/polling.ts`, `adapters/host-guard.ts` and `src/lib/integrations/types.ts` keep their paths and exports; other adapters build on them.
+8. **Stop and ask** when a step needs something listed under "Blocked tracks" or "Unverified".
 
 ## Non-goals
 
@@ -35,20 +41,12 @@ One page that shows where the house's energy comes from and goes: solar, battery
 
 ## Current state
 
-- **Stack:** Next.js 14.2 App Router, React 18, TypeScript, Tailwind, Zustand, Zod, Vitest. Dev server: `npm run dev` on port 3034. `npx vitest run` passes (119 tests); `tsc --noEmit` is clean.
-- **Integration framework:** `src/lib/integrations/` (`manager.ts`, `storage.ts`, `events.ts`, `registry.ts`, `adapters/base.ts`), API routes under `src/app/api/integrations/`, SSE at `/api/integrations/events`.
-- **Kostal adapter:** `src/lib/integrations/adapters/kostal/` (`auth.ts` SCRAM login, `client.ts`, `adapter.ts`, `types.ts`). Polls every 5 s. Read-only (`canSendCommands: false`).
-- **UI:** widget grid at `/`, integrations page at `/integrations`, `SolarWidget` reading the SSE stream.
-
-Known defects (all fixed in Phase 0):
-
-| # | Defect | Where |
-|---|---|---|
-| 1 | Unit tests write mock records into the real `.data/integrations.json` (about 170 so far). Only `storage.test.ts` stubs `INTEGRATION_STORAGE_PATH`. | `tests/unit/integrations/manager.test.ts` and others |
-| 2 | Daily stats request ids that do not exist (`Yield`, `Autarky`, …). The fetch is best-effort, so it fails silently. | `kostal/adapter.ts` `STATS_MODULES`, and the test fixture |
-| 3 | Solar power is computed as `HomePv_P + PV2Bat_P`, which omits PV exported to the grid. | `kostal/adapter.ts` `_mapState` |
-| 4 | `IntegrationManager.initialize()` has no caller, so saved integrations are never restored after a restart. | `manager.ts:392` |
-| 5 | The manager wires adapter polling through a duck-typed `onStateUpdate` property. | `manager.ts:116` |
+- **Stack:** Next.js 14.2 App Router, React 18, TypeScript, Tailwind, Zod, recharts, Vitest. Dev server: `npm run dev` on port 3034.
+- **Config:** `feynman.config.json` (git-ignored; `FEYNMAN_CONFIG` overrides the path): `devices.<adapterId>` blocks plus owner settings `car.minChargeW` (default 4100), `car.detectAboveW` (default 3000, must be below `minChargeW`), `house.baseLoadW` (default 500). Parsed by `src/lib/config.ts`; settings schema in `src/lib/settings.ts`.
+- **Devices:** `src/lib/integrations/adapters/index.ts` maps config block names to adapter factories (`kostal`, `mypv`). `runtime.ts` connects each, retries a failed connect forever (5 s doubling to 60 s), marks a device offline when no state has arrived for three poll intervals (at least 30 s), and tears down and reconnects after two minutes offline. `server.ts` holds the one runtime on `globalThis` and `instrumentation.ts` starts it at server start.
+- **API:** `GET /api/snapshot`, `GET /api/stream` (SSE), `GET /api/energy/history?date=`.
+- **UI:** the energy page at `/` (`src/components/energy/`), fed by `useHome()` from the SSE stream.
+- **Old data:** `.data/integrations.json` from the removed CRUD framework is no longer read; it is left on disk.
 
 ## Verified facts
 
@@ -124,8 +122,9 @@ Settings (`GET /api/v1/settings` lists ids with access level; values via `POST /
 - Integrated `DC1 P + DC2 P` vs `EnergyPv1 + EnergyPv2`: 0.13 % off today, 0.03 % month to date (the Phase 3 check). Per-day stats for past days do not exist (only Day/Month/Year/Total).
 - `DC3 P` sign: positive = discharge, as for live battery `P`.
 - The log header holds no serial number.
-- `instrumentation.ts` and route handlers get separate module instances in `next dev --turbo`. Without the `globalThis` holder the routes saw an empty manager. Manager code changes need a dev-server restart, because the held instance keeps the old class.
-- `wasConnected` was only written at create time, so new integrations never auto-reconnected. It is now persisted on connect and disconnect.
+- `instrumentation.ts` and route handlers get separate module instances in `next dev --turbo`. Without the `globalThis` holder the routes saw an empty manager. The holder now keeps the device runtime (`server.ts` `getHome()`); runtime code changes need a dev-server restart, because the held instance keeps the old code.
+- Pollers only report successes, so a device that drops out is detected by the age of its last state, not by an error.
+- Turbopack prints a TP1004 warning on every request for an `fs` call whose path has no constant part; file paths therefore end in a literal `.json`.
 
 ## Unverified (do not build on these without checking)
 

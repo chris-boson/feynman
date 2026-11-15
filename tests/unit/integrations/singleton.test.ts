@@ -10,12 +10,11 @@ describe('globalSingleton', () => {
     expect(factory).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the manager, registry and event bus shared across module re-evaluation', async () => {
-    const first = await import('@/lib/integrations')
+  it('keeps one device runtime across module re-evaluation (instrumentation vs. route bundles)', async () => {
+    const first = await import('@/lib/integrations/server')
     vi.resetModules()
-    const second = await import('@/lib/integrations')
-    expect(second.IntegrationManager).toBe(first.IntegrationManager)
-    expect(second.AdapterRegistry).toBe(first.AdapterRegistry)
-    expect(second.IntegrationEventBus).toBe(first.IntegrationEventBus)
+    const second = await import('@/lib/integrations/server')
+    expect(second.getHome()).toBe(first.getHome())
+    expect(first.getHome().configError).toMatch(/No config/)
   })
 })

@@ -15,6 +15,8 @@ export interface ProcessDataResponse {
   processdata: ProcessDataField[]
 }
 
+const REQUEST_TIMEOUT_MS = 15000
+
 export async function fetchProcessData(
   host: string,
   sessionId: string,
@@ -29,6 +31,7 @@ export async function fetchProcessData(
         'Authorization': `Session ${sessionId}`,
       },
       body: JSON.stringify(modules),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
   } catch (err) {
     throw new IntegrationError(

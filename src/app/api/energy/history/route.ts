@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { IntegrationManager } from '@/lib/integrations/manager'
+import { getHome } from '@/lib/integrations/server'
 import type { KostalAdapter } from '@/lib/integrations/adapters/kostal'
 import { berlinDate, getDayHistory, historyCacheDir, isValidDate } from '@/lib/energy/history'
-import '@/lib/integrations/adapters'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -18,7 +17,9 @@ export async function GET(request: NextRequest) {
   const today = berlinDate()
   if (date > today) return error(400, 'INVALID_DATE', 'date is in the future')
 
-  const adapter = IntegrationManager.getConnectedAdapter<KostalAdapter>('kostal')
+  const { runtime } = getHome()
+  const connected = runtime.snapshot().some((d) => d.id === 'kostal' && d.status === 'connected')
+  const adapter = connected ? runtime.adapter<KostalAdapter>('kostal') : null
   try {
     const history = await getDayHistory(date, {
       cacheDir: historyCacheDir(),

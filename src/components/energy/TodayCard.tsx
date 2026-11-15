@@ -7,7 +7,7 @@ export function TodayCard({ view }: { view: IntegrationView<KostalState> }) {
   const e = view.state?.energyStats ?? null
 
   return (
-    <DeviceCard title="Today" view={view} missingText="No inverter integration yet.">
+    <DeviceCard title="Today" view={view} missingText="No inverter in feynman.config.json.">
       {view.state && !e ? (
         <p className="text-sm text-muted-foreground">Daily statistics are not available.</p>
       ) : (

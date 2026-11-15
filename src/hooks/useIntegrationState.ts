@@ -1,7 +1,4 @@
-'use client'
-
-import { useEffect, useState } from 'react'
-import { isStale, pickInstance, type InstanceSummary } from '@/lib/energy/integration-state'
+import type { DeviceSnapshot } from '@/lib/integrations/runtime'
 
 export type IntegrationViewStatus = 'loading' | 'missing' | 'connected' | 'connecting' | 'disconnected' | 'error'
 
@@ -13,74 +10,13 @@ export interface IntegrationView<T> {
   instanceId: string | null
 }
 
-interface Options {
-  instanceId?: string
-  staleAfterMs?: number
-}
-
-const DEFAULT_STALE_AFTER_MS = 30000
-
-export function useIntegrationState<T extends { lastUpdated?: string | Date }>(
-  adapterId: string,
-  { instanceId: fixedId, staleAfterMs = DEFAULT_STALE_AFTER_MS }: Options = {}
-): IntegrationView<T> {
-  const [instanceId, setInstanceId] = useState<string | null>(fixedId ?? null)
-  const [status, setStatus] = useState<IntegrationViewStatus>('loading')
-  const [state, setState] = useState<T | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    if (fixedId) return
-    let cancelled = false
-    fetch('/api/integrations')
-      .then((r) => r.json())
-      .then((data: { integrations?: InstanceSummary[] }) => {
-        if (cancelled) return
-        const picked = pickInstance(data.integrations ?? [], adapterId)
-        if (picked) setInstanceId(picked.id)
-        else setStatus('missing')
-      })
-      .catch(() => {
-        if (!cancelled) setError('Could not load integrations')
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [adapterId, fixedId])
-
-  useEffect(() => {
-    if (!instanceId) return
-    const es = new EventSource(`/api/integrations/events?integrationIds=${instanceId}`)
-
-    es.addEventListener('state_update', (e: MessageEvent) => {
-      try {
-        setState(JSON.parse(e.data).payload as T)
-        setError(null)
-      } catch {}
-    })
-    es.addEventListener('connection_changed', (e: MessageEvent) => {
-      try {
-        const next = JSON.parse(e.data).payload?.status as IntegrationViewStatus | undefined
-        if (next) setStatus(next)
-      } catch {}
-    })
-    es.onerror = () => setError('Connection to the server lost')
-
-    return () => es.close()
-  }, [instanceId])
-
-  // Polling adapters go quiet instead of reporting each failed poll, so staleness is judged by age.
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 5000)
-    return () => clearInterval(timer)
-  }, [])
-
+export function deviceView<T>(device: DeviceSnapshot | undefined, loaded: boolean): IntegrationView<T> {
+  if (!device) return { state: null, status: loaded ? 'missing' : 'loading', stale: false, error: null, instanceId: null }
   return {
-    state,
-    status,
-    stale: state !== null && isStale(state.lastUpdated, now, staleAfterMs),
-    error,
-    instanceId,
+    state: device.state as T | null,
+    status: device.status === 'offline' ? 'error' : device.status,
+    stale: device.status === 'offline',
+    error: device.error,
+    instanceId: device.id,
   }
 }

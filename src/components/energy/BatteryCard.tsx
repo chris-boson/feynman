@@ -12,7 +12,7 @@ export function BatteryCard({ view }: { view: IntegrationView<KostalState> }) {
   const soc = s?.batterySoC ?? null
 
   return (
-    <DeviceCard title="Battery" view={view} missingText="No inverter integration yet.">
+    <DeviceCard title="Battery" view={view} missingText="No inverter in feynman.config.json.">
       {s && !s.batteryInstalled ? (
         <p className="text-sm text-muted-foreground">The inverter reports no battery.</p>
       ) : (

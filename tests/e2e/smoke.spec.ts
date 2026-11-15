@@ -1,23 +1,15 @@
 import { test, expect } from '@playwright/test'
 
-test.describe('Dashboard', () => {
-  test('should load the home page', async ({ page }) => {
+test.describe('Energy page', () => {
+  test('loads at /', async ({ page }) => {
     await page.goto('/')
-    await expect(page).toHaveTitle(/Feynman Home Dashboard/)
+    await expect(page).toHaveTitle(/Feynman/)
   })
 
-  test('should display the dashboard heading', async ({ page }) => {
-    await page.goto('/')
-    await expect(
-      page.getByRole('heading', { name: 'Feynman Home Dashboard' })
-    ).toBeVisible()
-  })
-
-  test('should be responsive on mobile viewport', async ({ page }) => {
+  test('fits a phone screen without horizontal scroll', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
     await page.goto('/')
-    await expect(
-      page.getByRole('heading', { name: 'Feynman Home Dashboard' })
-    ).toBeVisible()
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(0)
   })
 })

@@ -68,9 +68,9 @@ const cards = [
 ] as const
 
 describe.each(cards)('%s', (_name, renderCard) => {
-  it('links to /integrations when the integration is missing', () => {
+  it('points to the config file when the device is missing', () => {
     render(renderCard(view<KostalState>({ status: 'missing' })))
-    expect(screen.getByRole('link', { name: /integrations/i }).getAttribute('href')).toBe('/integrations')
+    expect(screen.getByText(/feynman\.config\.json/)).toBeTruthy()
   })
 
   it('marks stale data', () => {
@@ -80,9 +80,9 @@ describe.each(cards)('%s', (_name, renderCard) => {
 })
 
 describe('HeatingRodCard', () => {
-  it('links to /integrations when the integration is missing', () => {
+  it('points to the config file when the device is missing', () => {
     render(<HeatingRodCard view={view<MyPvState>({ status: 'missing' })} />)
-    expect(screen.getByRole('link', { name: /integrations/i }).getAttribute('href')).toBe('/integrations')
+    expect(screen.getByText(/feynman\.config\.json/)).toBeTruthy()
   })
 
   it('marks stale data', () => {
