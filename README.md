@@ -12,6 +12,8 @@ npm run dev                                          # http://localhost:3034
 
 `feynman.config.json` is git-ignored. It holds one block per device (keyed by adapter id) and the owner settings (`car.minChargeW`, `car.detectAboveW`, `house.baseLoadW`). `FEYNMAN_CONFIG` overrides its path.
 
+History is cached per finished day in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR` overrides `.data`). On first start the server works back through the inverter's log in the background, one week per download; the history panel says how far back it has got.
+
 ## Endpoints
 
 | Path | What |
@@ -19,7 +21,8 @@ npm run dev                                          # http://localhost:3034
 | `/` | The energy page |
 | `GET /api/snapshot` | Latest state of every device, owner settings |
 | `GET /api/stream` | SSE: `snapshot` on connect, then `device` per change |
-| `GET /api/energy/history?date=YYYY-MM-DD` | One day of the inverter's 5-minute log |
+| `GET /api/energy/history?date=YYYY-MM-DD` | One day of the inverter's 5-minute log, with totals |
+| `GET /api/energy/days?from=&to=` | Cached per-day totals, the earliest log day, backfill progress |
 
 ## Adding a device
 

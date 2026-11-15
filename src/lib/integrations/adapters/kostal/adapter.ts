@@ -120,12 +120,17 @@ export class KostalAdapter extends BaseAdapter<KostalConfig> {
   }
 
   /** One day of the inverter's own 5-minute log, cut at local midnight. */
-  async fetchDayLog(date: string): Promise<LogRow[]> {
+  fetchDayLog(date: string): Promise<LogRow[]> {
+    return this.fetchLogRange(date, date)
+  }
+
+  /** Days begin..end of the log. Keep ranges short: the inverter times out on long ones. */
+  async fetchLogRange(begin: string, end: string): Promise<LogRow[]> {
     const cfg = this.config as KostalConfig
     if (!cfg || !this.sessionId) {
       throw new IntegrationError(ErrorCode.CONNECTION_FAILED, 'Adapter is not connected', { recoverable: true })
     }
-    const download = (session: string) => fetchLogData(cfg.host, session, date, date)
+    const download = (session: string) => fetchLogData(cfg.host, session, begin, end)
     let text: string
     try {
       text = await this.withSession(cfg, download)

@@ -461,6 +461,13 @@ describe('KostalAdapter day history', () => {
     vi.useRealTimers()
   })
 
+  it('fetches a range of days in one download', async () => {
+    vi.mocked(fetchLogData).mockResolvedValue(logText)
+    const rows = await adapter.fetchLogRange('2026-11-01', '2026-11-15')
+    expect(fetchLogData).toHaveBeenCalledWith('192.168.1.100', 'mock-session-id', '2026-11-01', '2026-11-15')
+    expect(rows.length).toBeGreaterThan(10)
+  })
+
   it('fetches one day of the inverter log and parses it', async () => {
     vi.mocked(fetchLogData).mockResolvedValue(logText)
     const rows = await adapter.fetchDayLog('2026-11-15')

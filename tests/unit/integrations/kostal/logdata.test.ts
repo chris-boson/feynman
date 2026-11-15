@@ -29,6 +29,8 @@ function row(t: number, overrides: Partial<LogRow> = {}): LogRow {
     homeFromBatteryW: 0,
     homeFromPvW: 0,
     homeFromGridW: 0,
+    acW: 0,
+    houseW: 0,
     ...overrides,
   }
 }
@@ -55,6 +57,8 @@ describe('parseLogData', () => {
       homeFromBatteryW: 1027,
       homeFromPvW: 1143,
       homeFromGridW: 8,
+      acW: 2179,
+      houseW: 2190,
     })
   })
 
@@ -99,6 +103,8 @@ describe('parseLogData', () => {
       homeFromBatteryW: null,
       homeFromPvW: null,
       homeFromGridW: 300,
+      acW: null,
+      houseW: null,
     })
   })
 

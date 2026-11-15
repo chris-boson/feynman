@@ -44,7 +44,8 @@ The owner reviewed the first version on 2026-11-15 and overruled the earlier def
 - **Stack:** Next.js 14.2 App Router, React 18, TypeScript, Tailwind, Zod, recharts, Vitest. Dev server: `npm run dev` on port 3034.
 - **Config:** `feynman.config.json` (git-ignored; `FEYNMAN_CONFIG` overrides the path): `devices.<adapterId>` blocks plus owner settings `car.minChargeW` (default 4100), `car.detectAboveW` (default 3800, must be below `minChargeW`), `house.baseLoadW` (default 250). Parsed by `src/lib/config.ts`; settings schema in `src/lib/settings.ts`.
 - **Devices:** `src/lib/integrations/adapters/index.ts` maps config block names to adapter factories (`kostal`, `mypv`). `runtime.ts` connects each, retries a failed connect forever (5 s doubling to 60 s), marks a device offline when no state has arrived for three poll intervals (at least 30 s), and tears down and reconnects after two minutes offline. `server.ts` holds the one runtime on `globalThis` and `instrumentation.ts` starts it at server start.
-- **API:** `GET /api/snapshot`, `GET /api/stream` (SSE), `GET /api/energy/history?date=`.
+- **API:** `GET /api/snapshot`, `GET /api/stream` (SSE), `GET /api/energy/history?date=` (one day's rows and totals), `GET /api/energy/days?from=&to=` (cached per-day totals, the earliest log day, backfill progress).
+- **History:** `src/lib/energy/days.ts` turns log rows into per-day totals (solar, house by source, bought, battery in/out, car est., export candidate). A row belongs to the Berlin day of its interval midpoint, so the 00:00:07 row closes the previous day. `day-store.ts` keeps each finished day as one JSON file in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR` overrides `.data`); today, and yesterday before 00:15, are never written. `backfill.ts` finds the log's first day by binary search, then fills missing days newest first in 7-day downloads, resumable after a restart. Every log download, background or interactive, goes through one serial queue (`log-queue.ts`), where a Day view request jumps ahead of waiting backfill chunks but never runs beside one. `history-service.ts` serves a day from the store or downloads it, and keeps an uncached day (today) in memory for two minutes. UI: Day (5-minute areas, SoC strip, hover values), Week, 30 days and Year (bars from cached days).
 - **UI:** one page at `/` (`EnergyPage` → `EnergyView`), fed by `useHome()` from the SSE stream. Top: a one-sentence situation (`now.ts`) and a small device-health line. Then an SVG flow diagram (solar, grid, battery, house; heating rod and car hang off the house; line weight = power, dashes run in the flow direction, the car line is dashed and marked est.), the spare-solar-for-the-car indicator (`surplus.ts`), one row of today's totals (`today.ts`), then history. Offline devices grey their nodes and say since when.
 - **Pure logic:** `src/lib/energy/` — `now.ts` (directions, links, sentence, balance check), `surplus.ts`, `car.ts` (live inference and night-block detection), `today.ts`, `format.ts`, `dates.ts`.
 - **Old data:** `.data/integrations.json` from the removed CRUD framework is no longer read; it is left on disk.
@@ -132,6 +133,8 @@ Settings (`GET /api/v1/settings` lists ids with access level; values via `POST /
 - Battery usable capacity: `devices:local:battery` `WorkCapacity` = 8760 Wh.
 - Live flow splits `PV2Bat_P`, `Grid2Bat_P`, `Bat2Grid_P` exist in `devices:local` and are used for the diagram's lines.
 - House load (`SH1 P`, Nov 1–15): median about 220 W at every hour; night blocks at 8.3–8.6 kW between 00:00 and 05:00 (car); daytime peaks up to 3.5 kW (one 4.2 kW spike), cause unknown. Hence `car.detectAboveW` default 3800 and `house.baseLoadW` default 250.
+- Log range: a day before the log starts, or a range entirely outside it, returns HTTP 200 with only the header (0 rows). The log on this inverter starts 2025-05-16. A 7-day download takes about 18–20 s; 76 days worked; 8 months timed out.
+- Day totals check: for 2026-11-14 the cached totals match an independent integration of the raw log within 0.03 % (solar, house by source, bought, battery in/out).
 - The dev server must be started from a shell: a server launched by the desktop app's preview tool could not reach the LAN devices (macOS local-network permission).
 
 ## Unverified (do not build on these without checking)
@@ -215,6 +218,7 @@ Settings (`GET /api/v1/settings` lists ids with access level; values via `POST /
 - The heating rod has no history source; leave it out and say so in the UI.
 - Fixture: a trimmed real log (header plus about 20 rows).
 - **Done when:** for a finished day, the integrated `DC1 P + DC2 P` is within 5 % of that day's `EnergyPv1 + EnergyPv2` (not `Yield`).
+- **Done (2026-11-15):** superseded by the day store and backfill under "Current state"; week, month and year views read cached days.
 
 ## Phase 4: controls that live in the inverter (needs the owner's go-ahead)
 

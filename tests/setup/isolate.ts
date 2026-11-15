@@ -7,7 +7,7 @@ import { afterAll } from 'vitest'
 const dir = mkdtempSync(join(tmpdir(), 'feynman-test-storage-'))
 // Never let a test pick up the real feynman.config.json with the house's device hosts.
 process.env.FEYNMAN_CONFIG = join(dir, 'feynman.config.json')
-process.env.ENERGY_HISTORY_CACHE_DIR = join(dir, 'history')
+process.env.FEYNMAN_DATA_DIR = join(dir, 'data')
 
 afterAll(() => {
   rmSync(dir, { recursive: true, force: true })

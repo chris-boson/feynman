@@ -11,6 +11,10 @@ export interface LogRow {
   homeFromBatteryW: number | null
   homeFromPvW: number | null
   homeFromGridW: number | null
+  /** AC1 P + AC2 P + AC3 P: inverter AC output; negative while it charges the battery from the grid. */
+  acW: number | null
+  /** SH1 P: total house consumption (= Home_P). */
+  houseW: number | null
 }
 
 export type LogPowerKey = Exclude<keyof LogRow, 't'>
@@ -49,6 +53,7 @@ export function parseLogData(text: string): LogRow[] {
 
     const dc1 = get('DC1 P')
     const dc2 = get('DC2 P')
+    const ac = ['AC1 P', 'AC2 P', 'AC3 P'].map(get)
     const row: LogRow = {
       t: new Date(zeit * 1000),
       pvW: dc1 === null && dc2 === null ? null : (dc1 ?? 0) + (dc2 ?? 0),
@@ -57,6 +62,8 @@ export function parseLogData(text: string): LogRow[] {
       homeFromBatteryW: get('HC1 P'),
       homeFromPvW: get('HC2 P'),
       homeFromGridW: get('HC3 P'),
+      acW: ac.every((v) => v === null) ? null : ac.reduce<number>((sum, v) => sum + (v ?? 0), 0),
+      houseW: get('SH1 P'),
     }
 
     // The inverter interleaves two-hourly rows that carry only lifetime counters (total E, HOME E, ...).
