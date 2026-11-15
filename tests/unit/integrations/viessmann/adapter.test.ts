@@ -177,6 +177,15 @@ describe('ViessmannAdapter fetchState', () => {
     await adapter.disconnect()
     await expect(adapter.fetchState()).rejects.toMatchObject({ code: ErrorCode.CONNECTION_FAILED })
   })
+
+  it('shares one read when a poll starts while the previous one is still running', async () => {
+    fetchMock.mockClear()
+    const [a, b] = await Promise.all([adapter.fetchState(), adapter.fetchState()])
+    expect(a).toBe(b)
+    expect(fetchMock).toHaveBeenCalledTimes(ENTITY_PATHS.length)
+    await adapter.fetchState()
+    expect(fetchMock).toHaveBeenCalledTimes(ENTITY_PATHS.length * 2)
+  })
 })
 
 describe('mapViessmannEntities', () => {

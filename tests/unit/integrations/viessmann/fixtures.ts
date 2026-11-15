@@ -51,7 +51,8 @@ export function brokenJsonResponse(): Response {
   } as unknown as Response
 }
 
-// Serves the entity fixtures; an entity mapped to undefined answers 404, as ESPHome does for unknown entities.
+// Serves the entity fixtures; an entity mapped to undefined answers 404. ESPHome's handle_sensor_request does
+// this for unknown sensors; the same for binary_sensor and text_sensor is assumed.
 export function bridgeFetch(overrides: Record<string, unknown> = {}) {
   const entities = { ...SAMPLE_ENTITIES, ...overrides }
   return async (url: string | URL | Request): Promise<Response> => {

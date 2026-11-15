@@ -16,6 +16,7 @@ Build a small **ESP32 Optolink bridge** running **ESPHome** with the `vitohome` 
 - Source: PyViCare (the library behind Home Assistant's ViCare integration) talks only to the cloud API, and closed the request for local access as out of scope ("PyViCare is a client for the ViCare cloud API", 2026-10-06). <https://github.com/openviess/PyViCare/issues/251>
 - Source, undocumented: in the same issue (March 2022), a user found a web page on a **Vitoconnect OPTO2** (firmware 2.47.0.0) at `http://vitoconnect.local/cgi-bin/eebus.cgi` (user `admin`, password = the WPA2 key on the sticker) for enabling EEBus. A user with an **OPTO1** could not open that page. After pairing with a "GridBox", the OPTO2 user saw heat-pump energy values through a WebSocket at `/ws`. The EEBus connection itself failed for them. No boiler temperatures appear in what was posted. <https://github.com/openviess/PyViCare/issues/251>
 - A Viessmann community thread titled "Local connection to VitoConnect" is reported by search snippets to contain a staff answer that no local connection is planned. We could not read it (HTTP 403). <https://community.viessmann.de/t5/The-Viessmann-API/Local-connection-to-VitoConnect/m-p/307457>
+- Current models (source: product page above): the page lists the Vitoconnect for Optolink controllers (download titles name "Vitoconnect OPTO2") and the **Vitoconnect OT2** for OpenTherm boilers built after October 2017 (Vitodens 1xx-W, 050-W). It describes no local API for either. OT2 does not apply to a 2008 Vitotronic.
 - Inference: the EEBus/WebSocket path is aimed at energy management for heat pumps, requires an OPTO2, is undocumented and unstable across firmware, and is not a basis for reading a 2008 boiler. The LAN scan finding no Viessmann interface is consistent with this (an OPTO1 has no such page at all).
 
 ## 2. Local access through the Optolink port
@@ -31,9 +32,9 @@ Protocol background (source: openv wiki, <https://github.com/openv/openv/wiki> a
 | Hardware | ESP32 board + Optolink IR head on its UART | same | Pi + Optolink head (USB or GPIO circuit) | Pi + Optolink head; for Vitoconnect parallel also a USB-TTL adapter (CP2102) | Pi + Optolink head + USB-TTL adapter (CP2102) |
 | Approx. price (estimate, see shopping list) | €25–40 DIY | €25–40 DIY | €60–100 (Pi, PSU, card) + head | same as vcontrold + ~€5 CP2102 | same as splitter |
 | Vitoconnect stays connected | No (single port) | No | No | **Yes** (OPTO1 needs a start order, OPTO2 reconnects by itself) | **Yes, required** |
-| KW (2008-era) | Yes; "confirmed on a VScotHO1" (a dual-protocol controller) | `protocol` accepts `P300` or `KW` | Yes (openv device table covers KW and P300) | Yes since v1.8 (`vs1protocol = True`), but "with VS1/KW … probably Vitoconnect might not work" | Not stated (README targets VS2) |
+| KW (2008-era) | Yes; "confirmed on a VScotHO1" (a dual-protocol controller) | `protocol` accepts `P300` or `KW` | Yes (the openv pages read do not say; the `viessmann-optolink2mqtt` README states vcontrold implements VS1 and VS2) | Yes since v1.8 (`vs1protocol = True`), but "with VS1/KW … probably Vitoconnect might not work" | Not stated (README targets VS2) |
 | P300 | Yes (default) | Yes | Yes | Yes | Yes |
-| Read / write | Both; README warns about EEPROM wear, do not automate writes | Both; review found write-path bugs | Both (e.g. `settempWW`) | Both (`write;0x6300;1;45`, MQTT `/set`) | Read; injects reads only, never writes |
+| Read / write | Both; README warns about EEPROM wear, do not automate writes | Both; review found write-path bugs | Both (e.g. `settempWW`) | Both (`write;0x6300;1;45`, MQTT `/set`) | Read; forwards traffic 1:1 and can inject reads. "Cannot write" comes from an unverified summary of the README's unread part |
 | Interface for this app | **HTTP JSON** (`GET /sensor/<name>`), SSE at `/events` | HTTP JSON | ASCII over a TCP socket (telnet style) | MQTT + raw TCP socket (`read;0x0800;2;0.1;true` → `1;2048;8.2`) | MQTT |
 | Fits this app without a new dependency | **Yes** (`fetch`) | Yes | Needs Node `net` and a line protocol | MQTT needs a client library and a broker; TCP needs `net` | No (MQTT) |
 | Always-on computer | **No** (the ESP is the always-on part) | No | Yes (Pi) | Yes (Pi) + MQTT broker | Yes (Pi) + MQTT broker |
@@ -72,7 +73,7 @@ The adapter reads exactly these entities with `GET http://<bridge>/<domain>/<nam
 | `flowTempC` | `sensor/heating_flow_temperature` | °C, heating circuit 1 |
 | `pumpOn` | `binary_sensor/heating_pump_active` | on/off, heating circuit 1 pump |
 
-An entity the bridge does not define answers 404; the adapter then reports that field as `null` and lists it in `unavailableFields`. If none of them exist, connecting fails with a message listing the expected names.
+An entity the bridge does not define answers 404 (source: ESPHome `web_server.cpp`, `handle_sensor_request` ends in `request->send(404)` when no sensor matches; the same for `binary_sensor` and `text_sensor` is inferred, not read). The adapter then reports that field as `null` and lists it in `unavailableFields`. If none of them exist, connecting fails with a message listing the expected names.
 
 YAML outline (the `external_components` block and the UART settings are quoted from the `vitohome` README; the datapoint entries are not written here because their addresses depend on the controller's device ID and must come from the `vitohome` docs and the openv address lists for that ID):
 
@@ -172,13 +173,16 @@ For comparison: the original Viessmann USB Optolink cable (part 7856059) is "ca.
 
 - `src/lib/integrations/adapters/viessmann/` (`types.ts`, `client.ts`, `adapter.ts`, `index.ts`), tests in `tests/unit/integrations/viessmann/`. Not registered; the main session wires it in.
 - Config: `host` (same LAN guard as the other adapters), `pollIntervalMs` (default 30 s, minimum 5 s).
-- Each poll does ten sequential `GET`s (an ESP serves few connections at once). No per-request retry, so a dead bridge fails one poll after one timeout instead of ten; the shared poller tolerates single failures.
+- Each poll does ten sequential `GET`s (an ESP serves few connections at once). No per-request retry, so a dead bridge fails one poll after one timeout instead of ten; the shared poller tolerates single failures. A poll that starts while the previous one is still running shares its result instead of starting a second set of requests.
 - `connect` does a first full poll as the probe. It fails if the bridge is unreachable or exposes none of the expected entities.
 - State has every field nullable plus `unavailableFields`, and `hardwareVerified: false`. No commands (`canSendCommands: false`).
 - Fixtures follow the response shapes in ESPHome's REST docs (`sensor`, `binary_sensor`); the `text_sensor` shape is taken from ESPHome's `web_server.cpp` (`text_sensor_json_` sets `id`, `value`, `state`), not from the docs. Values are invented.
 
 ## 7. Open questions and what remains unproven
 
+- **Nothing was tested on hardware.** No bridge exists yet; the adapter has only run against mocked responses.
+- **`vitohome` entities through `web_server`:** inferred, not stated in its README. It defines standard ESPHome platforms (sensor, binary_sensor, text_sensor, …), which `web_server` serves, so this is likely, but the first flash must confirm it with a browser on `http://<bridge>/sensor/boiler_temperature`.
+- **404 for missing `binary_sensor` / `text_sensor`:** read in ESPHome's source only for `sensor`. If another domain answered differently, a missing entity would fail the poll instead of becoming `null`.
 - **Controller type and protocol.** Everything hinges on the type plate. A KW-only controller (KW1/KW2/KW3) is the likely case and is **unproven for `vitohome`**, whose KW confirmation is on a VScotHO1, a controller that also speaks P300. `optov` reports KW working on a Vitotronic 200 KW2, which suggests the protocol works with VitoWiFi-style code, but that is a different project.
 - **Datapoint addresses** for the controller (modulation and the burner counters especially). Single-stage oil burners have no modulation.
 - **DIY head reliability** on this port; the openv wiki stresses the exact IR parts.

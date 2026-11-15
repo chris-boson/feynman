@@ -81,6 +81,7 @@ export class ViessmannAdapter extends BaseAdapter<ViessmannConfig> {
   }
 
   private poller: Poller | null = null
+  private inFlight: Promise<IntegrationState> | null = null
 
   async connect(config: ViessmannConfig): Promise<void> {
     const validated = this.validateConfig(config)
@@ -113,7 +114,17 @@ export class ViessmannAdapter extends BaseAdapter<ViessmannConfig> {
     this.config = null
   }
 
+  // A slow bridge can take longer than the poll interval; overlapping reads would defeat the sequential requests.
   async fetchState(): Promise<IntegrationState> {
+    if (!this.inFlight) {
+      this.inFlight = this.readState().finally(() => {
+        this.inFlight = null
+      })
+    }
+    return this.inFlight
+  }
+
+  private async readState(): Promise<IntegrationState> {
     const cfg = this.config
     if (!cfg) {
       throw new IntegrationError(ErrorCode.CONNECTION_FAILED, 'Adapter is not connected', {
