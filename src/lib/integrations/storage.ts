@@ -27,6 +27,22 @@ const KEY_LENGTH = 32
 const IV_LENGTH = 16
 const STORAGE_VERSION = 1
 
+// Turbopack traces fs reads and prints a TP1004 warning on every request when a path has no
+// constant part. Reads therefore take the path without its extension and append a literal `.json`.
+function fileExists(stem: string): boolean {
+  return existsSync(`${stem}.json`)
+}
+
+function readText(stem: string): string {
+  return readFileSync(`${stem}.json`, 'utf8')
+}
+
+function writeText(stem: string, text: string): void {
+  const path = `${stem}.json`
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, text, 'utf8')
+}
+
 /**
  * Handles persistent storage of integration configurations.
  *
@@ -41,8 +57,9 @@ class IntegrationStorageClass {
    * Get the storage file path.
    * T049: Configurable via INTEGRATION_STORAGE_PATH environment variable.
    */
-  private getStoragePath(): string {
-    return process.env.INTEGRATION_STORAGE_PATH || './.data/integrations.json'
+  private getStorageStem(): string {
+    const path = process.env.INTEGRATION_STORAGE_PATH || './.data/integrations.json'
+    return path.replace(/\.json$/, '')
   }
 
   /**
@@ -150,14 +167,14 @@ class IntegrationStorageClass {
    * Load all stored configurations.
    */
   private loadStorage(): StorageData {
-    const path = this.getStoragePath()
+    const stem = this.getStorageStem()
 
-    if (!existsSync(path)) {
+    if (!fileExists(stem)) {
       return { version: STORAGE_VERSION, configs: [] }
     }
 
     try {
-      const data = readFileSync(path, 'utf8')
+      const data = readText(stem)
       return JSON.parse(data) as StorageData
     } catch (error) {
       console.error('Failed to load storage:', error)
@@ -169,14 +186,7 @@ class IntegrationStorageClass {
    * Save storage data to file.
    */
   private saveStorage(data: StorageData): void {
-    const path = this.getStoragePath()
-    const dir = dirname(path)
-
-    if (!existsSync(dir)) {
-      mkdirSync(dir, { recursive: true })
-    }
-
-    writeFileSync(path, JSON.stringify(data, null, 2), 'utf8')
+    writeText(this.getStorageStem(), JSON.stringify(data, null, 2))
   }
 
   /**
@@ -265,9 +275,9 @@ class IntegrationStorageClass {
    * Primarily for testing.
    */
   clear(): void {
-    const path = this.getStoragePath()
-    if (existsSync(path)) {
-      writeFileSync(path, JSON.stringify({ version: STORAGE_VERSION, configs: [] }, null, 2), 'utf8')
+    const stem = this.getStorageStem()
+    if (fileExists(stem)) {
+      writeText(stem, JSON.stringify({ version: STORAGE_VERSION, configs: [] }, null, 2))
     }
   }
 
@@ -275,7 +285,7 @@ class IntegrationStorageClass {
    * Check if storage file exists.
    */
   exists(): boolean {
-    return existsSync(this.getStoragePath())
+    return fileExists(this.getStorageStem())
   }
 }
 
