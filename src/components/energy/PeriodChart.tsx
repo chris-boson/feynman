@@ -37,6 +37,8 @@ function Tip({ active, payload }: { active?: boolean; payload?: { payload: Bar }
         ))}
         <span>Bought</span>
         <span className="text-right">{kwh(b.bought)}</span>
+        <span>Fed in</span>
+        <span className="text-right">{kwh(b.fedIn)}</span>
         <span>Car (est.)</span>
         <span className="text-right">{kwh(b.car)}</span>
       </div>

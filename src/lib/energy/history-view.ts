@@ -80,6 +80,7 @@ export interface Bar {
   fromBattery: number | null
   fromGrid: number | null
   bought: number | null
+  fedIn: number | null
   car: number | null
 }
 
@@ -101,6 +102,7 @@ export function toBars(view: PeriodView, days: DayTotals[], range: PeriodRange):
         fromBattery: m ? kwh(m.houseFromBatteryWh) : null,
         fromGrid: m ? kwh(m.houseFromGridWh) : null,
         bought: m ? kwh(m.boughtWh) : null,
+        fedIn: m ? kwh(m.fedInWh) : null,
         car: m ? kwh(m.carEstWh) : null,
       })
     }
@@ -119,6 +121,7 @@ export function toBars(view: PeriodView, days: DayTotals[], range: PeriodRange):
       fromBattery: d ? kwh(d.houseFromBatteryWh) : null,
       fromGrid: d ? kwh(d.houseFromGridWh) : null,
       bought: d ? kwh(d.boughtWh) : null,
+      fedIn: d ? kwh(d.exportCandidateWh) : null,
       car: d ? kwh(d.carEstWh) : null,
     })
   }

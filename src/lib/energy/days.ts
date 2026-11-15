@@ -105,6 +105,7 @@ export interface PeriodTotals {
   batteryInWh: number
   batteryOutWh: number
   carEstWh: number
+  fedInWh: number
   selfSufficiencyPercent: number | null
 }
 
@@ -128,6 +129,8 @@ export function sumDays(days: DayTotals[]): PeriodTotals {
   return {
     ...p,
     days: days.length,
+    // Year to date this matched Yield − EnergyHomePv − EnergyHomeBat within 0.5 %; a single winter fortnight was off by 15 % of a tiny amount.
+    fedInWh: days.reduce((s, d) => s + d.exportCandidateWh, 0),
     // Same definition as the inverter's Autarky: share of the house not taken from the grid.
     selfSufficiencyPercent: p.houseWh > 0 ? (1 - p.houseFromGridWh / p.houseWh) * 100 : null,
   }

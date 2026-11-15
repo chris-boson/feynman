@@ -47,20 +47,20 @@ describe('toBars', () => {
     batteryInWh: 1100,
     batteryOutWh: 1000,
     carEstWh: 4000,
-    exportCandidateWh: 0,
+    exportCandidateWh: 700,
   })
 
   it('one bar per day in kWh, with gaps for days without data', () => {
     const bars = toBars('week', [day('2026-11-08'), day('2026-11-10')], periodRange('week', 0, '2026-11-14'))
     expect(bars).toHaveLength(7)
-    expect(bars[0]).toMatchObject({ key: '2026-11-08', label: 'Sun 8', solar: 5, fromPv: 3, fromBattery: 1, fromGrid: 5, car: 4 })
+    expect(bars[0]).toMatchObject({ key: '2026-11-08', label: 'Sun 8', solar: 5, fromPv: 3, fromBattery: 1, fromGrid: 5, car: 4, fedIn: 0.7 })
     expect(bars[1]).toMatchObject({ key: '2026-11-09', solar: null })
   })
 
   it('one bar per month for the year view', () => {
     const bars = toBars('year', [day('2026-10-01'), day('2026-10-02'), day('2026-11-01')], periodRange('year', 0, '2026-11-14'))
     expect(bars).toHaveLength(12)
-    expect(bars.at(-2)).toMatchObject({ key: '2026-10', label: 'Oct', solar: 10, days: 2 })
+    expect(bars.at(-2)).toMatchObject({ key: '2026-10', label: 'Oct', solar: 10, fedIn: 1.4, days: 2 })
     expect(bars.at(-1)).toMatchObject({ key: '2026-11', solar: 5, days: 1 })
   })
 })

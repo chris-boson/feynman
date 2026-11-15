@@ -75,6 +75,24 @@ describe('createHistoryService', () => {
     expect(fetchLogRange).toHaveBeenCalledTimes(2)
   })
 
+  it('drops stale entries when it stores a new one', async () => {
+    const recent = new Map()
+    let clock = NOW.getTime()
+    const svc = () =>
+      createHistoryService({
+        store: createDayStore(dir),
+        queue: createLogQueue(),
+        fetchLogRange: fetchLogRange as never,
+        settings: defaultSettings(),
+        now: () => new Date(clock),
+        recent,
+      })
+    await svc().getDay('2026-11-15')
+    clock += 121_000
+    await svc().getDay('2026-11-10')
+    expect(Array.from(recent.keys())).toEqual(['2026-11-10'])
+  })
+
   it('forgets a failed fetch so the next request retries', async () => {
     const recent = new Map()
     fetchLogRange.mockRejectedValueOnce(new Error('boom'))

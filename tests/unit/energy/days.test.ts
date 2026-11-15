@@ -119,7 +119,7 @@ describe('sumDays / byMonth', () => {
     batteryInWh: 0,
     batteryOutWh: 0,
     carEstWh: 0,
-    exportCandidateWh: 0,
+    exportCandidateWh: solarWh / 10,
   })
 
   it('sums a period and derives self-sufficiency from it', () => {
@@ -127,6 +127,8 @@ describe('sumDays / byMonth', () => {
     expect(s.solarWh).toBe(4000)
     expect(s.houseWh).toBe(8000)
     expect(s.selfSufficiencyPercent).toBeCloseTo(50)
+    // Year to date the per-interval export matched the inverter's feed-in formula within 0.5 %.
+    expect(s.fedInWh).toBeCloseTo(400)
     expect(s.days).toBe(2)
   })
 

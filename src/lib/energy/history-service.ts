@@ -53,6 +53,8 @@ export function createHistoryService({
       if (hit && now().getTime() - hit.at < FRESH_MS) return hit.value
       if (!fetchLogRange) throw new NotConnectedError()
       const value = fetchDay(fetchLogRange, date)
+      for (const [key, entry] of Array.from(recent.entries()))
+        if (now().getTime() - entry.at >= FRESH_MS) recent.delete(key)
       recent.set(date, { at: now().getTime(), value })
       value.catch(() => {
         if (recent.get(date)?.value === value) recent.delete(date)

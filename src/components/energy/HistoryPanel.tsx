@@ -74,6 +74,7 @@ const periodItems = (p: PeriodTotals): [string, string][] => [
   ['Solar', formatKWh(p.solarWh, 0)],
   ['House', formatKWh(p.houseWh, 0)],
   ['Bought', formatKWh(p.boughtWh, 0)],
+  ['Fed in', formatKWh(p.fedInWh, 0)],
   ['Car (est.)', formatKWh(p.carEstWh, 0)],
   ['Self-sufficient', formatPercent(p.selfSufficiencyPercent)],
 ]
@@ -114,6 +115,7 @@ function DayView({ date, today }: { date: string; today: string }) {
             ['Solar', formatKWh(t.solarWh)],
             ['House', formatKWh(t.houseWh)],
             ['Bought', formatKWh(t.boughtWh)],
+            ['Fed in', formatKWh(t.exportCandidateWh)],
             ['Car (est.)', formatKWh(t.carEstWh)],
           ]}
         />
