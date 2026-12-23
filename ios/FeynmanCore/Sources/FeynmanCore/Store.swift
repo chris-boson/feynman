@@ -47,9 +47,11 @@ public struct SharedStore {
         return writePassword(hosts.password)
     }
 
-    /// Fills in the settings on the first start only, so changes made in the app stay.
+    /// Applies the addresses of a build once, so later changes in the app stay until a build brings new ones.
     public func prefill(_ hosts: DeviceHosts) {
-        if !self.hosts.isConfigured, hosts.isConfigured { save(hosts) }
+        let addresses = [hosts.inverter, hosts.heatingRod]
+        guard hosts.isConfigured, defaults.stringArray(forKey: "prefilledHosts") != addresses, save(hosts) else { return }
+        defaults.set(addresses, forKey: "prefilledHosts")
     }
 
     public var lastInverter: Reading<InverterState>? {
