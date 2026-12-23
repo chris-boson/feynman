@@ -10,6 +10,7 @@
 .playwright-mcp/*
 *.png
 !public/icons/*.png
+!ios/App/Assets.xcassets/**/*.png
 # Git worktrees (local development artifacts)
 .worktrees/
 
@@ -73,3 +74,9 @@ public/workbox-*.js.map
 
 # Device hosts and owner settings (copy feynman.config.example.json)
 feynman.config.json
+
+# iOS app
+ios/build/
+ios/Config/Local.xcconfig
+ios/FeynmanCore/.build/
+xcuserdata/

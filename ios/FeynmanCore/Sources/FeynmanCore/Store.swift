@@ -1,0 +1,90 @@
+import Foundation
+import Security
+
+public struct DeviceHosts: Equatable, Sendable {
+    public var inverter: String
+    public var password: String
+    public var heatingRod: String
+
+    public init(inverter: String = "", password: String = "", heatingRod: String = "") {
+        self.inverter = inverter
+        self.password = password
+        self.heatingRod = heatingRod
+    }
+
+    public var isConfigured: Bool { !inverter.isEmpty }
+}
+
+/// Settings and the last reading, shared between the app and its widget through an app group.
+public struct SharedStore {
+    private let defaults: UserDefaults
+    private let keychainGroup: String?
+
+    public init(defaults: UserDefaults, keychainGroup: String? = nil) {
+        self.defaults = defaults
+        self.keychainGroup = keychainGroup
+    }
+
+    /// The group id is set per build in Info.plist, because it depends on the bundle id.
+    public static let shared: SharedStore = {
+        let group = Bundle.main.object(forInfoDictionaryKey: "FeynmanAppGroup") as? String
+        let defaults = group.flatMap { UserDefaults(suiteName: $0) } ?? .standard
+        return SharedStore(defaults: defaults, keychainGroup: group)
+    }()
+
+    public var hosts: DeviceHosts {
+        DeviceHosts(
+            inverter: defaults.string(forKey: "inverterHost") ?? "",
+            password: readPassword(),
+            heatingRod: defaults.string(forKey: "heatingRodHost") ?? ""
+        )
+    }
+
+    @discardableResult
+    public func save(_ hosts: DeviceHosts) -> Bool {
+        defaults.set(hosts.inverter.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "inverterHost")
+        defaults.set(hosts.heatingRod.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "heatingRodHost")
+        return writePassword(hosts.password)
+    }
+
+    public var lastInverter: Reading<InverterState>? {
+        defaults.data(forKey: "lastInverter").flatMap { try? JSONDecoder().decode(Reading<InverterState>.self, from: $0) }
+    }
+
+    public func remember(_ reading: Reading<InverterState>) {
+        defaults.set(try? JSONEncoder().encode(reading), forKey: "lastInverter")
+    }
+
+    public func forgetReading() { defaults.removeObject(forKey: "lastInverter") }
+
+    private var passwordQuery: [CFString: Any] {
+        var query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: "feynman.inverter",
+            kSecAttrAccount: "password",
+        ]
+        if let keychainGroup { query[kSecAttrAccessGroup] = keychainGroup }
+        return query
+    }
+
+    private func readPassword() -> String {
+        var query = passwordQuery
+        query[kSecReturnData] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
+            return ""
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private func writePassword(_ password: String) -> Bool {
+        SecItemDelete(passwordQuery as CFDictionary)
+        // Most inverters use the empty default password, which needs no keychain entry.
+        guard !password.isEmpty else { return true }
+        var item = passwordQuery
+        item[kSecValueData] = Data(password.utf8)
+        // The widget refreshes while the phone is locked.
+        item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+}

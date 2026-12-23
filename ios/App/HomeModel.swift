@@ -1,0 +1,100 @@
+import FeynmanCore
+import Foundation
+import Observation
+import WidgetKit
+
+@MainActor @Observable
+final class HomeModel {
+    private(set) var hosts: DeviceHosts
+    private(set) var inverter: Reading<InverterState>?
+    private(set) var inverterError: String?
+    private(set) var rod: Reading<HeatingRodState>?
+    private(set) var rodError: String?
+
+    @ObservationIgnored private let store: SharedStore
+    @ObservationIgnored private var kostal: KostalClient
+    @ObservationIgnored private var heatingRod: HeatingRodClient?
+    // Results of requests sent before the settings changed must not be shown.
+    @ObservationIgnored private var generation = 0
+
+    init(store: SharedStore) {
+        let hosts = store.hosts
+        self.store = store
+        self.hosts = hosts
+        inverter = store.lastInverter
+        kostal = KostalClient(host: hosts.inverter, password: hosts.password)
+        heatingRod = Self.rodClient(hosts)
+    }
+
+    var now: EnergyNow? {
+        inverter.map { EnergyNow(inverter: $0.state, rodW: rodError == nil ? rod?.state.powerW : nil) }
+    }
+
+    /// Runs until its task is cancelled.
+    func poll() async {
+        while !Task.isCancelled {
+            if hosts.isConfigured { await refresh() }
+            try? await Task.sleep(for: .seconds(5))
+        }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    func refresh() async {
+        async let inverterDone: Void = refreshInverter()
+        async let rodDone: Void = refreshRod()
+        _ = await (inverterDone, rodDone)
+    }
+
+    /// Returns false if the password couldn't be stored.
+    func save(_ hosts: DeviceHosts) -> Bool {
+        let saved = store.save(hosts)
+        if hosts.inverter != self.hosts.inverter {
+            store.forgetReading()
+            inverter = nil
+        }
+        generation += 1
+        self.hosts = store.hosts
+        inverterError = nil
+        rod = nil
+        rodError = nil
+        kostal = KostalClient(host: self.hosts.inverter, password: self.hosts.password)
+        heatingRod = Self.rodClient(self.hosts)
+        WidgetCenter.shared.reloadAllTimelines()
+        return saved
+    }
+
+    private func refreshInverter() async {
+        let started = generation
+        do {
+            let state = try await kostal.fetchState()
+            guard started == generation else { return }
+            let reading = Reading(state: state, at: .now)
+            inverter = reading
+            inverterError = nil
+            store.remember(reading)
+        } catch is CancellationError {
+        } catch {
+            guard started == generation else { return }
+            inverterError = error.localizedDescription
+        }
+    }
+
+    private func refreshRod() async {
+        guard let heatingRod else { return }
+        let started = generation
+        do {
+            let state = try await heatingRod.fetchState()
+            guard started == generation else { return }
+            rod = Reading(state: state, at: .now)
+            rodError = nil
+        } catch is CancellationError {
+        } catch {
+            guard started == generation else { return }
+            rodError = error.localizedDescription
+        }
+    }
+
+    private static func rodClient(_ hosts: DeviceHosts) -> HeatingRodClient? {
+        hosts.heatingRod.isEmpty ? nil : HeatingRodClient(host: hosts.heatingRod)
+    }
+}
