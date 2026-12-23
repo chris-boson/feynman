@@ -3,13 +3,15 @@ import SwiftUI
 
 @main
 struct FeynmanApp: App {
-    @State private var model = HomeModel(store: .shared)
+    @State private var model: HomeModel
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
         #if DEBUG
         DebugLaunch.seedHosts()
         #endif
+        if let config = HomeConfig.bundled() { SharedStore.shared.prefill(config.hosts) }
+        _model = State(initialValue: HomeModel(store: .shared))
     }
 
     var body: some Scene {
