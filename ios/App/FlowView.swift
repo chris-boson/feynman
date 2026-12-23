@@ -97,6 +97,6 @@ struct FlowView: View {
     }
 
     private var rodDetail: String? {
-        rodError != nil ? "offline" : rod?.waterTempC.map { "water \(Int($0.rounded())) °C" }
+        rodError != nil ? "offline" : rod?.waterTempC.map { "water \(Format.temperature($0))" }
     }
 }

@@ -52,6 +52,7 @@ final class HomeModel {
             store.forgetReading()
             inverter = nil
         }
+        if hosts.heatingRod != self.hosts.heatingRod { store.forgetRod() }
         generation += 1
         self.hosts = store.hosts
         inverterError = nil
@@ -87,6 +88,7 @@ final class HomeModel {
             guard started == generation else { return }
             rod = Reading(state: state, at: .now)
             rodError = nil
+            store.remember(state)
         } catch is CancellationError {
         } catch {
             guard started == generation else { return }
