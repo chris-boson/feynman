@@ -47,6 +47,11 @@ public struct SharedStore {
         return writePassword(hosts.password)
     }
 
+    /// Fills in the settings on the first start only, so changes made in the app stay.
+    public func prefill(_ hosts: DeviceHosts) {
+        if !self.hosts.isConfigured, hosts.isConfigured { save(hosts) }
+    }
+
     public var lastInverter: Reading<InverterState>? {
         defaults.data(forKey: "lastInverter").flatMap { try? JSONDecoder().decode(Reading<InverterState>.self, from: $0) }
     }

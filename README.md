@@ -21,7 +21,8 @@ History is cached per finished day in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR
 1. In Xcode, open Settings, then Accounts, and sign in with an Apple account.
 2. Connect the iPhone by cable and turn on Developer Mode under Settings, Privacy & Security.
 3. Open `ios/Feynman.xcodeproj` and choose your team for both targets under Signing & Capabilities. To keep the team out of git, put `DEVELOPMENT_TEAM = <team id>` in `ios/Config/Local.xcconfig` instead.
-4. Choose the iPhone and press Run. Allow local network access when the app asks, then enter the device addresses in its settings.
+4. To fill in the device addresses and password, copy `feynman.config.json` into `ios/App/`. Git ignores it there too, but the built app contains it, so don't share that build. Without it, enter them in the app's settings.
+5. Choose the iPhone and press Run. Allow local network access when the app asks.
 
 With a free Apple account the app stops opening after 7 days and has to be installed again. iOS decides when the widget refreshes, usually every 15 to 60 minutes, so it shows the time of its values.
 

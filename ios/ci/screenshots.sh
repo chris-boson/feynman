@@ -22,8 +22,7 @@ export SIMCTL_CHILD_FEYNMAN_DEVICE_HOST="$address:8099" SIMCTL_CHILD_FEYNMAN_PAS
 
 shot() { sleep 15; xcrun simctl io "$phone" screenshot "build/shots/$1.png"; }
 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app
+grep -q 'processdata 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_SHOW_WIDGETS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot widgets
 xcrun simctl ui "$phone" appearance dark
 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app-dark
-
-grep -q 'processdata 200' build/shots/devices.log
