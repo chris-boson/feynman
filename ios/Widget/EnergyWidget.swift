@@ -13,8 +13,8 @@ struct EnergyWidget: Widget {
             EnergyWidgetView(entry: entry).containerBackground(.background, for: .widget)
         }
         .configurationDisplayName("Home energy")
-        .description("Solar, house and battery.")
-        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular])
+        .description("Solar, house, battery and heating rod.")
+        .supportedFamilies([.systemSmall, .systemMedium, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
 
@@ -49,12 +49,9 @@ struct EnergyWidgetView: View {
             }
             .gaugeStyle(.accessoryCircular)
         case .accessoryRectangular:
-            VStack(alignment: .leading) {
-                Label(Format.power(entry.reading?.state.solarW), systemImage: "sun.max.fill")
-                Label(Format.power(entry.reading?.state.houseW), systemImage: "house.fill")
-                Label(Format.percent(entry.reading?.state.batteryPercent), systemImage: "battery.75percent")
-            }
-            .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
+            RectangularEnergyView(entry: entry)
+        case .accessoryInline:
+            InlineEnergyView(entry: entry)
         case .systemMedium:
             MediumEnergyView(entry: entry)
         default:

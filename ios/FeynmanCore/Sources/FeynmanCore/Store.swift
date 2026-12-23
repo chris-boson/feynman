@@ -62,6 +62,16 @@ public struct SharedStore {
 
     public func forgetReading() { defaults.removeObject(forKey: "lastInverter") }
 
+    public var lastRod: HeatingRodState? {
+        defaults.data(forKey: "lastRod").flatMap { try? JSONDecoder().decode(HeatingRodState.self, from: $0) }
+    }
+
+    public func remember(_ rod: HeatingRodState) {
+        defaults.set(try? JSONEncoder().encode(rod), forKey: "lastRod")
+    }
+
+    public func forgetRod() { defaults.removeObject(forKey: "lastRod") }
+
     private var passwordQuery: [CFString: Any] {
         var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,

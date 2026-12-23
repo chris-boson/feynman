@@ -6,14 +6,18 @@ struct SmallEnergyView: View {
 
     var body: some View {
         if let reading = entry.reading {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     BatteryRing(state: reading.state).frame(width: 48, height: 48)
-                    ReadingAge(entry: entry, reading: reading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        ReadingAge(entry: entry, reading: reading)
+                        if entry.showsRod { WaterTemperature(rod: entry.rod) }
+                    }
                 }
                 Spacer(minLength: 0)
                 PowerRow(icon: "sun.max.fill", color: .orange, name: "Solar", watts: reading.state.solarW)
                 PowerRow(icon: "house.fill", color: .secondary, name: "House", watts: reading.state.houseW)
+                if entry.showsRod { PowerRow(icon: "drop.fill", color: .red, name: "Rod", watts: entry.rod?.powerW) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .opacity(entry.isStale ? 0.6 : 1)
@@ -34,11 +38,14 @@ struct MediumEnergyView: View {
                     BatteryRing(state: reading.state).frame(width: 78, height: 78)
                     ReadingAge(entry: entry, reading: reading)
                 }
-                VStack(spacing: 10) {
+                VStack(spacing: 6) {
                     PowerRow(icon: "sun.max.fill", color: .orange, name: "Solar", watts: reading.state.solarW)
                     PowerRow(icon: "house.fill", color: .secondary, name: "House", watts: reading.state.houseW)
                     PowerRow(icon: "bolt.fill", color: .blue, name: gridName(now.grid), watts: reading.state.gridW)
                     PowerRow(icon: "battery.75percent", color: .green, name: batteryName(now.battery), watts: reading.state.batteryW)
+                    if entry.showsRod {
+                        PowerRow(icon: "drop.fill", color: .red, name: "Rod, water \(Format.temperature(entry.rod?.waterTempC))", watts: entry.rod?.powerW)
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -62,6 +69,48 @@ struct MediumEnergyView: View {
         case .discharging: "Discharging"
         case .idle: "Battery"
         }
+    }
+}
+
+/// Lock Screen, next to the clock.
+struct RectangularEnergyView: View {
+    let entry: EnergyEntry
+
+    var body: some View {
+        let state = entry.reading?.state
+        VStack(alignment: .leading) {
+            HStack(spacing: 8) {
+                Label(Format.power(state?.solarW), systemImage: "sun.max.fill")
+                Label(Format.power(state?.houseW), systemImage: "house.fill")
+            }
+            Label(Format.percent(state?.batteryPercent), systemImage: "battery.75percent")
+            if entry.showsRod {
+                Label("\(Format.power(entry.rod?.powerW)), \(Format.temperature(entry.rod?.waterTempC))", systemImage: "drop.fill")
+            }
+        }
+        .font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One line above the clock. iOS shows only one image and one text there.
+struct InlineEnergyView: View {
+    let entry: EnergyEntry
+
+    var body: some View {
+        let state = entry.reading?.state
+        Label("\(Format.power(state?.solarW)) · \(Format.percent(state?.batteryPercent))", systemImage: "sun.max.fill")
+    }
+}
+
+private struct WaterTemperature: View {
+    let rod: HeatingRodState?
+
+    var body: some View {
+        Label(Format.temperature(rod?.waterTempC), systemImage: "thermometer.medium")
+            .labelStyle(.titleAndIcon)
+            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityLabel("Water \(Format.temperature(rod?.waterTempC))")
     }
 }
 

@@ -90,6 +90,10 @@ public enum Format {
         wattHours.map { String(format: "%.1f kWh", $0 / 1000) } ?? "–"
     }
 
+    public static func temperature(_ celsius: Double?) -> String {
+        celsius.map { "\(Int($0.rounded())) °C" } ?? "–"
+    }
+
     public static func percent(_ value: Double?) -> String {
         value.map { "\(Int($0.rounded())) %" } ?? "–"
     }

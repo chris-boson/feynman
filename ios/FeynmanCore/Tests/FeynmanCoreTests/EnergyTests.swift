@@ -35,6 +35,8 @@ final class EnergyTests: XCTestCase {
         XCTAssertEqual(Format.power(640.4), "640 W")
         XCTAssertEqual(Format.power(nil), "–")
         XCTAssertEqual(Format.percent(77.6), "78 %")
+        XCTAssertEqual(Format.temperature(59.5), "60 °C")
+        XCTAssertEqual(Format.temperature(nil), "–")
     }
 
     func testStoreRemembersTheLastReading() throws {
@@ -47,5 +49,11 @@ final class EnergyTests: XCTestCase {
         XCTAssertEqual(store.lastInverter, reading)
         store.forgetReading()
         XCTAssertNil(store.lastInverter)
+
+        let rod = HeatingRodState(powerW: 600, waterTempC: 59.5)
+        store.remember(rod)
+        XCTAssertEqual(store.lastRod, rod)
+        store.forgetRod()
+        XCTAssertNil(store.lastRod)
     }
 }
