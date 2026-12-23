@@ -1,0 +1,12 @@
+// Local.xcconfig is git-ignored; put your DEVELOPMENT_TEAM there, or change FEYNMAN_BUNDLE_ID if it is taken.
+FEYNMAN_BUNDLE_ID = io.github.chrisboson.feynman
+#include? "Local.xcconfig"
+FEYNMAN_APP_GROUP = group.$(FEYNMAN_BUNDLE_ID)
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_ENTITLEMENTS = Config/Feynman.entitlements
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1
+SWIFT_VERSION = 5.0
+GENERATE_INFOPLIST_FILE = NO

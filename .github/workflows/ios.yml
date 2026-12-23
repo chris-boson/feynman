@@ -1,0 +1,29 @@
+name: iOS app
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - name: Test the core
+        run: swift test
+        working-directory: ios/FeynmanCore
+      - name: Build for the simulator
+        working-directory: ios
+        run: >
+          xcodebuild -project Feynman.xcodeproj -scheme Feynman -configuration Debug
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build
+          CODE_SIGN_IDENTITY=- ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -quiet build
+      - name: Run against simulated devices
+        run: bash ios/ci/screenshots.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ios/build/shots
