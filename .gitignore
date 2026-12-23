@@ -9,6 +9,7 @@
 
 .playwright-mcp/*
 *.png
+!public/icons/*.png
 # Git worktrees (local development artifacts)
 .worktrees/
 

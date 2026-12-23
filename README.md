@@ -14,6 +14,17 @@ npm run dev                                          # http://localhost:3034
 
 History is cached per finished day in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR` overrides `.data`). On first start the server works back through the inverter's log in the background, one week per download; the history panel says how far back it has got.
 
+## On the phone
+
+The computer has to be on, awake and on the home LAN. [Tailscale](https://tailscale.com/download) gives your own devices a private HTTPS address for the page that also works away from home.
+
+1. Install Tailscale on the computer and the phone, signed in to the same account.
+2. On the computer, run `npm run build` and `npm start` (from a shell, so macOS lets it reach the devices).
+3. In another terminal, run `tailscale serve --bg 3034`. The first run may ask you to turn on HTTPS. It prints the address, such as `https://<computer>.<tailnet>.ts.net`, and keeps working after a reboot; `npm start` has to be started again.
+4. Open the address in Safari, tap Share, then "Add to Home Screen".
+
+The page and its API have no login. Don't use `tailscale funnel`, router port forwarding or another public tunnel. `tailscale serve reset` stops sharing.
+
 ## Endpoints
 
 | Path | What |

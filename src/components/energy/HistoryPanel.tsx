@@ -82,13 +82,13 @@ const periodItems = (p: PeriodTotals): [string, string][] => [
 function Nav({ label, onPrev, onNext, nextDisabled }: { label: React.ReactNode; onPrev: () => void; onNext: () => void; nextDisabled: boolean }) {
   return (
     <div className="flex items-center gap-1">
-      <button type="button" className="rounded-md px-2 py-1 text-lg leading-none text-slate-600 hover:bg-slate-100" onClick={onPrev} aria-label="Earlier">
+      <button type="button" className="rounded-md px-4 py-2.5 text-lg leading-none sm:px-2 sm:py-1 text-slate-600 hover:bg-slate-100" onClick={onPrev} aria-label="Earlier">
         ‹
       </button>
       <div className="min-w-0 text-sm tabular-nums text-slate-700">{label}</div>
       <button
         type="button"
-        className="rounded-md px-2 py-1 text-lg leading-none text-slate-600 hover:bg-slate-100 disabled:opacity-30"
+        className="rounded-md px-4 py-2.5 text-lg leading-none sm:px-2 sm:py-1 text-slate-600 hover:bg-slate-100 disabled:opacity-30"
         onClick={onNext}
         disabled={nextDisabled}
         aria-label="Later"
@@ -179,7 +179,7 @@ export function HistoryPanel({ today: todayProp }: { today?: string }) {
               role="tab"
               aria-selected={view === v.id}
               onClick={() => selectView(v.id)}
-              className={`rounded-md px-2.5 py-1 ${view === v.id ? 'bg-white font-medium text-slate-900 shadow-sm' : 'text-slate-600'}`}
+              className={`rounded-md px-2.5 py-2.5 sm:py-1 ${view === v.id ? 'bg-white font-medium text-slate-900 shadow-sm' : 'text-slate-600'}`}
             >
               {v.label}
             </button>
@@ -193,7 +193,7 @@ export function HistoryPanel({ today: todayProp }: { today?: string }) {
                 value={date}
                 max={today}
                 onChange={(e) => e.target.value && setDate(e.target.value)}
-                className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-sm"
+                className="rounded-md border border-slate-200 bg-white px-2 py-2 text-sm sm:py-0.5"
                 aria-label="Day"
               />
             }
