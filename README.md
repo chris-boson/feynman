@@ -14,6 +14,19 @@ npm run dev                                          # http://localhost:3034
 
 History is cached per finished day in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR` overrides `.data`). On first start the server works back through the inverter's log in the background, one week per download; the history panel says how far back it has got.
 
+## On the iPhone
+
+`ios/` is a native app with a Home Screen and Lock Screen widget. It reads the inverter and heating rod directly over the home Wi-Fi, so no computer has to run. Away from home it shows the last values, unless the phone has a VPN into the home network.
+
+1. In Xcode, open Settings, then Accounts, and sign in with an Apple account.
+2. Connect the iPhone by cable and turn on Developer Mode under Settings, Privacy & Security.
+3. Open `ios/Feynman.xcodeproj` and choose your team for both targets under Signing & Capabilities. To keep the team out of git, put `DEVELOPMENT_TEAM = <team id>` in `ios/Config/Local.xcconfig` instead.
+4. Choose the iPhone and press Run. Allow local network access when the app asks, then enter the device addresses in its settings.
+
+With a free Apple account the app stops opening after 7 days and has to be installed again. iOS decides when the widget refreshes, usually every 15 to 60 minutes, so it shows the time of its values.
+
+`swift test --package-path ios/FeynmanCore` runs the tests. The `iOS app` workflow also builds the app and runs it against simulated devices.
+
 ## Endpoints
 
 | Path | What |
