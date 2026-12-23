@@ -66,4 +66,7 @@ public struct Reading<State: Codable & Equatable & Sendable>: Codable, Equatable
         self.state = state
         self.at = at
     }
+
+    /// One missed answer doesn't make a device offline; the web version also waits 30 seconds.
+    public func isCurrent(at now: Date = .now) -> Bool { now.timeIntervalSince(at) < 30 }
 }

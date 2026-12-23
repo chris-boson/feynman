@@ -14,6 +14,19 @@ final class HeatingRodTests: XCTestCase {
         XCTAssertEqual(state, HeatingRodState())
     }
 
+    func testRetriesACutOffAnswerOnce() async throws {
+        let fake = FakeDevice(["/data.jsn": [(200, #"{"device":"AC EL"#), (200, #"{"device":"AC ELWA-E","power":0}"#)]])
+        let state = try await HeatingRodClient(host: "rod", send: fake.send).fetchState()
+        XCTAssertEqual(state.powerW, 0)
+        XCTAssertEqual(fake.count("/data.jsn"), 2)
+    }
+
+    func testAReadingStaysCurrentForHalfAMinute() {
+        let reading = Reading(state: HeatingRodState(), at: Date(timeIntervalSince1970: 100))
+        XCTAssertTrue(reading.isCurrent(at: Date(timeIntervalSince1970: 129)))
+        XCTAssertFalse(reading.isCurrent(at: Date(timeIntervalSince1970: 130)))
+    }
+
     func testRejectsOtherDevices() async {
         let fake = FakeDevice(["/data.jsn": [(200, #"{"device":"Toaster"}"#)]])
         await assertThrows(.unsupportedDevice) { _ = try await HeatingRodClient(host: "rod", send: fake.send).fetchState() }

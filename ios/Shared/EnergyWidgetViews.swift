@@ -11,6 +11,7 @@ struct SmallEnergyView: View {
                     BatteryRing(state: reading.state).frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 2) {
                         ReadingAge(entry: entry, reading: reading)
+                        BatteryPower(state: reading.state)
                         if entry.showsRod { WaterTemperature(rod: entry.rod) }
                     }
                 }
@@ -100,6 +101,27 @@ struct InlineEnergyView: View {
     var body: some View {
         let state = entry.reading?.state
         Label("\(Format.power(state?.solarW)) · \(Format.percent(state?.batteryPercent))", systemImage: "sun.max.fill")
+    }
+}
+
+private struct BatteryPower: View {
+    let state: InverterState
+
+    var body: some View {
+        let direction = EnergyNow(inverter: state, rodW: nil).battery
+        let power = Format.power(state.batteryW)
+        Group {
+            switch direction {
+            case .charging:
+                Label(power, systemImage: "arrow.up").foregroundStyle(.green).accessibilityLabel("Battery charging with \(power)")
+            case .discharging:
+                Label(power, systemImage: "arrow.down").foregroundStyle(.orange).accessibilityLabel("Battery discharging with \(power)")
+            case .idle:
+                Text(state.batteryW == nil ? "–" : "idle").foregroundStyle(.secondary).accessibilityLabel("Battery idle")
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .font(.caption.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
     }
 }
 
