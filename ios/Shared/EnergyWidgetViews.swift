@@ -16,9 +16,9 @@ struct SmallEnergyView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                PowerRow(icon: "sun.max.fill", color: .orange, name: "Solar", watts: reading.state.solarW)
-                PowerRow(icon: "house.fill", color: .secondary, name: "House", watts: reading.state.houseW)
-                if entry.showsRod { PowerRow(icon: "drop.fill", color: .red, name: "Rod", watts: entry.rod?.powerW) }
+                PowerRow(icon: "sun.max.fill", color: .orange, name: "Solar", watts: reading.state.solarW, font: .footnote)
+                PowerRow(icon: "house.fill", color: .secondary, name: "House", watts: reading.state.houseW, font: .footnote)
+                if entry.showsRod { PowerRow(icon: "drop.fill", color: .red, name: "Rod", watts: entry.rod?.powerW, font: .footnote) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .opacity(entry.isStale ? 0.6 : 1)
@@ -160,6 +160,7 @@ private struct PowerRow: View {
     let color: Color
     let name: String
     let watts: Double?
+    var font = Font.subheadline
 
     var body: some View {
         HStack(spacing: 6) {
@@ -168,7 +169,7 @@ private struct PowerRow: View {
             Spacer(minLength: 2)
             Text(Format.power(watts)).fontWeight(.semibold).monospacedDigit().layoutPriority(1)
         }
-        .font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
+        .font(font).lineLimit(1).minimumScaleFactor(0.7)
         .accessibilityElement(children: .combine)
     }
 }
