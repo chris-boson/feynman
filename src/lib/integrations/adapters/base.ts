@@ -39,6 +39,12 @@ export abstract class BaseAdapter<TConfig = unknown> {
   protected config: TConfig | null = null
 
   /**
+   * Set by the manager before connect(). Adapters that poll on their own timer push each new state here,
+   * including the first one fetched inside connect().
+   */
+  onStateUpdate: ((state: IntegrationState) => void) | null = null
+
+  /**
    * Connect to the external system with validated configuration.
    * @throws IntegrationError on connection failure
    */

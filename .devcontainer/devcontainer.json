@@ -24,7 +24,7 @@
       }
     }
   },
-  "forwardPorts": [3034],
+  "forwardPorts": [3000],
   "postCreateCommand": "npm install && npx playwright install --with-deps chromium",
   "postStartCommand": "bash ${containerWorkspaceFolder}/scripts/startup.sh",
   "remoteUser": "node"

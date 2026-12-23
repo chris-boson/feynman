@@ -1,13 +1,12 @@
 import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
-import { AppNav } from '@/components/layout/AppNav'
 
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'Feynman Home Dashboard',
-  description: 'Your personal home dashboard',
+  title: 'Feynman',
+  description: 'Home energy',
   manifest: '/manifest.webmanifest',
   appleWebApp: {
     capable: true,
@@ -37,10 +36,9 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+        <link rel="apple-touch-icon" href="/icons/icon-192x192.svg" />
       </head>
       <body className={inter.className}>
-        <AppNav />
         {children}
       </body>
     </html>

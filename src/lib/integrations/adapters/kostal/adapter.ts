@@ -8,20 +8,44 @@ import {
   IntegrationError,
   IntegrationState,
 } from '../../types'
-import { kostalConfigSchema, type KostalConfig, type KostalState } from './types'
+import { kostalConfigSchema, type KostalConfig, type KostalEnergyStats, type KostalState } from './types'
 import { createKostalSession } from './auth'
 import { fetchProcessData, type ProcessDataResponse } from './client'
+import { createPoller, type Poller } from '../polling'
+import { fetchLogData, parseLogData, type LogRow } from './logdata'
 
-const PROCESSDATA_MODULES = [
+const PV_MODULE_IDS = ['devices:local:pv1', 'devices:local:pv2']
+
+const LIVE_MODULES = [
   {
     moduleid: 'devices:local',
-    processdataids: ['Dc_P', 'Grid_P', 'Home_P'],
+    processdataids: ['Grid_P', 'Home_P', 'HomePv_P', 'HomeBat_P', 'HomeGrid_P', 'PV2Bat_P', 'Grid2Bat_P', 'Bat2Grid_P'],
   },
+  ...PV_MODULE_IDS.map((moduleid) => ({ moduleid, processdataids: ['P'] })),
   {
     moduleid: 'devices:local:battery',
-    processdataids: ['SoC', 'P'],
+    processdataids: ['SoC', 'P', 'WorkCapacity'],
   },
 ]
+
+const STATS_NAMES = [
+  'Yield', 'EnergyPv1', 'EnergyPv2', 'EnergyHome', 'EnergyHomePv', 'EnergyHomeBat',
+  'EnergyHomeGrid', 'EnergyChargePv', 'EnergyChargeGrid', 'EnergyDischarge',
+  'Autarky', 'OwnConsumptionRate',
+]
+
+const STATS_MODULES = [
+  {
+    moduleid: 'scb:statistic:EnergyFlow',
+    processdataids: STATS_NAMES.map((name) => `Statistic:${name}:Day`),
+  },
+]
+
+const diffOrNull = (first: number | null, ...rest: (number | null)[]): number | null =>
+  first === null || rest.some((v) => v === null) ? null : rest.reduce<number>((acc, v) => acc - (v as number), first)
+
+const sumOrNull = (values: (number | null)[]): number | null =>
+  values.some((v) => v !== null) ? values.reduce<number>((acc, v) => acc + (v ?? 0), 0) : null
 
 export class KostalAdapter extends BaseAdapter<KostalConfig> {
   readonly id = 'kostal'
@@ -38,16 +62,7 @@ export class KostalAdapter extends BaseAdapter<KostalConfig> {
   }
 
   private sessionId: string | null = null
-  private pollingTimer: ReturnType<typeof setInterval> | null = null
-  private consecutiveFailures = 0
-  private lastErrorValue: IntegrationError | null = null
-  private status: ConnectionStatus = 'disconnected'
-  onStateUpdate: ((state: IntegrationState) => void) | null = null
-
-  get diagnosticThreshold(): number {
-    const interval = (this.config as KostalConfig | null)?.pollIntervalMs ?? 5000
-    return Math.ceil(60000 / interval)
-  }
+  private poller: Poller | null = null
 
   async connect(config: KostalConfig): Promise<void> {
     const validated = this.validateConfig(config)
@@ -60,28 +75,22 @@ export class KostalAdapter extends BaseAdapter<KostalConfig> {
       throw this.wrapError(err, ErrorCode.CONNECTION_FAILED)
     }
 
-    this.status = 'connected'
-    this.consecutiveFailures = 0
-    this.lastErrorValue = null
-
+    this.poller = createPoller({
+      intervalMs: validated.pollIntervalMs ?? 5000,
+      fetch: () => this.fetchState(),
+      onState: (state) => this.onStateUpdate?.(state),
+    })
     // FR-011: immediate first poll
-    await this._poll()
-
-    const interval = validated.pollIntervalMs ?? 5000
-    this.pollingTimer = setInterval(() => {
-      this._poll().catch(() => {})
-    }, interval)
+    await this.poller.pollNow()
+    this.poller.start()
   }
 
   async disconnect(): Promise<void> {
     try {
-      if (this.pollingTimer !== null) {
-        clearInterval(this.pollingTimer)
-        this.pollingTimer = null
-      }
+      this.poller?.stop()
+      this.poller = null
       this.sessionId = null
       this.config = null
-      this.status = 'disconnected'
     } catch (err) {
       this.log('error', 'Error during disconnect cleanup', { err: String(err) })
     }
@@ -97,37 +106,63 @@ export class KostalAdapter extends BaseAdapter<KostalConfig> {
       )
     }
 
-    let raw: ProcessDataResponse[]
+    const raw = await this.withSession(cfg, (session) => fetchProcessData(cfg.host, session, LIVE_MODULES))
+
+    // Energy stats are best-effort — never fail the poll if this module is unavailable
+    let statsRaw: ProcessDataResponse[] = []
     try {
-      raw = await fetchProcessData(cfg.host, this.sessionId, PROCESSDATA_MODULES)
+      statsRaw = await fetchProcessData(cfg.host, this.sessionId, STATS_MODULES)
     } catch (err) {
-      if (err instanceof IntegrationError && err.code === ErrorCode.UNAUTHORIZED) {
-        // Re-authenticate once
-        try {
-          this.sessionId = await createKostalSession(cfg.host, cfg.password ?? '')
-        } catch (authErr) {
-          throw new IntegrationError(
-            ErrorCode.UNAUTHORIZED,
-            'Re-authentication failed',
-            { recoverable: true, cause: authErr }
-          )
-        }
-        // Retry fetch once after re-auth
-        try {
-          raw = await fetchProcessData(cfg.host, this.sessionId, PROCESSDATA_MODULES)
-        } catch (retryErr) {
-          throw new IntegrationError(
-            ErrorCode.UNAUTHORIZED,
-            'Fetch failed after re-authentication',
-            { recoverable: true, cause: retryErr }
-          )
-        }
-      } else {
+      this.log('warn', 'Energy stats fetch failed', { err: String(err) })
+    }
+
+    return this._mapState([...raw, ...statsRaw])
+  }
+
+  /** One day of the inverter's own 5-minute log, cut at local midnight. */
+  fetchDayLog(date: string): Promise<LogRow[]> {
+    return this.fetchLogRange(date, date)
+  }
+
+  /** Days begin..end of the log. Keep ranges short: the inverter times out on long ones. */
+  async fetchLogRange(begin: string, end: string): Promise<LogRow[]> {
+    const cfg = this.config as KostalConfig
+    if (!cfg || !this.sessionId) {
+      throw new IntegrationError(ErrorCode.CONNECTION_FAILED, 'Adapter is not connected', { recoverable: true })
+    }
+    const download = (session: string) => fetchLogData(cfg.host, session, begin, end)
+    let text: string
+    try {
+      text = await this.withSession(cfg, download)
+    } catch (err) {
+      // On-demand requests have no next poll to recover on, and the repeater drops first requests.
+      if (!(err instanceof IntegrationError) || err.code !== ErrorCode.NETWORK_ERROR) throw err
+      text = await this.withSession(cfg, download)
+    }
+    return parseLogData(text)
+  }
+
+  private async withSession<T>(cfg: KostalConfig, call: (session: string) => Promise<T>): Promise<T> {
+    try {
+      return await call(this.sessionId as string)
+    } catch (err) {
+      if (!(err instanceof IntegrationError) || err.code !== ErrorCode.UNAUTHORIZED) {
         throw this.wrapError(err, ErrorCode.NETWORK_ERROR)
       }
     }
-
-    return this._mapState(raw)
+    try {
+      this.sessionId = await createKostalSession(cfg.host, cfg.password ?? '')
+    } catch (authErr) {
+      throw new IntegrationError(ErrorCode.UNAUTHORIZED, 'Re-authentication failed', { recoverable: true, cause: authErr })
+    }
+    try {
+      return await call(this.sessionId)
+    } catch (retryErr) {
+      throw new IntegrationError(ErrorCode.UNAUTHORIZED, 'Fetch failed after re-authentication', {
+        recoverable: true,
+        cause: retryErr,
+      })
+    }
   }
 
   private _mapState(raw: ProcessDataResponse[]): KostalState {
@@ -140,7 +175,10 @@ export class KostalAdapter extends BaseAdapter<KostalConfig> {
       return field !== undefined ? field.value : null
     }
 
-    const solarProductionW = getField(localModule, 'Dc_P')
+    const pvStringsW = PV_MODULE_IDS.map((id) => raw.find((m) => m.moduleid === id))
+      .map((module) => getField(module, 'P'))
+      .filter((p): p is number => p !== null)
+    const solarProductionW = pvStringsW.length > 0 ? sumOrNull(pvStringsW) : null
     const homeConsumptionW = getField(localModule, 'Home_P')
     const gridPowerW = getField(localModule, 'Grid_P')
 
@@ -158,48 +196,69 @@ export class KostalAdapter extends BaseAdapter<KostalConfig> {
       unavailableFields.push('batterySoC', 'batteryPowerW')
     }
 
+    const statsModule = raw.find((m) => m.moduleid === 'scb:statistic:EnergyFlow')
+    const energyStats = this._mapEnergyStats(statsModule)
+
     return {
       online: true,
       lastUpdated: new Date(),
       solarProductionW,
+      pvStringsW,
       homeConsumptionW,
+      homeFromPvW: getField(localModule, 'HomePv_P'),
+      homeFromBatteryW: getField(localModule, 'HomeBat_P'),
+      homeFromGridW: getField(localModule, 'HomeGrid_P'),
+      pvToBatteryW: getField(localModule, 'PV2Bat_P'),
+      gridToBatteryW: getField(localModule, 'Grid2Bat_P'),
+      batteryToGridW: getField(localModule, 'Bat2Grid_P'),
       gridPowerW,
       batterySoC,
       batteryPowerW,
+      batteryCapacityWh: hasBatteryModule ? getField(batteryModule, 'WorkCapacity') : null,
       batteryInstalled,
       unavailableFields,
+      energyStats,
     }
   }
 
-  private async _poll(): Promise<void> {
-    try {
-      const state = await this.fetchState()
-      this.consecutiveFailures = 0
-      this.lastErrorValue = null
-      this.status = 'connected'
-      this.onStateUpdate?.(state)
-    } catch (err) {
-      this.consecutiveFailures++
-      this.status = 'error'
-      if (this.consecutiveFailures >= this.diagnosticThreshold) {
-        this.lastErrorValue =
-          err instanceof IntegrationError
-            ? err
-            : new IntegrationError(ErrorCode.NETWORK_ERROR, String(err), { recoverable: true })
-      }
+  private _mapEnergyStats(module: ProcessDataResponse | undefined): KostalEnergyStats | null {
+    if (!module || module.processdata.length === 0) return null
+
+    const get = (name: string): number | null => {
+      const field = module.processdata.find((f) => f.id === `Statistic:${name}:Day`)
+      return field !== undefined ? field.value : null
+    }
+
+    return {
+      solarTodayWh: sumOrNull([get('EnergyPv1'), get('EnergyPv2')]),
+      yieldTodayWh: get('Yield'),
+      homeConsumptionTodayWh: get('EnergyHome'),
+      homeFromPvTodayWh: get('EnergyHomePv'),
+      homeFromBatteryTodayWh: get('EnergyHomeBat'),
+      homeFromGridTodayWh: get('EnergyHomeGrid'),
+      // Reproduces the inverter's own-consumption rate at day, year and lifetime level.
+      gridFeedInTodayWh: diffOrNull(get('Yield'), get('EnergyHomePv'), get('EnergyHomeBat')),
+      gridImportTodayWh: get('EnergyHomeGrid') === null || get('EnergyChargeGrid') === null
+        ? null
+        : (get('EnergyHomeGrid') as number) + (get('EnergyChargeGrid') as number),
+      batteryChargeTodayWh: sumOrNull([get('EnergyChargePv'), get('EnergyChargeGrid')]),
+      batteryFromGridTodayWh: get('EnergyChargeGrid'),
+      batteryDischargeTodayWh: get('EnergyDischarge'),
+      autarkyPercent: get('Autarky'),
+      ownConsumptionRatePercent: get('OwnConsumptionRate'),
     }
   }
 
   // Test-observable accessors
   getStatus(): ConnectionStatus {
-    return this.status
+    return this.poller?.status ?? 'disconnected'
   }
 
   getConsecutiveFailures(): number {
-    return this.consecutiveFailures
+    return this.poller?.consecutiveFailures ?? 0
   }
 
   getLastError(): IntegrationError | null {
-    return this.lastErrorValue
+    return this.poller?.lastError ?? null
   }
 }

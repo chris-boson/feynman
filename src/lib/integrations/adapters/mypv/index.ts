@@ -1,0 +1,1 @@
+export { MyPvAdapter } from './adapter'

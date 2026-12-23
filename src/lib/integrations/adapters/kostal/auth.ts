@@ -17,6 +17,8 @@ interface CreateSessionResponse {
   sessionId: string
 }
 
+const REQUEST_TIMEOUT_MS = 15000
+
 async function postJson(url: string, body: unknown): Promise<unknown> {
   let response: Response
   try {
@@ -24,6 +26,7 @@ async function postJson(url: string, body: unknown): Promise<unknown> {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
   } catch (err) {
     throw new IntegrationError(

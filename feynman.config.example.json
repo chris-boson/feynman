@@ -1,0 +1,8 @@
+{
+  "devices": {
+    "kostal": { "host": "192.168.0.10", "password": "" },
+    "mypv": { "host": "192.168.0.11" }
+  },
+  "car": { "minChargeW": 4100, "detectAboveW": 3800 },
+  "house": { "baseLoadW": 250 }
+}

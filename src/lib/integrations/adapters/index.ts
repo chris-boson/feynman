@@ -1,20 +1,11 @@
-import { AdapterRegistry } from '../registry'
-import { MockAdapter } from './mock'
+import type { BaseAdapter } from './base'
 import { KostalAdapter } from './kostal'
+import { MyPvAdapter } from './mypv'
 
-// Export adapter classes
-export { BaseAdapter } from './base'
-export { MockAdapter } from './mock'
-export { KostalAdapter } from './kostal'
+export type AdapterFactories = Record<string, () => BaseAdapter<unknown>>
 
-// Register all built-in adapters
-const mockAdapter = new MockAdapter()
-const kostalAdapter = new KostalAdapter()
-AdapterRegistry.register(mockAdapter)
-AdapterRegistry.register(kostalAdapter)
-
-/**
- * List of all registered adapter instances.
- * Useful for programmatic access to adapter objects.
- */
-export const adapters = [mockAdapter, kostalAdapter]
+// One line per device type. The key is the block name in feynman.config.json "devices".
+export const ADAPTERS: AdapterFactories = {
+  kostal: () => new KostalAdapter(),
+  mypv: () => new MyPvAdapter(),
+}
