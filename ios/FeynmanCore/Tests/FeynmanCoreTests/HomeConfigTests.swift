@@ -15,7 +15,7 @@ final class HomeConfigTests: XCTestCase {
         XCTAssertFalse(config.hosts.isConfigured)
     }
 
-    func testPrefillKeepsAddressesThatWereEntered() throws {
+    func testPrefillKeepsEnteredAddressesUntilABuildBringsNewOnes() throws {
         let name = "test-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         defer { defaults.removePersistentDomain(forName: name) }
@@ -23,7 +23,10 @@ final class HomeConfigTests: XCTestCase {
 
         store.prefill(DeviceHosts(inverter: "192.0.2.10"))
         XCTAssertEqual(store.hosts.inverter, "192.0.2.10")
+        store.save(DeviceHosts(inverter: "192.0.2.50"))
+        store.prefill(DeviceHosts(inverter: "192.0.2.10"))
+        XCTAssertEqual(store.hosts.inverter, "192.0.2.50")
         store.prefill(DeviceHosts(inverter: "192.0.2.99"))
-        XCTAssertEqual(store.hosts.inverter, "192.0.2.10")
+        XCTAssertEqual(store.hosts.inverter, "192.0.2.99")
     }
 }
