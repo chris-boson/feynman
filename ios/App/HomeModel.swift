@@ -75,7 +75,7 @@ final class HomeModel {
             store.remember(reading)
         } catch is CancellationError {
         } catch {
-            guard started == generation else { return }
+            guard started == generation, inverter?.isCurrent() != true else { return }
             inverterError = error.localizedDescription
         }
     }
@@ -91,7 +91,7 @@ final class HomeModel {
             store.remember(state)
         } catch is CancellationError {
         } catch {
-            guard started == generation else { return }
+            guard started == generation, rod?.isCurrent() != true else { return }
             rodError = error.localizedDescription
         }
     }

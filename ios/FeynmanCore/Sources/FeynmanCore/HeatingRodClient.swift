@@ -26,14 +26,17 @@ public struct HeatingRodClient: Sendable {
     private static func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
 
     private func get(_ path: String) async throws -> [String: Any] {
-        let request = URLRequest(url: try HTTP.url(host: host, path: path), timeoutInterval: 5)
-        let data: Data
         do {
-            data = try await HTTP.load(request, using: send)
-        } catch DeviceError.unreachable {
+            return try await getOnce(path)
+        } catch is DeviceError {
             // It sits behind a Wi-Fi repeater that drops the odd request.
-            data = try await HTTP.load(request, using: send)
+            return try await getOnce(path)
         }
+    }
+
+    private func getOnce(_ path: String) async throws -> [String: Any] {
+        let request = URLRequest(url: try HTTP.url(host: host, path: path), timeoutInterval: 5)
+        let data = try await HTTP.load(request, using: send)
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw DeviceError.unexpectedResponse
         }
