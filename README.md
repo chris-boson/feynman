@@ -14,7 +14,7 @@ A Progressive Web App (PWA) built with Next.js 14, React 18, TypeScript, and Tai
 1. Open this project in VS Code
 2. When prompted, click "Reopen in Container" (or use Command Palette: "Dev Containers: Reopen in Container")
 3. The container will automatically install dependencies and start the dev server
-4. Open [http://localhost:3000](http://localhost:3000) in your browser
+4. Open [http://localhost:3034](http://localhost:3034) in your browser
 
 ### Local Development
 
@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to see the dashboard.
+Open [http://localhost:3034](http://localhost:3034) to see the dashboard.
 
 ## Available Scripts
 
@@ -68,23 +68,47 @@ This app is installable as a Progressive Web App:
 - **Desktop**: Click the install icon in your browser's address bar
 - **iPhone**: Open in Safari, tap Share, then "Add to Home Screen"
 
-## Mobile Testing
+## Using It on Your Phone
 
-To test on your iPhone from your development machine:
+The dashboard runs on your computer, so that computer has to be on and awake.
 
-1. Find your local IP address:
+### From anywhere (recommended)
+
+[Tailscale](https://tailscale.com/download) gives your own devices a private HTTPS address for the dashboard.
+
+1. Install Tailscale on the computer and the phone, and sign in to the same account on both.
+2. Build and start the dashboard on the computer:
 
    ```bash
-   # macOS
-   ipconfig getifaddr en0
-
-   # Linux
-   hostname -I | awk '{print $1}'
+   npm run build
+   npm start
    ```
 
-2. Start the dev server (it binds to all interfaces by default)
+3. In another terminal, share it with your own devices:
 
-3. On your iPhone, open Safari and navigate to `http://<your-ip>:3000`
+   ```bash
+   tailscale serve --bg 3034
+   ```
+
+   The first run may ask you to turn on HTTPS for your network. The command then prints the address, such as `https://<computer>.<tailnet>.ts.net`. The setting survives reboots; `npm start` does not.
+
+4. Open that address in Safari on the phone, tap Share, then "Add to Home Screen".
+
+Run `tailscale serve reset` to stop sharing (it clears every Serve setting on that computer).
+
+> **Keep it private.** The dashboard and its API have no login. Don't use `tailscale funnel`, router port forwarding, or another public tunnel.
+
+### Same Wi-Fi only
+
+Start the dashboard, find the computer's IP address (`ipconfig getifaddr en0` on macOS, `hostname -I` on Linux), and open `http://<your-ip>:3034` on the phone. Anyone on the same network can open it too.
+
+This doesn't work from inside the dev container, because VS Code forwards the port to your computer only. Tailscale on the host does work.
+
+### Solar data on the phone
+
+Connect the inverter once, on the Integrations page. The computer running the dashboard has to be on the same network as the inverter, and it reconnects by itself after a restart.
+
+Widgets and layout are saved separately in each browser, so the phone starts with an empty dashboard. Add the "Solar Overview" widget there; it finds the inverter by itself.
 
 ## Tech Stack
 
@@ -105,11 +129,11 @@ cp .env.example .env.local
 
 ## Troubleshooting
 
-### Port 3000 is already in use
+### Port 3034 is already in use
 
 ```bash
 # Find and kill the process
-lsof -i :3000
+lsof -i :3034
 kill -9 <PID>
 
 # Or use a different port

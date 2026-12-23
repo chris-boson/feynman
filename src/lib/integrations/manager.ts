@@ -110,6 +110,7 @@ class IntegrationManagerClass {
       this.updateInstanceStatus(id, 'connected')
       instance.lastConnected = new Date()
       instance.lastError = null
+      this.persistInstance(id)
       this.notifyConnectionChange(id, 'connected')
 
       // Wire polling state updates to the event bus
@@ -156,6 +157,7 @@ class IntegrationManagerClass {
 
     // T021: State transition → disconnected
     this.updateInstanceStatus(id, 'disconnected')
+    this.persistInstance(id)
     this.notifyConnectionChange(id, 'disconnected')
 
     return this.getInstanceOrThrow(id)

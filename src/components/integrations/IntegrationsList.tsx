@@ -28,7 +28,12 @@ export function IntegrationsList() {
   useEffect(() => { fetchInstances() }, [fetchInstances])
 
   const setLoading = (id: string, on: boolean) =>
-    setLoadingIds((prev) => { const s = new Set(prev); on ? s.add(id) : s.delete(id); return s })
+    setLoadingIds((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
 
   const handleAdd = async (adapterId: string, displayName: string, config: Record<string, unknown>) => {
     const res = await fetch('/api/integrations', {

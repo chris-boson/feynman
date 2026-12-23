@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { IntegrationManager } from '@/lib/integrations/manager'
+import { getIntegrationManager } from '@/lib/integrations/runtime'
 import { createIntegrationSchema, IntegrationError } from '@/lib/integrations/types'
-// Import to trigger adapter registration
-import '@/lib/integrations/adapters'
 
 // Force Node.js runtime for file system access in storage
 export const runtime = 'nodejs'
@@ -13,7 +11,8 @@ export const runtime = 'nodejs'
  * List all integration instances.
  */
 export async function GET() {
-  const integrations = IntegrationManager.listInstances()
+  const manager = await getIntegrationManager()
+  const integrations = manager.listInstances()
   return NextResponse.json({ integrations })
 }
 
@@ -44,7 +43,8 @@ export async function POST(request: NextRequest) {
 
     const { adapterId, displayName, config } = result.data
 
-    const instance = IntegrationManager.createInstance(
+    const manager = await getIntegrationManager()
+    const instance = manager.createInstance(
       adapterId,
       displayName,
       config

@@ -1,9 +1,7 @@
 import { NextRequest } from 'next/server'
 import { IntegrationEventBus } from '@/lib/integrations/events'
-import { IntegrationManager } from '@/lib/integrations/manager'
+import { getIntegrationManager } from '@/lib/integrations/runtime'
 import { IntegrationEvent } from '@/lib/integrations/types'
-// Import to trigger adapter registration
-import '@/lib/integrations/adapters'
 
 // Force Node.js runtime for file system access in storage
 export const runtime = 'nodejs'
@@ -26,6 +24,8 @@ export async function GET(request: NextRequest) {
     ? integrationIdsParam.split(',').filter(Boolean)
     : []
 
+  const manager = await getIntegrationManager()
+
   // Create a readable stream for SSE
   const stream = new ReadableStream({
     start(controller) {
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
 
       // T037: Send current state for connected integrations on reconnection
       const sendInitialStates = async () => {
-        const instances = IntegrationManager.listInstances()
+        const instances = manager.listInstances()
         const targetInstances = integrationIds.length > 0
           ? instances.filter((i) => integrationIds.includes(i.id))
           : instances

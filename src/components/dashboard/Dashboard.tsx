@@ -39,13 +39,13 @@ export function Dashboard({ isEditing = true }: DashboardProps) {
       {/* Header */}
       <header className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Dashboard</h1>
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-1 sm:gap-4">
           {widgetCount > 0 && <DashboardToolbar />}
           {widgetCount > 0 && (
             <button
               type="button"
               onClick={handleOpenCatalog}
-              className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
+              className="inline-flex items-center gap-2 rounded-md bg-primary p-3 sm:px-4 sm:py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"
               aria-label="Add widget to dashboard"
             >
               <svg
@@ -62,7 +62,7 @@ export function Dashboard({ isEditing = true }: DashboardProps) {
                 <path d="M5 12h14" />
                 <path d="M12 5v14" />
               </svg>
-              Add Widget
+              <span className="hidden sm:inline">Add Widget</span>
             </button>
           )}
         </div>

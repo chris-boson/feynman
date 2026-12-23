@@ -1,6 +1,8 @@
 'use client'
 
+import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
+import type { IntegrationInstance } from '@/lib/integrations/types'
 import type { WidgetProps } from '@/lib/widget-types'
 
 interface SolarState {
@@ -31,17 +33,46 @@ function Row({ label, value, sub }: { label: string; value: string; sub?: string
   )
 }
 
+/**
+ * Falls back to the Kostal integration on the server, because widget config is
+ * stored per browser and a new device starts without one.
+ * Returns null when there is none, undefined while looking.
+ */
+function useSolarInstanceId(configuredId: string | undefined) {
+  const [foundId, setFoundId] = useState<string | null | undefined>()
+
+  useEffect(() => {
+    if (configuredId) return
+    let cancelled = false
+
+    fetch('/api/integrations')
+      .then((res) => res.json())
+      .then((data: { integrations: IntegrationInstance[] }) => {
+        const kostal = data.integrations.find((i) => i.adapterId === 'kostal')
+        if (!cancelled) setFoundId(kostal?.id ?? null)
+      })
+      .catch(() => {
+        if (!cancelled) setFoundId(null)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [configuredId])
+
+  return configuredId ?? foundId
+}
+
 export function SolarWidget({ widget }: WidgetProps) {
-  const instanceId = widget.config.instanceId as string | undefined
+  const instanceId = useSolarInstanceId(
+    widget.config.instanceId as string | undefined
+  )
   const [state, setState] = useState<SolarState | null>(null)
   const [error, setError] = useState<string | null>(null)
   const esRef = useRef<EventSource | null>(null)
 
   useEffect(() => {
-    if (!instanceId) {
-      setError('No integration selected')
-      return
-    }
+    if (!instanceId) return
 
     const es = new EventSource(`/api/integrations/events?integrationIds=${instanceId}`)
     esRef.current = es
@@ -71,10 +102,12 @@ export function SolarWidget({ widget }: WidgetProps) {
     }
   }, [instanceId])
 
-  if (!instanceId) {
+  if (instanceId === null) {
     return (
       <div className="flex h-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
-        Configure an integration in widget settings
+        <Link href="/integrations" className="underline">
+          Connect your inverter
+        </Link>
       </div>
     )
   }

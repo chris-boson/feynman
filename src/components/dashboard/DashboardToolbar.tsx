@@ -18,7 +18,7 @@ export function DashboardToolbar() {
         onClick={undo}
         disabled={!canUndo}
         className={cn(
-          'rounded-md p-2 transition-colors',
+          'rounded-md p-3 transition-colors sm:p-2',
           canUndo
             ? 'hover:bg-muted text-foreground'
             : 'text-muted-foreground/50 cursor-not-allowed'
@@ -47,7 +47,7 @@ export function DashboardToolbar() {
         onClick={redo}
         disabled={!canRedo}
         className={cn(
-          'rounded-md p-2 transition-colors',
+          'rounded-md p-3 transition-colors sm:p-2',
           canRedo
             ? 'hover:bg-muted text-foreground'
             : 'text-muted-foreground/50 cursor-not-allowed'
@@ -70,7 +70,7 @@ export function DashboardToolbar() {
         </svg>
       </button>
 
-      <div className="mx-2 h-4 w-px bg-border" />
+      <div className="mx-1 h-4 w-px sm:mx-2 bg-border" />
 
       {/* Reset */}
       <button
@@ -80,7 +80,7 @@ export function DashboardToolbar() {
             resetDashboard()
           }
         }}
-        className="rounded-md p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+        className="rounded-md p-3 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive sm:p-2"
         aria-label="Reset dashboard"
         title="Reset dashboard"
       >

@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { IntegrationManager } from '@/lib/integrations/manager'
+import { getIntegrationManager } from '@/lib/integrations/runtime'
 import { commandRequestSchema, IntegrationError, ErrorCode } from '@/lib/integrations/types'
-// Import to trigger adapter registration
-import '@/lib/integrations/adapters'
 
 // Force Node.js runtime for file system access in storage
 export const runtime = 'nodejs'
@@ -43,7 +41,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { action, parameters } = result.data
 
     // T044: 5-second timeout per SC-004
-    const commandResult = await IntegrationManager.sendCommand(
+    const manager = await getIntegrationManager()
+    const commandResult = await manager.sendCommand(
       id,
       action,
       parameters,

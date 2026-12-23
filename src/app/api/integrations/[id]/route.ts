@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { IntegrationManager } from '@/lib/integrations/manager'
+import { getIntegrationManager } from '@/lib/integrations/runtime'
 import { updateIntegrationSchema, IntegrationError } from '@/lib/integrations/types'
-// Import to trigger adapter registration
-import '@/lib/integrations/adapters'
 
 // Force Node.js runtime for file system access in storage
 export const runtime = 'nodejs'
@@ -19,7 +17,8 @@ interface RouteParams {
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const { id } = await params
-    const instance = IntegrationManager.getInstanceOrThrow(id)
+    const manager = await getIntegrationManager()
+    const instance = manager.getInstanceOrThrow(id)
     return NextResponse.json(instance)
   } catch (error) {
     if (error instanceof IntegrationError) {
@@ -67,7 +66,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       )
     }
 
-    const instance = IntegrationManager.updateInstance(id, result.data)
+    const manager = await getIntegrationManager()
+    const instance = manager.updateInstance(id, result.data)
     return NextResponse.json(instance)
   } catch (error) {
     if (error instanceof IntegrationError) {
@@ -99,8 +99,9 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     const { id } = await params
 
     // Check if exists first to return 404 if not found
-    IntegrationManager.getInstanceOrThrow(id)
-    await IntegrationManager.deleteInstance(id)
+    const manager = await getIntegrationManager()
+    manager.getInstanceOrThrow(id)
+    await manager.deleteInstance(id)
 
     return new NextResponse(null, { status: 204 })
   } catch (error) {
