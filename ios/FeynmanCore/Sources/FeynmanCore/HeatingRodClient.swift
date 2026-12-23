@@ -36,7 +36,8 @@ public struct HeatingRodClient: Sendable {
 
     private func getOnce(_ path: String) async throws -> [String: Any] {
         let request = URLRequest(url: try HTTP.url(host: host, path: path), timeoutInterval: 5)
-        let data = try await HTTP.load(request, using: send)
+        // The device sometimes puts raw control characters into its strings, which JSON doesn't allow.
+        let data = Data(try await HTTP.load(request, using: send).map { $0 < 0x20 ? 0x20 : $0 })
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw DeviceError.unexpectedResponse
         }

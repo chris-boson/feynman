@@ -14,6 +14,13 @@ final class HeatingRodTests: XCTestCase {
         XCTAssertEqual(state, HeatingRodState())
     }
 
+    func testReadsAnswersWithControlCharacters() async throws {
+        let fake = FakeDevice(["/data.jsn": [(200, "{\"device\":\"AC ELWA-E\",\r\n\"ctrlstate\":\"P=\u{1}9\",\"power\":600}")]])
+        let state = try await HeatingRodClient(host: "rod", send: fake.send).fetchState()
+        XCTAssertEqual(state.powerW, 600)
+        XCTAssertEqual(fake.count("/data.jsn"), 1)
+    }
+
     func testRetriesACutOffAnswerOnce() async throws {
         let fake = FakeDevice(["/data.jsn": [(200, #"{"device":"AC EL"#), (200, #"{"device":"AC ELWA-E","power":0}"#)]])
         let state = try await HeatingRodClient(host: "rod", send: fake.send).fetchState()
