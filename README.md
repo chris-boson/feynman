@@ -14,16 +14,18 @@ npm run dev                                          # http://localhost:3034
 
 History is cached per finished day in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR` overrides `.data`). On first start the server works back through the inverter's log in the background, one week per download; the history panel says how far back it has got.
 
-## On the phone
+## On the iPhone
 
-The computer has to be on, awake and on the home LAN. [Tailscale](https://tailscale.com/download) gives your own devices a private HTTPS address for the page that also works away from home.
+`ios/` is a native app with a Home Screen and Lock Screen widget. It reads the inverter and heating rod directly over the home Wi-Fi, so no computer has to run. Away from home it shows the last values, unless the phone has a VPN into the home network.
 
-1. Install Tailscale on the computer and the phone, signed in to the same account.
-2. On the computer, run `npm run build` and `npm start` (from a shell, so macOS lets it reach the devices).
-3. In another terminal, run `tailscale serve --bg 3034`. The first run may ask you to turn on HTTPS. It prints the address, such as `https://<computer>.<tailnet>.ts.net`, and keeps working after a reboot; `npm start` has to be started again.
-4. Open the address in Safari, tap Share, then "Add to Home Screen".
+1. In Xcode, open Settings, then Accounts, and sign in with an Apple account.
+2. Connect the iPhone by cable and turn on Developer Mode under Settings, Privacy & Security.
+3. Open `ios/Feynman.xcodeproj` and choose your team for both targets under Signing & Capabilities. To keep the team out of git, put `DEVELOPMENT_TEAM = <team id>` in `ios/Config/Local.xcconfig` instead.
+4. Choose the iPhone and press Run. Allow local network access when the app asks, then enter the device addresses in its settings.
 
-The page and its API have no login. Don't use `tailscale funnel`, router port forwarding or another public tunnel. `tailscale serve reset` stops sharing.
+With a free Apple account the app stops opening after 7 days and has to be installed again. iOS decides when the widget refreshes, usually every 15 to 60 minutes, so it shows the time of its values.
+
+`swift test --package-path ios/FeynmanCore` runs the tests. The `iOS app` workflow also builds the app and runs it against simulated devices.
 
 ## Endpoints
 
