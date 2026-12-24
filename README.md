@@ -24,6 +24,8 @@ History is cached per finished day in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR
 4. To fill in the device addresses and password, copy `feynman.config.json` into `ios/App/`. Git ignores it there too, but the built app contains it, so don't share that build. Without it, enter them in the app's settings.
 5. Choose the iPhone and press Run. Allow local network access when the app asks.
 
+The statistics below the live values come from the inverter's own five-minute log. The app copies it to the phone week by week while it is open. If the web version already has a day cache, `node ios/bundle-history.mjs .data/energy-days-v1` packs it into the next build to save that download. It is private data: git ignores the file, but the built app contains it.
+
 The Blinds tab controls slatted blinds through a Warema WMS WebControl pro hub. It appears when the config copy in `ios/App/` has a `"warema": { "host": "…" }` block under `"devices"`, or when you enter the address in the settings. A blind moves only when you tap a button.
 
 With a free Apple account the app stops opening after 7 days and has to be installed again. iOS decides when the widget refreshes, usually every 15 to 60 minutes, so it shows the time of its values.

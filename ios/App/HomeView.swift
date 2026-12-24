@@ -52,9 +52,9 @@ struct HomeView: View {
             SpareSolarView(now: now)
                 .opacity(model.inverterError == nil ? 1 : 0.5)
                 .card()
-            if let today = reading.state.today, Calendar.current.isDateInToday(reading.at) {
-                TodayView(stats: today).card()
-            }
+            StatisticsView(
+                history: model.history, today: Calendar.current.isDateInToday(reading.at) ? reading.state.today : nil
+            )
         }
     }
 }
@@ -80,34 +80,6 @@ private struct SpareSolarView: View {
         let minimum = Format.power(now.carMinChargeW)
         return now.enoughForCar ? "Enough for the car's \(minimum) minimum"
             : "\(Format.power(now.carMinChargeW - spare)) short of the car's \(minimum) minimum"
-    }
-}
-
-private struct TodayView: View {
-    let stats: EnergyStats
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Today").font(.subheadline).foregroundStyle(.secondary)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), spacing: 14) {
-                item("Solar", Format.energy(stats.solarWh))
-                item("House", Format.energy(stats.houseWh))
-                item("Bought", Format.energy(stats.boughtWh))
-                item("Fed in", Format.energy(stats.fedInWh))
-                item("Battery in", Format.energy(stats.batteryInWh))
-                item("Battery out", Format.energy(stats.batteryOutWh))
-                item("Self-sufficient", Format.percent(stats.selfSufficiencyPercent))
-            }
-        }
-    }
-
-    private func item(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.headline).monospacedDigit()
-        }
-        .lineLimit(1).minimumScaleFactor(0.7)
-        .accessibilityElement(children: .combine)
     }
 }
 
