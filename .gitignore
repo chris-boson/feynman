@@ -77,5 +77,6 @@ feynman.config.json
 # iOS app
 ios/build/
 ios/Config/Local.xcconfig
+ios/App/energy-history.json
 ios/FeynmanCore/.build/
 xcuserdata/

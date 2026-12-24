@@ -13,7 +13,8 @@ public actor WaremaClient {
     private let host: String
     private let send: HTTPSend
     private let retryDelay: Duration
-    private var lastRequest: Task<Void, Never>?
+    // The hub handles one request at a time.
+    private let requests = OneAtATime()
 
     public init(host: String, send: @escaping HTTPSend = HTTP.live, retryDelay: Duration = .seconds(1)) {
         self.host = host
@@ -105,7 +106,7 @@ public actor WaremaClient {
         for attempt in 1... {
             let isLast = attempt == Self.attempts
             do {
-                let data = try await oneAtATime(request)
+                let data = try await requests.run { [send, request] in try await HTTP.load(request, using: send) }
                 guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw DeviceError.unexpectedResponse
                 }
@@ -119,17 +120,5 @@ public actor WaremaClient {
             try await Task.sleep(for: retryDelay)
         }
         throw DeviceError.unreachable
-    }
-
-    /// The hub handles one request at a time.
-    private func oneAtATime(_ request: URLRequest) async throws -> Data {
-        let previous = lastRequest
-        let send = send
-        let task = Task {
-            await previous?.value
-            return try await HTTP.load(request, using: send)
-        }
-        lastRequest = Task { _ = await task.result }
-        return try await task.value
     }
 }

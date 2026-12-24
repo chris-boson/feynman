@@ -75,6 +75,35 @@ function read(module, id) {
   return values[id.replace(/^Statistic:|:Day$/g, '')]
 }
 
+// Sixty days of five-minute rows with sun, an evening battery and some nights of car charging.
+const LOG_START = Date.now() / 1000 - 60 * 86400
+const berlinOffset = (seconds) => {
+  const parts = new Date(seconds * 1000).toLocaleString('en-US', { timeZone: 'Europe/Berlin', timeZoneName: 'longOffset' })
+  return Number(/GMT\+(\d+)/.exec(parts)[1]) * 3600
+}
+
+function logdata({ begin, end }) {
+  const from = Date.parse(`${begin}T00:00:00Z`) / 1000
+  const to = Date.parse(`${end}T00:00:00Z`) / 1000 + 86400
+  const columns = ['Zeit', 'DC1 P', 'DC2 P', 'DC3 P', 'SOC H', 'HC1 P', 'HC2 P', 'HC3 P', 'AC1 P', 'AC2 P', 'AC3 P', 'SH1 P']
+  const lines = ['Wechselrichter Logdaten', '', columns.join('\t')]
+  for (let t = from - berlinOffset(from) + 7; t < to - berlinOffset(to); t += 300) {
+    if (t < LOG_START || t > Date.now() / 1000) continue
+    const local = t + berlinOffset(t)
+    const day = Math.floor(local / 86400)
+    const hour = (local % 86400) / 3600
+    const sun = Math.max(0, Math.sin(((hour - 7) / 11) * Math.PI)) * (hour > 7 && hour < 18 ? 1 : 0)
+    const solar = Math.round(sun * (2500 + 1100 * (day % 5)))
+    const house = day % 4 === 0 && hour > 1 && hour < 4 ? 8600 : Math.round(450 + 500 * Math.max(0, Math.sin(((hour - 5) / 19) * Math.PI)))
+    const direct = Math.min(solar, house)
+    const battery = hour >= 18 ? Math.min(house, 700) : 0
+    const charge = hour < 14 ? Math.min(1800, solar - direct) : 0
+    const percent = hour < 8 ? 12 : hour < 14 ? Math.round(12 + ((hour - 8) / 6) * 75) : hour < 18 ? 87 : Math.round(87 - ((hour - 18) / 6) * 75)
+    lines.push([t, solar, '-', battery - charge, percent, battery, direct, house - direct - battery, solar - charge + battery, 0, 0, house].join('\t'))
+  }
+  return lines.join('\n')
+}
+
 function handle(path, body, session) {
   switch (path) {
     case '/commonCommand':
@@ -112,6 +141,8 @@ function handle(path, body, session) {
         moduleid,
         processdata: processdataids.map((id) => ({ id, value: read(moduleid, id) })),
       }))
+    case '/api/v1/logdata/download':
+      return sessions.has(session) ? logdata(body) : 401
     case '/api/v1/auth/logout':
       sessions.delete(session)
       return {}
@@ -132,5 +163,5 @@ createServer(async (request, response) => {
   }
   const status = typeof result === 'number' ? result : 200
   console.log(request.method, request.url, status)
-  response.writeHead(status, { 'Content-Type': 'application/json' }).end(status === 200 ? JSON.stringify(result) : '')
+  response.writeHead(status, { 'Content-Type': 'application/json' }).end(status === 200 ? (typeof result === 'string' ? result : JSON.stringify(result)) : '')
 }).listen(8099)

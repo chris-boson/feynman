@@ -42,5 +42,8 @@ struct FeynmanApp: App {
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.poll() }
             }
+            .task(id: scenePhase) {
+                if scenePhase == .active, model.hosts.isConfigured { await model.history.run() }
+            }
     }
 }

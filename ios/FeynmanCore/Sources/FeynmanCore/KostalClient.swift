@@ -54,6 +54,14 @@ public actor KostalClient {
         return state
     }
 
+    /// The inverter's five-minute log. Keep ranges short: a week takes about 20 seconds, eight months time out.
+    public func fetchLog(from first: LocalDay, to last: LocalDay) async throws -> [LogRow] {
+        let data = try await withSession {
+            try await self.post("logdata/download", body: ["begin": first.description, "end": last.description], session: $0, timeout: 180)
+        }
+        return InverterLog.parse(String(decoding: data, as: UTF8.self))
+    }
+
     /// Frees the device's session slot; for short-lived callers such as the widget.
     public func logOut() async {
         guard let session = sessionId else { return }
@@ -105,8 +113,8 @@ public actor KostalClient {
         try HTTP.decode([ProcessModule].self, from: await post("processdata", body: query, session: session))
     }
 
-    private func post(_ path: String, body: some Encodable, session: String? = nil) async throws -> Data {
-        var request = URLRequest(url: try HTTP.url(host: host, path: "/api/v1/\(path)"), timeoutInterval: 10)
+    private func post(_ path: String, body: some Encodable, session: String? = nil, timeout: TimeInterval = 10) async throws -> Data {
+        var request = URLRequest(url: try HTTP.url(host: host, path: "/api/v1/\(path)"), timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let session { request.setValue("Session \(session)", forHTTPHeaderField: "Authorization") }

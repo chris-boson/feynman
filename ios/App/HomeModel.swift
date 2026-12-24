@@ -17,6 +17,11 @@ final class HomeModel {
     // Results of requests sent before the settings changed must not be shown.
     @ObservationIgnored private var generation = 0
 
+    @ObservationIgnored private(set) lazy var history = HistoryModel { [weak self] first, last in
+        guard let client = await self?.kostal else { throw CancellationError() }
+        return try await client.fetchLog(from: first, to: last)
+    }
+
     init(store: SharedStore) {
         let hosts = store.hosts
         self.store = store
