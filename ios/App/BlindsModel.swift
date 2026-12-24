@@ -10,9 +10,11 @@ final class BlindsModel {
         fileprivate var readAt = Date.distantPast
         var error: String?
         fileprivate var move: Move?
+        fileprivate var stoppedAt: Date?
 
         var id: Int { blind.id }
         var isMoving: Bool { move != nil }
+        fileprivate var needsPosition: Bool { isMoving || stoppedAt != nil }
     }
 
     fileprivate struct Move {
@@ -43,7 +45,7 @@ final class BlindsModel {
         while !Task.isCancelled {
             if items.isEmpty { await load(client) }
             // A blind that doesn't answer takes several seconds, so it mustn't hold up the moving ones.
-            let moving = items.filter(\.isMoving)
+            let moving = items.filter(\.needsPosition)
             if !moving.isEmpty {
                 await refresh(moving, client)
             } else if nextRound < .now {
@@ -66,7 +68,10 @@ final class BlindsModel {
             guard let target = target(blind) else { continue }
             await send(to: blind) { client in
                 try await client.move(blind, to: target)
-                self.update(blind.id) { $0.move = Move(target: target, deadline: .now.addingTimeInterval(120)) }
+                self.update(blind.id) {
+                    $0.move = Move(target: target, deadline: .now.addingTimeInterval(120))
+                    $0.stoppedAt = nil
+                }
             }
         }
     }
@@ -75,7 +80,12 @@ final class BlindsModel {
         for blind in blinds where blind.canStop {
             await send(to: blind) { client in
                 try await client.stop(blind)
-                self.update(blind.id) { $0.move = nil }
+                self.update(blind.id) {
+                    $0.move = nil
+                    // It stopped somewhere on the way, so the last position is wrong.
+                    $0.state = nil
+                    $0.stoppedAt = .now
+                }
             }
         }
     }
@@ -112,6 +122,8 @@ final class BlindsModel {
             update(id) { item in
                 item.state = state
                 item.readAt = .now
+                // The blind may still have been moving during the first read after a stop.
+                if let stoppedAt = item.stoppedAt, stoppedAt.timeIntervalSinceNow < -3 { item.stoppedAt = nil }
                 guard let move = item.move else {
                     item.error = nil
                     return
@@ -128,11 +140,13 @@ final class BlindsModel {
             guard !Task.isCancelled else { return }
             update(id) { item in
                 if let move = item.move, move.deadline > .now { return }
+                if let stoppedAt = item.stoppedAt, stoppedAt.timeIntervalSinceNow > -120 { return }
                 item.move = nil
+                item.stoppedAt = nil
                 // The hub often misses a read, so one bad round doesn't hide a recent position.
                 if item.state != nil, item.readAt.timeIntervalSinceNow > -180 { return }
-                item.state = nil
-                item.error = "This blind isn't answering."
+                item.error = item.state == nil ? "Isn't answering."
+                    : "Isn't answering. Position from \(item.readAt.formatted(date: .omitted, time: .shortened))."
             }
         }
     }

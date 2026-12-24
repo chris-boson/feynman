@@ -169,6 +169,7 @@ private struct BlindControls: View {
             Text("\(slats.maxAngle)°").font(.caption).foregroundStyle(.secondary)
         }
         .disabled(isRaised)
+        .opacity(draft.shownAngle(states) == nil ? 0.5 : 1)
         .sensoryFeedback(.selection, trigger: draft.slatAngle)
     }
 
@@ -232,7 +233,9 @@ private struct HeightControl: View {
                 .overlay(alignment: .top) {
                     Capsule().fill(Color.accentColor).frame(width: 56, height: 8)
                         .shadow(radius: 1)
-                        .offset(y: min(max(Double(height ?? 0) / 100 * size.height - 4, 2), size.height - 10))
+                        // Without one common height, the handle waits in the middle.
+                        .opacity(height == nil ? 0.4 : 1)
+                        .offset(y: min(max(Double(height ?? 50) / 100 * size.height - 4, 2), size.height - 10))
                 }
                 .contentShape(.rect)
                 // The page scrolls too, so the blind has to win the finger.
