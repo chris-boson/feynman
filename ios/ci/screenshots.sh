@@ -26,5 +26,7 @@ grep -q 'processdata 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_SHOW_WIDGETS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot widgets
 SIMCTL_CHILD_FEYNMAN_SHOW_BLINDS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot blinds
 grep -q 'commonCommand 200' build/shots/devices.log
+SIMCTL_CHILD_FEYNMAN_SHOW_STATISTICS=month xcrun simctl launch --terminate-running-process "$phone" "$id"; shot statistics
+grep -q 'logdata/download 200' build/shots/devices.log
 xcrun simctl ui "$phone" appearance dark
 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app-dark
