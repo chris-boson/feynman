@@ -112,6 +112,8 @@ private struct BlindCard: View {
                 move { _ in target }
             }
             .buttonStyle(.borderedProminent)
+            // Without a position the sliders start at 0, which would raise the blind.
+            .disabled(item.state?.height == nil)
         }
     }
 
