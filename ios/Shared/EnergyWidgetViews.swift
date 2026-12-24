@@ -17,11 +17,11 @@ struct SmallEnergyView: View {
                 }
                 Spacer(minLength: 0)
                 PowerRow(icon: "sun.max.fill", color: .orange, name: "Solar", watts: reading.state.solarW, font: .footnote)
-                PowerRow(icon: "house.fill", color: .secondary, name: "House", watts: reading.state.houseW, font: .footnote)
+                PowerRow(icon: "house.fill", color: .primary, name: "House", watts: reading.state.houseW, font: .footnote)
                 if entry.showsRod { PowerRow(icon: "drop.fill", color: .red, name: "Rod", watts: entry.rod?.powerW, font: .footnote) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .opacity(entry.isStale ? 0.6 : 1)
+            .opacity(entry.isStale ? 0.85 : 1)
         } else {
             NoReadingView(entry: entry)
         }
@@ -41,7 +41,7 @@ struct MediumEnergyView: View {
                 }
                 VStack(spacing: 6) {
                     PowerRow(icon: "sun.max.fill", color: .orange, name: "Solar", watts: reading.state.solarW)
-                    PowerRow(icon: "house.fill", color: .secondary, name: "House", watts: reading.state.houseW)
+                    PowerRow(icon: "house.fill", color: .primary, name: "House", watts: reading.state.houseW)
                     PowerRow(icon: "bolt.fill", color: .blue, name: gridName(now.grid), watts: reading.state.gridW)
                     PowerRow(icon: "battery.75percent", color: .green, name: batteryName(now.battery), watts: reading.state.batteryW)
                     if entry.showsRod {
@@ -50,7 +50,7 @@ struct MediumEnergyView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .opacity(entry.isStale ? 0.6 : 1)
+            .opacity(entry.isStale ? 0.85 : 1)
         } else {
             NoReadingView(entry: entry)
         }
@@ -113,11 +113,11 @@ private struct BatteryPower: View {
         Group {
             switch direction {
             case .charging:
-                Label(power, systemImage: "arrow.up").foregroundStyle(.green).accessibilityLabel("Battery charging with \(power)")
+                Label { Text(power) } icon: { Image(systemName: "arrow.up").foregroundStyle(.green) }.accessibilityLabel("Battery charging with \(power)")
             case .discharging:
-                Label(power, systemImage: "arrow.down").foregroundStyle(.orange).accessibilityLabel("Battery discharging with \(power)")
+                Label { Text(power) } icon: { Image(systemName: "arrow.down").foregroundStyle(.orange) }.accessibilityLabel("Battery discharging with \(power)")
             case .idle:
-                Text(state.batteryW == nil ? "–" : "idle").foregroundStyle(.secondary).accessibilityLabel("Battery idle")
+                Text(state.batteryW == nil ? "–" : "idle").foregroundStyle(.primary.opacity(0.8)).accessibilityLabel("Battery idle")
             }
         }
         .labelStyle(.titleAndIcon)
@@ -131,7 +131,7 @@ private struct WaterTemperature: View {
     var body: some View {
         Label(Format.temperature(rod?.waterTempC), systemImage: "thermometer.medium")
             .labelStyle(.titleAndIcon)
-            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            .font(.caption2).foregroundStyle(.primary.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
             .accessibilityLabel("Water \(Format.temperature(rod?.waterTempC))")
     }
 }
@@ -165,7 +165,7 @@ private struct PowerRow: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: icon).foregroundStyle(color).frame(width: 18)
-            Text(name).foregroundStyle(.secondary)
+            Text(name).foregroundStyle(.primary.opacity(0.8))
             Spacer(minLength: 2)
             Text(Format.power(watts)).fontWeight(.semibold).monospacedDigit().layoutPriority(1)
         }
@@ -184,7 +184,7 @@ private struct ReadingAge: View {
             if entry.isStale { Image(systemName: "wifi.exclamationmark").accessibilityLabel("Inverter not reachable") }
             Text(reading.at, format: isToday ? .dateTime.hour().minute() : .dateTime.day().month())
         }
-        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        .font(.caption2).foregroundStyle(.primary.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
     }
 
     private var isToday: Bool { Calendar.current.isDate(reading.at, inSameDayAs: entry.date) }
@@ -198,7 +198,7 @@ struct NoReadingView: View {
             Image(systemName: entry.isConfigured ? "wifi.exclamationmark" : "sun.max").font(.title2)
             Text(entry.isConfigured ? "Inverter not reachable" : "Open Feynman to connect").font(.caption)
         }
-        .multilineTextAlignment(.center).foregroundStyle(.secondary)
+        .multilineTextAlignment(.center).foregroundStyle(.primary.opacity(0.8))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
