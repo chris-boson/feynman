@@ -63,6 +63,8 @@ function hub({ command, protocolVersion, source, destinations, actions }) {
   }
   for (const { destinationId, actionId, parameters } of actions) {
     const blind = blinds.find(({ id }) => id === destinationId)
+    // A hub also accepts moves that never reach the blind.
+    if (destinationId === Number(process.env.FEYNMAN_STUCK_BLIND)) continue
     if (actionId === 0) blind.targetHeight = parameters.percentage
     if (actionId === 6) blind.targetAngle = parameters.rotation
     if (actionId === 16) Object.assign(blind, { targetHeight: blind.height, targetAngle: blind.angle })

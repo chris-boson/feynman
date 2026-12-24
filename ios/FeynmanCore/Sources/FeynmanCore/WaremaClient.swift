@@ -8,13 +8,15 @@ public actor WaremaClient {
     private static let busy = 0x50005
     // This hub claims ±127° but a raised blind rests at -75°. Home Assistant also calls the hub's limits wrong.
     private static let realAngles = -75...75
-    private static let attempts = 4
+    public static let attempts = 4
 
     private let host: String
     private let send: HTTPSend
     private let retryDelay: Duration
     // The hub handles one request at a time.
     private let requests = OneAtATime()
+    /// The latest moves and reads with the hub's own answers, to find out why a blind doesn't move.
+    public private(set) var log: [String] = []
 
     public init(host: String, send: @escaping HTTPSend = HTTP.live, retryDelay: Duration = .seconds(1)) {
         self.host = host
@@ -52,8 +54,8 @@ public actor WaremaClient {
         }
     }
 
-    public func state(of blind: Blind) async throws -> BlindState {
-        let status = try await command("getStatus", ["destinations": [blind.id]], isRead: true)
+    public func state(of blind: Blind, attempts: Int = WaremaClient.attempts) async throws -> BlindState {
+        let status = try await command("getStatus", ["destinations": [blind.id]], isRead: true, attempts: attempts)
         let details = status["details"] as? [[String: Any]] ?? []
         guard let data = details.first(where: { $0["destinationId"] as? Int == blind.id })?["data"] as? [String: Any] else {
             throw DeviceError.unexpectedResponse
@@ -81,12 +83,26 @@ public actor WaremaClient {
             actions.append(action(blind, slats.actionId, ["rotation": min(max(angle, slats.minAngle), slats.maxAngle)]))
         }
         guard !actions.isEmpty else { return }
-        _ = try await command("action", ["responseType": 0, "actions": actions], isRead: false)
+        try await act(actions)
     }
 
     public func stop(_ blind: Blind) async throws {
         guard let stop = blind.stopActionId else { return }
-        _ = try await command("action", ["responseType": 1, "actions": [action(blind, stop, [:])]], isRead: false)
+        try await act([action(blind, stop, [:])])
+    }
+
+    private func act(_ actions: [[String: Any]]) async throws {
+        // Type 1 asks for a detailed answer; type 0 only says that the hub took the command.
+        let answer = try await command("action", ["responseType": 1, "actions": actions], isRead: false, timeout: 15)
+        if let status = answer["status"] as? Int, status != 0 { throw DeviceError.refused(status) }
+    }
+
+    private func remember(_ body: [String: Any], _ outcome: String) {
+        guard body["command"] as? String != "getConfiguration" else { return }
+        let subject = body["actions"] ?? body["destinations"] ?? []
+        let json = (try? JSONSerialization.data(withJSONObject: subject, options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self) }
+        log.append("\(Date.now.formatted(date: .omitted, time: .standard)) \(body["command"] ?? "") \(json ?? "") → \(outcome.prefix(600))")
+        if log.count > 60 { log.removeFirst() }
     }
 
     private func action(_ blind: Blind, _ id: Int, _ parameters: [String: Any]) -> [String: Any] {
@@ -95,18 +111,19 @@ public actor WaremaClient {
 
     /// A move whose answer got lost may have started, so moves are repeated only when the hub was busy.
     /// Reads are repeated after any error: the hub often refuses one (0x50004) and answers the next.
-    private func command(_ name: String, _ fields: [String: Any] = [:], isRead: Bool) async throws -> [String: Any] {
+    private func command(_ name: String, _ fields: [String: Any] = [:], isRead: Bool, attempts: Int = WaremaClient.attempts, timeout: TimeInterval = 5) async throws -> [String: Any] {
         var body: [String: Any] = ["protocolVersion": "1.0", "command": name, "source": 2]
         body.merge(fields) { $1 }
-        var request = URLRequest(url: try HTTP.url(host: host, path: "/commonCommand"), timeoutInterval: 5)
+        var request = URLRequest(url: try HTTP.url(host: host, path: "/commonCommand"), timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         for attempt in 1... {
-            let isLast = attempt == Self.attempts
+            let isLast = attempt >= attempts
             do {
                 let data = try await requests.run { [send, request] in try await HTTP.load(request, using: send) }
+                remember(body, String(decoding: data, as: UTF8.self))
                 guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw DeviceError.unexpectedResponse
                 }
@@ -114,6 +131,7 @@ public actor WaremaClient {
                 let code = errors.first as? Int ?? 0
                 throw DeviceError.refused(code)
             } catch let error as DeviceError {
+                if case .refused = error {} else { remember(body, error.localizedDescription) }
                 let canRetry = isRead && error != .invalidHost || error == .refused(Self.busy)
                 if isLast || !canRetry { throw error }
             }
