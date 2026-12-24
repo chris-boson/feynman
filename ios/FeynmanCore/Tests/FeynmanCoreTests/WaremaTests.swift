@@ -107,6 +107,32 @@ final class WaremaTests: XCTestCase {
         XCTAssertTrue(front.target(for: .up).isReached(by: BlindState(height: 0, slatAngle: 0)))
     }
 
+    func testDraftMovesSeveralBlindsToTheSameSetting() {
+        let mixed = [BlindState(height: 0, slatAngle: -75), BlindState(height: 100, slatAngle: 75), BlindState(height: 60, slatAngle: 0)]
+        XCTAssertNil(BlindDraft().target(for: front, among: mixed))
+        XCTAssertNil(BlindDraft().shownHeight(mixed))
+        XCTAssertEqual(BlindDraft(height: 70, slatAngle: 30).target(for: front, among: mixed), BlindTarget(height: 70, slatAngle: 30))
+    }
+
+    func testDraftKeepsWhatWasNotTouched() {
+        let mixed = [BlindState(height: 40, slatAngle: 0), BlindState(height: 100, slatAngle: 75)]
+        XCTAssertEqual(BlindDraft(slatAngle: 30).target(for: front, among: mixed), BlindTarget(slatAngle: 30))
+        XCTAssertEqual(BlindDraft(height: 50).target(for: front, among: mixed), BlindTarget(height: 50))
+        XCTAssertEqual(BlindDraft(height: 50).target(for: front, among: [BlindState(height: 40, slatAngle: 31)]), BlindTarget(height: 50, slatAngle: 31))
+    }
+
+    func testDraftIgnoresTheSlatsOfRaisedBlinds() {
+        let raised = [BlindState(height: 0, slatAngle: -75)]
+        XCTAssertNil(BlindDraft().shownAngle(raised))
+        XCTAssertEqual(BlindDraft(height: 50).target(for: front, among: raised), BlindTarget(height: 50))
+        XCTAssertEqual(BlindDraft(height: 0, slatAngle: 30).target(for: front, among: raised), front.target(for: .up))
+    }
+
+    func testDraftForAnUnknownPosition() {
+        XCTAssertNil(BlindDraft().shownHeight([]))
+        XCTAssertEqual(BlindDraft(slatAngle: 30).target(for: front, among: []), BlindTarget(slatAngle: 30))
+    }
+
     /// Runs on the build machine, which starts ios/ci/simulated-devices.mjs first.
     func testMovesASimulatedBlind() async throws {
         guard let host = ProcessInfo.processInfo.environment["FEYNMAN_SIMULATED_HUB"] else { throw XCTSkip("No simulated hub") }
