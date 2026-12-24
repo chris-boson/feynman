@@ -6,6 +6,8 @@ public actor WaremaClient {
     private enum ActionPurpose { static let slatDrive = 2, slatRotate = 3, manualCommand = 12 }
 
     private static let busy = 0x50005
+    // This hub claims ±127° but a raised blind rests at -75°. Home Assistant also calls the hub's limits wrong.
+    private static let realAngles = -75...75
     private static let attempts = 4
 
     private let host: String
@@ -20,7 +22,7 @@ public actor WaremaClient {
     }
 
     public func blinds() async throws -> [Blind] {
-        let config = try await command("getConfiguration", retriesLostAnswers: true)
+        let config = try await command("getConfiguration", isRead: true)
         guard let destinations = config["destinations"] as? [[String: Any]] else { throw DeviceError.unexpectedResponse }
         let rooms = config["rooms"] as? [[String: Any]] ?? []
 
@@ -34,7 +36,8 @@ public actor WaremaClient {
             var slats: Blind.Slats?
             if let rotate = action(ActionPurpose.slatRotate, ActionType.rotation), let actionId = rotate["id"] as? Int,
                let low = rotate["minValue"] as? Int, let high = rotate["maxValue"] as? Int, low < high {
-                slats = Blind.Slats(actionId: actionId, minAngle: low, maxAngle: high)
+                let angles = (low...high).clamped(to: Self.realAngles)
+                slats = Blind.Slats(actionId: actionId, minAngle: angles.lowerBound, maxAngle: angles.upperBound)
             }
             let names = destination["names"] as? [String] ?? []
             return Blind(
@@ -49,7 +52,7 @@ public actor WaremaClient {
     }
 
     public func state(of blind: Blind) async throws -> BlindState {
-        let status = try await command("getStatus", ["destinations": [blind.id]], retriesLostAnswers: true)
+        let status = try await command("getStatus", ["destinations": [blind.id]], isRead: true)
         let details = status["details"] as? [[String: Any]] ?? []
         guard let data = details.first(where: { $0["destinationId"] as? Int == blind.id })?["data"] as? [String: Any] else {
             throw DeviceError.unexpectedResponse
@@ -77,20 +80,21 @@ public actor WaremaClient {
             actions.append(action(blind, slats.actionId, ["rotation": min(max(angle, slats.minAngle), slats.maxAngle)]))
         }
         guard !actions.isEmpty else { return }
-        _ = try await command("action", ["responseType": 0, "actions": actions], retriesLostAnswers: false)
+        _ = try await command("action", ["responseType": 0, "actions": actions], isRead: false)
     }
 
     public func stop(_ blind: Blind) async throws {
         guard let stop = blind.stopActionId else { return }
-        _ = try await command("action", ["responseType": 1, "actions": [action(blind, stop, [:])]], retriesLostAnswers: false)
+        _ = try await command("action", ["responseType": 1, "actions": [action(blind, stop, [:])]], isRead: false)
     }
 
     private func action(_ blind: Blind, _ id: Int, _ parameters: [String: Any]) -> [String: Any] {
         ["destinationId": blind.id, "actionId": id, "parameters": parameters]
     }
 
-    /// A move whose answer got lost may have started, so only reads are repeated then.
-    private func command(_ name: String, _ fields: [String: Any] = [:], retriesLostAnswers: Bool) async throws -> [String: Any] {
+    /// A move whose answer got lost may have started, so moves are repeated only when the hub was busy.
+    /// Reads are repeated after any error: the hub often refuses one (0x50004) and answers the next.
+    private func command(_ name: String, _ fields: [String: Any] = [:], isRead: Bool) async throws -> [String: Any] {
         var body: [String: Any] = ["protocolVersion": "1.0", "command": name, "source": 2]
         body.merge(fields) { $1 }
         var request = URLRequest(url: try HTTP.url(host: host, path: "/commonCommand"), timeoutInterval: 5)
@@ -107,10 +111,10 @@ public actor WaremaClient {
                 }
                 guard let errors = json["errors"] as? [Any], !errors.isEmpty else { return json }
                 let code = errors.first as? Int ?? 0
-                if isLast || code != Self.busy { throw DeviceError.refused(code) }
+                throw DeviceError.refused(code)
             } catch let error as DeviceError {
-                if case .refused = error { throw error }
-                if isLast || !retriesLostAnswers || error == .invalidHost { throw error }
+                let canRetry = isRead && error != .invalidHost || error == .refused(Self.busy)
+                if isLast || !canRetry { throw error }
             }
             try await Task.sleep(for: retryDelay)
         }

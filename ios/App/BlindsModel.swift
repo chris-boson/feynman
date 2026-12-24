@@ -7,6 +7,7 @@ final class BlindsModel {
     struct Item: Identifiable {
         let blind: Blind
         var state: BlindState?
+        fileprivate var readAt = Date.distantPast
         var error: String?
         fileprivate(set) var move: Move?
 
@@ -39,7 +40,9 @@ final class BlindsModel {
 
         while !Task.isCancelled {
             if items.isEmpty { await load(client) }
-            for item in items where !Task.isCancelled { await refresh(item.id, client) }
+            // A blind that doesn't answer takes several seconds, so it mustn't hold up the moving ones.
+            let moving = items.filter(\.isMoving)
+            for item in moving.isEmpty ? items : moving where !Task.isCancelled { await refresh(item.id, client) }
             try? await Task.sleep(for: .seconds(items.contains(where: \.isMoving) ? 1 : 5))
         }
     }
@@ -94,6 +97,7 @@ final class BlindsModel {
             guard !Task.isCancelled else { return }
             update(id) { item in
                 item.state = state
+                item.readAt = .now
                 guard let move = item.move else {
                     item.error = nil
                     return
@@ -111,6 +115,8 @@ final class BlindsModel {
             update(id) { item in
                 if let move = item.move, move.deadline > .now { return }
                 item.move = nil
+                // The hub often misses a read, so one bad round doesn't hide a recent position.
+                if item.state != nil, item.readAt.timeIntervalSinceNow > -60 { return }
                 item.state = nil
                 item.error = "This blind isn't answering."
             }
