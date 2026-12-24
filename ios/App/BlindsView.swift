@@ -93,10 +93,17 @@ private struct BlindCard: View {
                 .font(.subheadline)
         }
         .onChange(of: isAdjusting) { _, isOpen in
-            guard isOpen else { return }
-            height = item.state?.height ?? 0
-            angle = item.state?.slatAngle ?? 0
+            if isOpen { setSliders() }
         }
+        // Adjust may already be open when the first position arrives.
+        .onChange(of: item.state?.height) { old, _ in
+            if old == nil { setSliders() }
+        }
+    }
+
+    private func setSliders() {
+        height = item.state?.height ?? 0
+        angle = item.state?.slatAngle ?? 0
     }
 
     private var sliders: some View {
