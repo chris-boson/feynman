@@ -4,6 +4,8 @@ import SwiftUI
 struct BlindsView: View {
     let host: String
     @State private var model = BlindsModel()
+    /// Nil means all blinds together, which is the usual case.
+    @State private var selectedId: Int?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -12,13 +14,15 @@ struct BlindsView: View {
                 if !model.items.isEmpty {
                     ScrollView {
                         VStack(spacing: 16) {
-                            if model.items.count > 1 { allBlinds.card() }
-                            ForEach(model.items) { item in
-                                BlindCard(item: item, move: { move([item.blind], to: $0) }, stop: { stop([item.blind]) }).card()
-                            }
+                            if model.items.count > 1 { BlindPicker(items: model.items, selectedId: $selectedId) }
+                            BlindControls(items: selected, move: move, stop: { Task { await model.stop(selected.map(\.blind)) } })
+                                // A setting for one blind must not carry over to another.
+                                .id(selectedId)
+                                .card()
                         }
                         .padding()
                     }
+                    .scrollBounceBehavior(.basedOnSize)
                 } else if model.isLoading {
                     ProgressView("Connecting…")
                 } else {
@@ -35,23 +39,15 @@ struct BlindsView: View {
         }
     }
 
-    private var allBlinds: some View {
-        let blinds = model.items.map(\.blind)
-        return VStack(alignment: .leading, spacing: 12) {
-            Text("All blinds").font(.headline)
-            PresetButtons(isMoving: model.items.contains(where: \.isMoving), movesAll: true) { preset in
-                move(blinds) { $0.target(for: preset) }
-            } stop: {
-                stop(blinds)
-            }
-        }
+    private var selected: [BlindsModel.Item] {
+        let match = model.items.filter { $0.id == selectedId }
+        return match.isEmpty ? model.items : match
     }
 
-    private func move(_ blinds: [Blind], to target: @escaping (Blind) -> BlindTarget) {
+    private func move(to target: @escaping (Blind) -> BlindTarget?) {
+        let blinds = selected.map(\.blind)
         Task { await model.move(blinds, to: target) }
     }
-
-    private func stop(_ blinds: [Blind]) { Task { await model.stop(blinds) } }
 
     private struct RunKey: Equatable {
         let host: String
@@ -59,98 +55,154 @@ struct BlindsView: View {
     }
 }
 
-private struct BlindCard: View {
-    let item: BlindsModel.Item
-    let move: (@escaping (Blind) -> BlindTarget) -> Void
-    let stop: () -> Void
-    @State private var isAdjusting = false
-    @State private var height = 0.0
-    @State private var angle = 0.0
+/// All blinds at a glance, side by side like the windows. Tapping one limits the controls to it.
+private struct BlindPicker: View {
+    let items: [BlindsModel.Item]
+    @Binding var selectedId: Int?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                WindowPicture(state: item.state, maxAngle: Double(item.blind.slats?.maxAngle ?? 90)).frame(width: 54, height: 60)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.blind.name).font(.headline)
-                    Text(status).font(.subheadline).foregroundStyle(.secondary)
-                    if let problem {
-                        Label(problem, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
-                    }
+        HStack(alignment: .top, spacing: 8) {
+            tile("All", isSelected: selectedId == nil, label: "All blinds") { selectedId = nil } picture: {
+                Image(systemName: "square.grid.2x2.fill").font(.title2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 6))
+            }
+            ForEach(items) { item in
+                tile(item.blind.name, isSelected: selectedId == item.id, label: "\(item.blind.name), \(item.status)") {
+                    selectedId = item.id
+                } picture: {
+                    WindowPicture(height: item.state?.height, angle: item.state?.slatAngle)
+                        .overlay {
+                            if item.isMoving {
+                                ProgressView().padding(6).background(.thinMaterial, in: .circle)
+                            } else if item.problem != nil {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            }
+                        }
                 }
-                Spacer(minLength: 0)
-                if item.isMoving { ProgressView() }
             }
-            .accessibilityElement(children: .combine)
-
-            PresetButtons(isMoving: item.isMoving) { preset in
-                move { $0.target(for: preset) }
-            } stop: {
-                stop()
-            }
-
-            DisclosureGroup("Adjust", isExpanded: $isAdjusting) { sliders.padding(.top, 8) }
-                .font(.subheadline)
-        }
-        .onChange(of: isAdjusting) { _, isOpen in
-            if isOpen { setSliders() }
-        }
-        // Adjust may already be open when the first position arrives.
-        .onChange(of: item.state?.height) { old, _ in
-            if old == nil { setSliders() }
         }
     }
 
-    private func setSliders() {
-        height = item.state?.height ?? 0
-        angle = item.state?.slatAngle ?? 0
-    }
-
-    private var sliders: some View {
-        VStack(spacing: 10) {
-            LabeledContent("Height", value: "\(Int(height)) % down")
-            Slider(value: $height, in: 0...100, step: 5) { Text("Height") }
-            if let slats = item.blind.slats {
-                LabeledContent("Slats", value: "\(Int(angle))°")
-                Slider(value: $angle, in: Double(slats.minAngle)...Double(slats.maxAngle), step: 5) { Text("Slats") }
+    private func tile(
+        _ name: String, isSelected: Bool, label: String, select: @escaping () -> Void, @ViewBuilder picture: () -> some View
+    ) -> some View {
+        Button(action: select) {
+            VStack(spacing: 6) {
+                picture().frame(height: 60)
+                Text(name).font(.caption2).fontWeight(isSelected ? .bold : .regular)
+                    .lineLimit(2, reservesSpace: true).multilineTextAlignment(.center).minimumScaleFactor(0.8)
             }
-            Button("Move here") {
-                let target = BlindTarget(height: Int(height), slatAngle: item.blind.slats == nil ? nil : Int(angle))
-                move { _ in target }
-            }
-            .buttonStyle(.borderedProminent)
-            // Without a position the sliders start at 0, which would raise the blind.
-            .disabled(item.state?.height == nil)
+            .padding(6)
+            .frame(maxWidth: .infinity)
+            .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(isSelected ? Color.accentColor : .clear, lineWidth: 2.5) }
         }
-    }
-
-    private var status: String {
-        if item.isMoving { return "Moving…" }
-        return item.state?.summary(for: item.blind) ?? (item.error == nil ? "Reading…" : "Position unknown")
-    }
-
-    private var problem: String? {
-        if let error = item.error { return error }
-        if item.state?.isBlocked == true { return "Blocked by the hub, for example because of wind." }
-        if item.state?.isOutOfReach == true { return "The hub can't reach this blind." }
-        return nil
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-private struct PresetButtons: View {
-    let isMoving: Bool
-    // One tap moves the whole room, so these buttons say so.
-    var movesAll = false
-    let choose: (BlindPreset) -> Void
+private struct BlindControls: View {
+    let items: [BlindsModel.Item]
+    let move: (@escaping (Blind) -> BlindTarget?) -> Void
     let stop: () -> Void
+    @State private var draft = BlindDraft()
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            header
+            HStack(spacing: 20) {
+                HeightControl(height: draft.shownHeight(states), angle: draft.shownAngle(states)) { draft.height = $0 }
+                    .frame(width: 150, height: 190)
+                VStack(alignment: .leading, spacing: 18) {
+                    value("Height", draft.shownHeight(states).map { $0 == 0 ? "Up" : "\($0) %" }, isEdited: draft.height != nil)
+                    value("Slats", isRaised ? "–" : draft.shownAngle(states).map { "\($0)°" }, isEdited: draft.slatAngle != nil)
+                    SlatPicture(angle: isRaised ? nil : draft.shownAngle(states)).frame(height: 44)
+                }
+            }
+            if let slats { slatSlider(slats) }
+            moveButton
+            Divider()
+            presets
+        }
+    }
+
+    private var states: [BlindState] { items.compactMap(\.state) }
+    private var slats: Blind.Slats? { items.compactMap(\.blind.slats).first }
+    private var isRaised: Bool { draft.shownHeight(states) == 0 }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(items.count > 1 ? "All \(items.count) blinds" : items.first?.blind.name ?? "").font(.title3.bold())
+                Spacer()
+                if items.contains(where: \.isMoving) { Text("Moving…").font(.subheadline).foregroundStyle(.secondary) }
+            }
+            ForEach(items.filter { $0.problem != nil }) { item in
+                Label(items.count > 1 ? "\(item.blind.name): \(item.problem ?? "")" : item.problem ?? "", systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func value(_ name: String, _ value: String?, isEdited: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(name).font(.subheadline).foregroundStyle(.secondary)
+            Text(value ?? (states.isEmpty ? "–" : "Mixed")).font(.title2.bold()).monospacedDigit()
+                .foregroundStyle(isEdited ? Color.accentColor : .primary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func slatSlider(_ slats: Blind.Slats) -> some View {
+        let angle = Binding(
+            get: { Double(draft.shownAngle(states) ?? 0) },
+            set: { draft.slatAngle = Int($0) }
+        )
+        return Slider(value: angle, in: Double(slats.minAngle)...Double(slats.maxAngle), step: 5) {
+            Text("Slat angle")
+        } minimumValueLabel: {
+            Text("\(slats.minAngle)°").font(.caption).foregroundStyle(.secondary)
+        } maximumValueLabel: {
+            Text("\(slats.maxAngle)°").font(.caption).foregroundStyle(.secondary)
+        }
+        .disabled(isRaised)
+        .sensoryFeedback(.selection, trigger: draft.slatAngle)
+    }
+
+    private var moveButton: some View {
+        Button {
+            let states = states
+            let sent = draft
+            move { sent.target(for: $0, among: states) }
+            draft = BlindDraft()
+        } label: {
+            Text(moveTitle).fontWeight(.semibold).frame(maxWidth: .infinity, minHeight: 32)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(draft.isEmpty)
+    }
+
+    private var moveTitle: String {
+        if draft.isEmpty { return "Set height or slats" }
+        let who = items.count > 1 ? "all \(items.count) blinds" : "blind"
+        if draft.height == 0 { return "Raise \(who)" }
+        guard let height = draft.height else { return "Turn slats to \(draft.slatAngle ?? 0)°" }
+        return "Move \(who) to \(height) %" + (draft.shownAngle(states).map { ", \($0)°" } ?? "")
+    }
+
+    private var presets: some View {
         HStack(spacing: 8) {
             ForEach(BlindPreset.allCases, id: \.self) { preset in
-                button(movesAll ? "All \(preset.name.lowercased())" : preset.name, preset.icon) { choose(preset) }.tint(.accentColor)
+                button(preset.name, preset.icon) {
+                    draft = BlindDraft()
+                    move { $0.target(for: preset) }
+                }
             }
             // Always there, because the blind may have been started from a remote.
-            button(movesAll ? "Stop all" : "Stop", "stop.fill", action: stop).tint(isMoving ? .red : .gray)
+            button("Stop", "stop.fill", action: stop).tint(items.contains(where: \.isMoving) ? .red : .gray)
         }
         .buttonStyle(.bordered)
     }
@@ -167,26 +219,90 @@ private struct PresetButtons: View {
     }
 }
 
+/// A large blind that is pulled up or down with the finger.
+private struct HeightControl: View {
+    let height: Int?
+    let angle: Int?
+    let change: (Int) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            WindowPicture(height: height.map(Double.init), angle: angle.map(Double.init))
+                .overlay(alignment: .top) {
+                    Capsule().fill(Color.accentColor).frame(width: 56, height: 8)
+                        .shadow(radius: 1)
+                        .offset(y: min(max(Double(height ?? 0) / 100 * size.height - 4, 2), size.height - 10))
+                }
+                .contentShape(.rect)
+                // The page scrolls too, so the blind has to win the finger.
+                .highPriorityGesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    let percent = drag.location.y / size.height * 100
+                    change(min(max(Int((percent / 5).rounded()) * 5, 0), 100))
+                })
+        }
+        .sensoryFeedback(.selection, trigger: height)
+        .accessibilityElement()
+        .accessibilityLabel("Height")
+        .accessibilityValue(height.map { "\($0) percent down" } ?? "Unknown")
+        .accessibilityAdjustableAction { direction in
+            let step = direction == .increment ? 5 : -5
+            change(min(max((height ?? 0) + step, 0), 100))
+        }
+    }
+}
+
 /// The blind as seen from inside: how far it is down, and how closed the slats are.
 private struct WindowPicture: View {
-    let state: BlindState?
-    let maxAngle: Double
+    let height: Double?
+    let angle: Double?
 
     var body: some View {
         Canvas { context, size in
-            let count = 10
-            let pitch = size.height / Double(count)
-            let down = Int(((state?.height ?? 0) / 100 * Double(count)).rounded())
-            let closed = min(1, abs(state?.slatAngle ?? 0) / max(1, maxAngle))
-            for index in 0..<down {
-                let slat = CGRect(x: 0, y: Double(index) * pitch, width: size.width, height: 1.5 + closed * (pitch - 2))
+            let down = (height ?? 0) / 100 * size.height
+            let pitch = size.height > 100 ? 12.0 : 6.0
+            let closed = min(1, abs(angle ?? 0) / 75)
+            for y in stride(from: 0, to: down, by: pitch) {
+                let slat = CGRect(x: 0, y: y, width: size.width, height: min(down - y, 1.5 + closed * (pitch - 2.5)))
                 context.fill(Path(slat), with: .color(.secondary))
             }
         }
-        .background(state?.height == nil ? Color.gray.opacity(0.15) : Color.cyan.opacity(0.25))
+        .background(height == nil ? Color.gray.opacity(0.15) : Color.cyan.opacity(0.25))
         .clipShape(.rect(cornerRadius: 6))
         .overlay { RoundedRectangle(cornerRadius: 6).stroke(.secondary, lineWidth: 1.5) }
         .accessibilityHidden(true)
+    }
+}
+
+/// The slats from the side, so that the angle can be seen.
+private struct SlatPicture: View {
+    let angle: Int?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(0..<4, id: \.self) { _ in
+                Capsule().fill(angle == nil ? Color.gray.opacity(0.3) : .primary)
+                    .frame(width: 26, height: 4)
+                    .rotationEffect(.degrees(Double(angle ?? 0)))
+                    .frame(width: 14)
+            }
+        }
+        .animation(.snappy, value: angle)
+        .accessibilityHidden(true)
+    }
+}
+
+private extension BlindsModel.Item {
+    var status: String {
+        if isMoving { return "Moving…" }
+        return state?.summary(for: blind) ?? (error == nil ? "Reading…" : "Position unknown")
+    }
+
+    var problem: String? {
+        if let error { return error }
+        if state?.isBlocked == true { return "Blocked by the hub, for example because of wind." }
+        if state?.isOutOfReach == true { return "The hub can't reach this blind." }
+        return nil
     }
 }
 

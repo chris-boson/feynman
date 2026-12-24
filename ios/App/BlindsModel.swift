@@ -61,10 +61,10 @@ final class BlindsModel {
         }
     }
 
-    func move(_ blinds: [Blind], to target: (Blind) -> BlindTarget) async {
+    func move(_ blinds: [Blind], to target: (Blind) -> BlindTarget?) async {
         for blind in blinds {
+            guard let target = target(blind) else { continue }
             await send(to: blind) { client in
-                let target = target(blind)
                 try await client.move(blind, to: target)
                 self.update(blind.id) { $0.move = Move(target: target, deadline: .now.addingTimeInterval(120)) }
             }
