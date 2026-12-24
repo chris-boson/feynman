@@ -160,13 +160,13 @@ final class EnergyHistoryTests: XCTestCase {
     override func setUp() { directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) }
     override func tearDown() { try? FileManager.default.removeItem(at: directory) }
 
-    private func history(_ log: Log, now: String = "2026-06-10 10:00") throws -> EnergyHistory {
+    private func makeHistory(_ log: Log, now: String = "2026-06-10 10:00") throws -> EnergyHistory {
         try EnergyHistory(directory: directory, now: { berlin(now) }, fetch: { log.fetch($0, $1) })
     }
 
     func testLoadsBackToTheStartOfTheLog() async throws {
         let log = Log(first: "2026-05-20")
-        let history = try history(log)
+        let history = try makeHistory(log)
         while try await history.loadMore() {}
         let days = await history.days
         let first = await history.firstDay
@@ -176,7 +176,7 @@ final class EnergyHistoryTests: XCTestCase {
 
         // A new start reads everything from the phone.
         let count = log.downloads.count
-        let again = try self.history(log)
+        let again = try makeHistory(log)
         let more = try await again.loadMore()
         XCTAssertFalse(more)
         XCTAssertEqual(log.downloads.count, count)
@@ -187,7 +187,7 @@ final class EnergyHistoryTests: XCTestCase {
 
     func testTodayIsNeverKept() async throws {
         let log = Log(first: "2026-05-20")
-        let history = try history(log)
+        let history = try makeHistory(log)
         _ = try await history.rows(of: day("2026-06-10"))
         let days = await history.days
         XCTAssertNotNil(days[day("2026-06-10")])
@@ -197,7 +197,7 @@ final class EnergyHistoryTests: XCTestCase {
 
     func testYesterdayWaitsForItsLastRow() async throws {
         let log = Log(first: "2026-05-20")
-        let history = try history(log, now: "2026-06-10 00:10")
+        let history = try makeHistory(log, now: "2026-06-10 00:10")
         _ = try await history.loadMore()
         let days = await history.days
         XCTAssertNil(days[day("2026-06-09")])
@@ -205,13 +205,13 @@ final class EnergyHistoryTests: XCTestCase {
     }
 
     func testAnEmptyLogIsAFault() async throws {
-        let history = try history(Log(first: "2027-01-01"))
+        let history = try makeHistory(Log(first: "2027-01-01"))
         await assertThrows(.unexpectedResponse) { _ = try await history.loadMore() }
     }
 
     func testTakesOverTheWebVersionsDays() async throws {
         let log = Log(first: "2026-05-20")
-        let history = try history(log)
+        let history = try makeHistory(log)
         let file = directory.appending(path: "import.json")
         let packed = ["2026-06-09": fullDay("2026-06-09").map { $0.packed + [300] }]
         try JSONEncoder().encode(packed).write(to: file)

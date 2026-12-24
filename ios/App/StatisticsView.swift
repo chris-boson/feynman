@@ -6,7 +6,7 @@ struct StatisticsView: View {
     let history: HistoryModel
     /// The inverter's own totals, which are newer than its log.
     let today: EnergyStats?
-    @State private var span = StatisticsSpan.day
+    @State var span = StatisticsSpan.day
     @State private var day = LocalDay(.now)
     @State private var picksDate = false
 

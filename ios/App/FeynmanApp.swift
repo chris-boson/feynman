@@ -23,7 +23,13 @@ struct FeynmanApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if DebugLaunch.showsWidgets { WidgetGallery() } else { home }
+            if DebugLaunch.showsWidgets {
+                WidgetGallery()
+            } else if let span = DebugLaunch.statisticsSpan {
+                StatisticsGallery(history: model.history, span: span)
+            } else {
+                home
+            }
             #else
             home
             #endif

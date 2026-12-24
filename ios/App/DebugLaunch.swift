@@ -10,11 +10,27 @@ enum DebugLaunch {
 
     static var showsBlinds: Bool { environment["FEYNMAN_SHOW_BLINDS"] != nil }
 
+    static var statisticsSpan: StatisticsSpan? {
+        let spans: [String: StatisticsSpan] = ["day": .day, "week": .week, "month": .month, "year": .year, "all": .all]
+        return environment["FEYNMAN_SHOW_STATISTICS"].flatMap { spans[$0] }
+    }
+
     static func seedHosts() {
         guard let host = environment["FEYNMAN_DEVICE_HOST"] else { return }
         SharedStore.shared.save(
             DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: host, blinds: host)
         )
+    }
+}
+
+struct StatisticsGallery: View {
+    let history: HistoryModel
+    let span: StatisticsSpan
+
+    var body: some View {
+        ScrollView { StatisticsView(history: history, today: nil, span: span).padding() }
+            .background(Color(.systemGroupedBackground))
+            .task { await history.run() }
     }
 }
 
