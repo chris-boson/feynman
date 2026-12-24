@@ -7,6 +7,7 @@ public enum DeviceError: Error, Equatable, LocalizedError {
     case http(Int)
     case unexpectedResponse
     case unsupportedDevice
+    case refused(Int)
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +17,7 @@ public enum DeviceError: Error, Equatable, LocalizedError {
         case .http(let status): return "The device answered with error \(status)."
         case .unexpectedResponse: return "The device sent an unexpected answer."
         case .unsupportedDevice: return "This isn't an AC ELWA or AC THOR."
+        case .refused(let code): return "The hub reported error \(String(code, radix: 16))."
         }
     }
 }

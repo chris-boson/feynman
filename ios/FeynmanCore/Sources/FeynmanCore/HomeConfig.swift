@@ -13,7 +13,8 @@ public struct HomeConfig: Decodable {
         DeviceHosts(
             inverter: devices["kostal"]?.host ?? "",
             password: devices["kostal"]?.password ?? "",
-            heatingRod: devices["mypv"]?.host ?? ""
+            heatingRod: devices["mypv"]?.host ?? "",
+            blinds: devices["warema"]?.host ?? ""
         )
     }
 

@@ -24,5 +24,7 @@ shot() { sleep 15; xcrun simctl io "$phone" screenshot "build/shots/$1.png"; }
 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app
 grep -q 'processdata 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_SHOW_WIDGETS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot widgets
+SIMCTL_CHILD_FEYNMAN_SHOW_BLINDS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot blinds
+grep -q 'commonCommand 200' build/shots/devices.log
 xcrun simctl ui "$phone" appearance dark
 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app-dark

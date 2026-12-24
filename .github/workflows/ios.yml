@@ -15,7 +15,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: xcodebuild -version
       - name: Test the core
-        run: swift test
+        run: |
+          node ../ci/simulated-devices.mjs > /dev/null &
+          FEYNMAN_SIMULATED_HUB=localhost:8099 swift test
+          kill %1
         working-directory: ios/FeynmanCore
       - name: Build for the simulator
         working-directory: ios

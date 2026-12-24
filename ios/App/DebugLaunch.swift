@@ -8,9 +8,13 @@ enum DebugLaunch {
 
     static var showsWidgets: Bool { environment["FEYNMAN_SHOW_WIDGETS"] != nil }
 
+    static var showsBlinds: Bool { environment["FEYNMAN_SHOW_BLINDS"] != nil }
+
     static func seedHosts() {
         guard let host = environment["FEYNMAN_DEVICE_HOST"] else { return }
-        SharedStore.shared.save(DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: host))
+        SharedStore.shared.save(
+            DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: host, blinds: host)
+        )
     }
 }
 

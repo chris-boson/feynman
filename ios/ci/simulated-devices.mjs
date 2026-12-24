@@ -1,4 +1,4 @@
-// Stands in for the inverter and heating rod on the build machine. It checks the login like the real
+// Stands in for the inverter, heating rod and blinds hub on the build machine. It checks the login like the real
 // inverter does, so a broken handshake fails here.
 import { createDecipheriv, createHash, createHmac, pbkdf2Sync } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -19,6 +19,57 @@ const values = {
   EnergyHomeGrid: 1200, EnergyChargePv: 4300, EnergyChargeGrid: 0, EnergyDischarge: 1200, Autarky: 83,
 }
 
+const blinds = [
+  { id: 1, name: 'Front window', height: 0, angle: 0 },
+  { id: 2, name: 'Corner window', height: 100, angle: 75 },
+  { id: 3, name: 'Beside the door', height: 0, angle: 0, broken: true },
+  { id: 4, name: 'Door', height: 60, angle: 0 },
+].map((blind) => ({ ...blind, targetHeight: blind.height, targetAngle: blind.angle }))
+
+setInterval(() => {
+  for (const blind of blinds) {
+    blind.height += Math.sign(blind.targetHeight - blind.height) * Math.min(20, Math.abs(blind.targetHeight - blind.height))
+    blind.angle += Math.sign(blind.targetAngle - blind.angle) * Math.min(20, Math.abs(blind.targetAngle - blind.angle))
+  }
+}, 500).unref()
+
+function hub({ command, protocolVersion, source, destinations, actions }) {
+  if (protocolVersion !== '1.0' || source !== 2) return 400
+  if (command === 'getConfiguration') {
+    return {
+      destinations: blinds.map(({ id, name }) => ({
+        id,
+        animationType: 0,
+        names: [name, '', '', ''],
+        actions: [
+          { id: 0, actionType: 0, actionDescription: 2, minValue: 0, maxValue: 100 },
+          { id: 2, actionType: 6, actionDescription: 12 },
+          { id: 6, actionType: 2, actionDescription: 3, minValue: -75, maxValue: 75 },
+        ],
+      })),
+      rooms: [{ id: 1, name: 'Garden room', destinations: blinds.map(({ id }) => id), scenes: [] }],
+      scenes: [],
+    }
+  }
+  if (command === 'getStatus') {
+    const blind = blinds.find(({ id }) => id === destinations[0])
+    // The real hub also answers "busy" now and then.
+    if (blind.broken || Math.random() < 0.3) return { errors: [0x50005] }
+    const productData = [
+      { actionId: 0, value: { percentage: blind.height } },
+      { actionId: 6, value: { rotation: blind.angle } },
+    ]
+    return { details: [{ destinationId: blind.id, data: { drivingCause: 0, heartbeatError: false, blocking: false, productData } }] }
+  }
+  for (const { destinationId, actionId, parameters } of actions) {
+    const blind = blinds.find(({ id }) => id === destinationId)
+    if (actionId === 0) blind.targetHeight = parameters.percentage
+    if (actionId === 6) blind.targetAngle = parameters.rotation
+    if (actionId === 2) Object.assign(blind, { targetHeight: blind.height, targetAngle: blind.angle })
+  }
+  return { status: 0 }
+}
+
 function read(module, id) {
   if (id === 'P') return module.endsWith('pv1') ? 4270 : module.endsWith('battery') ? -1700 : 0
   return values[id.replace(/^Statistic:|:Day$/g, '')]
@@ -26,6 +77,8 @@ function read(module, id) {
 
 function handle(path, body, session) {
   switch (path) {
+    case '/commonCommand':
+      return hub(body)
     case '/data.jsn':
       return { device: 'AC ELWA-E', power: 600, temp1: 595 }
     case '/api/v1/auth/start': {

@@ -1,0 +1,131 @@
+import Foundation
+
+/// Client for a Warema WMS WebControl pro hub, following the open source `pywmspro` library.
+public actor WaremaClient {
+    private enum ActionType { static let percentage = 0, rotation = 2, stop = 6 }
+    private enum ActionPurpose { static let slatDrive = 2, slatRotate = 3, manualCommand = 12 }
+
+    private static let busy = 0x50005
+    private static let attempts = 4
+
+    private let host: String
+    private let send: HTTPSend
+    private let retryDelay: Duration
+    private var lastRequest: Task<Void, Never>?
+
+    public init(host: String, send: @escaping HTTPSend = HTTP.live, retryDelay: Duration = .seconds(1)) {
+        self.host = host
+        self.send = send
+        self.retryDelay = retryDelay
+    }
+
+    public func blinds() async throws -> [Blind] {
+        let config = try await command("getConfiguration", retriesLostAnswers: true)
+        guard let destinations = config["destinations"] as? [[String: Any]] else { throw DeviceError.unexpectedResponse }
+        let rooms = config["rooms"] as? [[String: Any]] ?? []
+
+        return destinations.compactMap { destination in
+            guard let id = destination["id"] as? Int, let actions = destination["actions"] as? [[String: Any]] else { return nil }
+            func action(_ purpose: Int, _ type: Int) -> [String: Any]? {
+                actions.first { $0["actionDescription"] as? Int == purpose && $0["actionType"] as? Int == type }
+            }
+            guard let drive = action(ActionPurpose.slatDrive, ActionType.percentage)?["id"] as? Int else { return nil }
+
+            var slats: Blind.Slats?
+            if let rotate = action(ActionPurpose.slatRotate, ActionType.rotation), let actionId = rotate["id"] as? Int,
+               let low = rotate["minValue"] as? Int, let high = rotate["maxValue"] as? Int, low < high {
+                slats = Blind.Slats(actionId: actionId, minAngle: low, maxAngle: high)
+            }
+            let names = destination["names"] as? [String] ?? []
+            return Blind(
+                id: id,
+                name: names.first { !$0.isEmpty } ?? "Blind \(id)",
+                room: rooms.first { ($0["destinations"] as? [Int])?.contains(id) == true }?["name"] as? String,
+                slats: slats,
+                driveActionId: drive,
+                stopActionId: action(ActionPurpose.manualCommand, ActionType.stop)?["id"] as? Int
+            )
+        }
+    }
+
+    public func state(of blind: Blind) async throws -> BlindState {
+        let status = try await command("getStatus", ["destinations": [blind.id]], retriesLostAnswers: true)
+        let details = status["details"] as? [[String: Any]] ?? []
+        guard let data = details.first(where: { $0["destinationId"] as? Int == blind.id })?["data"] as? [String: Any] else {
+            throw DeviceError.unexpectedResponse
+        }
+        let products = data["productData"] as? [[String: Any]] ?? []
+        func value(_ actionId: Int?, _ key: String) -> Double? {
+            let product = products.first { $0["actionId"] as? Int == actionId }
+            return ((product?["value"] as? [String: Any])?[key] as? NSNumber)?.doubleValue
+        }
+        return BlindState(
+            height: value(blind.driveActionId, "percentage"),
+            slatAngle: value(blind.slats?.actionId, "rotation"),
+            isBlocked: data["blocking"] as? Bool ?? false,
+            isOutOfReach: data["heartbeatError"] as? Bool ?? false
+        )
+    }
+
+    /// Moves the blind. Call this only for something the user just asked for.
+    public func move(_ blind: Blind, to target: BlindTarget) async throws {
+        var actions: [[String: Any]] = []
+        if let height = target.height {
+            actions.append(action(blind, blind.driveActionId, ["percentage": min(max(height, 0), 100)]))
+        }
+        if let angle = target.slatAngle, let slats = blind.slats {
+            actions.append(action(blind, slats.actionId, ["rotation": min(max(angle, slats.minAngle), slats.maxAngle)]))
+        }
+        guard !actions.isEmpty else { return }
+        _ = try await command("action", ["responseType": 0, "actions": actions], retriesLostAnswers: false)
+    }
+
+    public func stop(_ blind: Blind) async throws {
+        guard let stop = blind.stopActionId else { return }
+        _ = try await command("action", ["responseType": 1, "actions": [action(blind, stop, [:])]], retriesLostAnswers: false)
+    }
+
+    private func action(_ blind: Blind, _ id: Int, _ parameters: [String: Any]) -> [String: Any] {
+        ["destinationId": blind.id, "actionId": id, "parameters": parameters]
+    }
+
+    /// A move whose answer got lost may have started, so only reads are repeated then.
+    private func command(_ name: String, _ fields: [String: Any] = [:], retriesLostAnswers: Bool) async throws -> [String: Any] {
+        var body: [String: Any] = ["protocolVersion": "1.0", "command": name, "source": 2]
+        body.merge(fields) { $1 }
+        var request = URLRequest(url: try HTTP.url(host: host, path: "/commonCommand"), timeoutInterval: 5)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        for attempt in 1... {
+            let isLast = attempt == Self.attempts
+            do {
+                let data = try await oneAtATime(request)
+                guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                    throw DeviceError.unexpectedResponse
+                }
+                guard let errors = json["errors"] as? [Any], !errors.isEmpty else { return json }
+                let code = errors.first as? Int ?? 0
+                if isLast || code != Self.busy { throw DeviceError.refused(code) }
+            } catch let error as DeviceError {
+                if case .refused = error { throw error }
+                if isLast || !retriesLostAnswers || error == .invalidHost { throw error }
+            }
+            try await Task.sleep(for: retryDelay)
+        }
+        throw DeviceError.unreachable
+    }
+
+    /// The hub handles one request at a time.
+    private func oneAtATime(_ request: URLRequest) async throws -> Data {
+        let previous = lastRequest
+        let send = send
+        let task = Task {
+            await previous?.value
+            return try await HTTP.load(request, using: send)
+        }
+        lastRequest = Task { _ = await task.result }
+        return try await task.value
+    }
+}
