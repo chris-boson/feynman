@@ -61,7 +61,7 @@ final class WaremaTests: XCTestCase {
         let (fake, client) = hub(#"{"status":0}"#)
         try await client.move(front, to: front.target(for: .closed))
         XCTAssertEqual(try body(fake.requests.first), [
-            "protocolVersion": "1.0", "command": "action", "source": 2, "responseType": 0,
+            "protocolVersion": "1.0", "command": "action", "source": 2, "responseType": 1,
             "actions": [
                 ["destinationId": 7, "actionId": 0, "parameters": ["percentage": 100]],
                 ["destinationId": 7, "actionId": 6, "parameters": ["rotation": 75]],
@@ -86,6 +86,26 @@ final class WaremaTests: XCTestCase {
         let (fake, client) = hub(busy, refused)
         await assertThrows(.refused(0x50004)) { try await client.move(front, to: BlindTarget(height: 0)) }
         XCTAssertEqual(fake.count(path), 2)
+    }
+
+    func testAMoveThatTheHubReportsAsFailedIsAnError() async {
+        let (_, client) = hub(#"{"command":"action","status":3}"#)
+        await assertThrows(.refused(3)) { try await client.move(front, to: BlindTarget(height: 0)) }
+    }
+
+    func testKeepsTheHubsAnswers() async throws {
+        let (_, client) = hub(busy, #"{"status":0}"#)
+        try await client.move(front, to: BlindTarget(height: 0))
+        let log = await client.log
+        XCTAssertEqual(log.count, 2)
+        XCTAssertTrue(log[0].contains("327685"))
+        XCTAssertTrue(log[1].contains(#""percentage":0"#))
+    }
+
+    func testReadsOnlyOnceDuringAMove() async {
+        let (fake, client) = hub(busy)
+        await assertThrows(.refused(0x50005)) { _ = try await client.state(of: front, attempts: 1) }
+        XCTAssertEqual(fake.count(path), 1)
     }
 
     func testStops() async throws {

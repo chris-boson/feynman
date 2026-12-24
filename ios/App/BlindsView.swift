@@ -32,6 +32,13 @@ struct BlindsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Blinds")
+            .toolbar {
+                Menu("More", systemImage: "ellipsis.circle") {
+                    Button("Copy hub log", systemImage: "doc.on.doc") {
+                        Task { UIPasteboard.general.string = await model.hubLog() }
+                    }
+                }
+            }
             .navigationBarTitleDisplayMode(.inline)
         }
         .task(id: RunKey(host: host, isActive: scenePhase == .active)) {
