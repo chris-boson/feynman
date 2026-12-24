@@ -7,7 +7,7 @@ private let config = """
  {"id":7,"animationType":0,"names":["Front","","",""],"actions":[
   {"id":0,"actionType":0,"actionDescription":2,"minValue":0,"maxValue":100},
   {"id":2,"actionType":6,"actionDescription":12},
-  {"id":6,"actionType":2,"actionDescription":3,"minValue":-75,"maxValue":75}]},
+  {"id":6,"actionType":2,"actionDescription":3,"minValue":-127,"maxValue":127}]},
  {"id":9,"animationType":6,"names":["Lamp"],"actions":[{"id":0,"actionType":0,"actionDescription":8,"minValue":0,"maxValue":100}]}],
  "rooms":[{"id":1,"name":"Garden room","destinations":[7,9],"scenes":[]}],"scenes":[]}
 """
@@ -16,6 +16,7 @@ private let status = """
  "productData":[{"actionId":0,"value":{"percentage":60}},{"actionId":6,"value":{"rotation":-30}}]}}]}
 """
 private let busy = #"{"command":"getStatus","errors":[327685]}"#
+private let refused = #"{"protocolVersion":"1.0.0","command":"getStatus","errors":[327684]}"#
 private let front = Blind(
     id: 7, name: "Front", room: "Garden room", slats: .init(actionId: 6, minAngle: -75, maxAngle: 75), driveActionId: 0, stopActionId: 2
 )
@@ -43,8 +44,8 @@ final class WaremaTests: XCTestCase {
         XCTAssertEqual(state.summary(for: front), "60 % down, slats at -30°")
     }
 
-    func testAsksAgainWhileTheHubIsBusy() async throws {
-        let (fake, client) = hub(busy, busy, status)
+    func testAsksAgainWhenTheHubRefusesARead() async throws {
+        let (fake, client) = hub(busy, refused, status)
         let state = try await client.state(of: front)
         XCTAssertEqual(state.height, 60)
         XCTAssertEqual(fake.count(path), 3)
@@ -79,6 +80,12 @@ final class WaremaTests: XCTestCase {
         let (fake, client) = hub("cut off")
         await assertThrows(.unexpectedResponse) { try await client.move(front, to: BlindTarget(height: 0)) }
         XCTAssertEqual(fake.count(path), 1)
+    }
+
+    func testRepeatsAMoveOnlyWhenTheHubWasBusy() async throws {
+        let (fake, client) = hub(busy, refused)
+        await assertThrows(.refused(0x50004)) { try await client.move(front, to: BlindTarget(height: 0)) }
+        XCTAssertEqual(fake.count(path), 2)
     }
 
     func testStops() async throws {

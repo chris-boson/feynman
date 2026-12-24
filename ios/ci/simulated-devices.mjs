@@ -43,8 +43,8 @@ function hub({ command, protocolVersion, source, destinations, actions }) {
         names: [name, '', '', ''],
         actions: [
           { id: 0, actionType: 0, actionDescription: 2, minValue: 0, maxValue: 100 },
-          { id: 2, actionType: 6, actionDescription: 12 },
-          { id: 6, actionType: 2, actionDescription: 3, minValue: -75, maxValue: 75 },
+          { id: 16, actionType: 6, actionDescription: 12 },
+          { id: 6, actionType: 2, actionDescription: 3, minValue: -127, maxValue: 127 },
         ],
       })),
       rooms: [{ id: 1, name: 'Garden room', destinations: blinds.map(({ id }) => id), scenes: [] }],
@@ -53,8 +53,8 @@ function hub({ command, protocolVersion, source, destinations, actions }) {
   }
   if (command === 'getStatus') {
     const blind = blinds.find(({ id }) => id === destinations[0])
-    // The real hub also answers "busy" now and then.
-    if (blind.broken || Math.random() < 0.3) return { errors: [0x50005] }
+    // The real hub refuses some reads like this too.
+    if (blind.broken || Math.random() < 0.3) return { errors: [0x50004] }
     const productData = [
       { actionId: 0, value: { percentage: blind.height } },
       { actionId: 6, value: { rotation: blind.angle } },
@@ -65,7 +65,7 @@ function hub({ command, protocolVersion, source, destinations, actions }) {
     const blind = blinds.find(({ id }) => id === destinationId)
     if (actionId === 0) blind.targetHeight = parameters.percentage
     if (actionId === 6) blind.targetAngle = parameters.rotation
-    if (actionId === 2) Object.assign(blind, { targetHeight: blind.height, targetAngle: blind.angle })
+    if (actionId === 16) Object.assign(blind, { targetHeight: blind.height, targetAngle: blind.angle })
   }
   return { status: 0 }
 }
