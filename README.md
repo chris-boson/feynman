@@ -24,6 +24,8 @@ History is cached per finished day in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR
 4. To fill in the device addresses and password, copy `feynman.config.json` into `ios/App/`. Git ignores it there too, but the built app contains it, so don't share that build. Without it, enter them in the app's settings.
 5. Choose the iPhone and press Run. Allow local network access when the app asks.
 
+The Blinds tab controls slatted blinds through a Warema WMS WebControl pro hub. It appears when the config copy in `ios/App/` has a `"warema": { "host": "…" }` block under `"devices"`, or when you enter the address in the settings. A blind moves only after you confirm it.
+
 With a free Apple account the app stops opening after 7 days and has to be installed again. iOS decides when the widget refreshes, usually every 15 to 60 minutes, so it shows the time of its values.
 
 `swift test --package-path ios/FeynmanCore` runs the tests. The `iOS app` workflow also builds the app and runs it against simulated devices.

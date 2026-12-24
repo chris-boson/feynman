@@ -21,10 +21,17 @@ struct SettingsView: View {
                 } header: {
                     Text("Kostal inverter")
                 } footer: {
-                    Text("The app only reads from your devices. The password stays in this iPhone's keychain.")
+                    Text("The app only reads from the inverter and heating rod. The password stays in this iPhone's keychain.")
                 }
                 Section("Heating rod (optional)") {
                     address("Address", text: $hosts.heatingRod)
+                }
+                Section {
+                    address("Address", text: $hosts.blinds)
+                } header: {
+                    Text("Warema hub (optional)")
+                } footer: {
+                    Text("Adds the Blinds tab. Blinds move only when you confirm it.")
                 }
             }
             .navigationTitle("Settings")

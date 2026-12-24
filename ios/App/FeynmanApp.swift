@@ -3,7 +3,10 @@ import SwiftUI
 
 @main
 struct FeynmanApp: App {
+    private enum Tab { case energy, blinds }
+
     @State private var model: HomeModel
+    @State private var tab = Tab.energy
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -12,6 +15,9 @@ struct FeynmanApp: App {
         #endif
         if let config = HomeConfig.bundled() { SharedStore.shared.prefill(config.hosts) }
         _model = State(initialValue: HomeModel(store: .shared))
+        #if DEBUG
+        if DebugLaunch.showsBlinds { _tab = State(initialValue: .blinds) }
+        #endif
     }
 
     var body: some Scene {
@@ -25,7 +31,13 @@ struct FeynmanApp: App {
     }
 
     private var home: some View {
-        HomeView(model: model)
+        TabView(selection: $tab) {
+            HomeView(model: model).tabItem { Label("Energy", systemImage: "bolt.fill") }.tag(Tab.energy)
+            if !model.hosts.blinds.isEmpty {
+                BlindsView(host: model.hosts.blinds)
+                    .tabItem { Label("Blinds", systemImage: "blinds.horizontal.closed") }.tag(Tab.blinds)
+            }
+        }
             // Polling stops in the background; the widget refreshes on its own.
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.poll() }

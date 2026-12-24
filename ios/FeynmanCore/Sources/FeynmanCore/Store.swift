@@ -5,11 +5,13 @@ public struct DeviceHosts: Equatable, Sendable {
     public var inverter: String
     public var password: String
     public var heatingRod: String
+    public var blinds: String
 
-    public init(inverter: String = "", password: String = "", heatingRod: String = "") {
+    public init(inverter: String = "", password: String = "", heatingRod: String = "", blinds: String = "") {
         self.inverter = inverter
         self.password = password
         self.heatingRod = heatingRod
+        self.blinds = blinds
     }
 
     public var isConfigured: Bool { !inverter.isEmpty }
@@ -36,7 +38,8 @@ public struct SharedStore {
         DeviceHosts(
             inverter: defaults.string(forKey: "inverterHost") ?? "",
             password: readPassword(),
-            heatingRod: defaults.string(forKey: "heatingRodHost") ?? ""
+            heatingRod: defaults.string(forKey: "heatingRodHost") ?? "",
+            blinds: defaults.string(forKey: "blindsHost") ?? ""
         )
     }
 
@@ -44,12 +47,13 @@ public struct SharedStore {
     public func save(_ hosts: DeviceHosts) -> Bool {
         defaults.set(hosts.inverter.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "inverterHost")
         defaults.set(hosts.heatingRod.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "heatingRodHost")
+        defaults.set(hosts.blinds.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "blindsHost")
         return writePassword(hosts.password)
     }
 
     /// Applies the addresses of a build once, so later changes in the app stay until a build brings new ones.
     public func prefill(_ hosts: DeviceHosts) {
-        let addresses = [hosts.inverter, hosts.heatingRod]
+        let addresses = [hosts.inverter, hosts.heatingRod, hosts.blinds]
         guard hosts.isConfigured, defaults.stringArray(forKey: "prefilledHosts") != addresses, save(hosts) else { return }
         defaults.set(addresses, forKey: "prefilledHosts")
     }

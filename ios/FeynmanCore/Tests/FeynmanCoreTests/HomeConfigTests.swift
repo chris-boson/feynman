@@ -3,10 +3,10 @@ import XCTest
 
 final class HomeConfigTests: XCTestCase {
     func testReadsTheWebVersionsConfig() throws {
-        let json = #"{"devices":{"kostal":{"host":"192.0.2.10","password":"secret","pollIntervalMs":5000},"mypv":{"host":"192.0.2.11"}},"car":{"minChargeW":4100}}"#
+        let json = #"{"devices":{"kostal":{"host":"192.0.2.10","password":"secret","pollIntervalMs":5000},"mypv":{"host":"192.0.2.11"},"warema":{"host":"192.0.2.12"}},"car":{"minChargeW":4100}}"#
         XCTAssertEqual(
             try JSONDecoder().decode(HomeConfig.self, from: Data(json.utf8)).hosts,
-            DeviceHosts(inverter: "192.0.2.10", password: "secret", heatingRod: "192.0.2.11")
+            DeviceHosts(inverter: "192.0.2.10", password: "secret", heatingRod: "192.0.2.11", blinds: "192.0.2.12")
         )
     }
 
