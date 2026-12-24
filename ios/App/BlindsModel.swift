@@ -38,12 +38,26 @@ final class BlindsModel {
         let client = WaremaClient(host: host)
         self.client = client
 
+        // The hub's radio channel gets busy when it is asked too often, so it is asked quickly only during a move.
+        var nextRound = Date.distantPast
         while !Task.isCancelled {
             if items.isEmpty { await load(client) }
             // A blind that doesn't answer takes several seconds, so it mustn't hold up the moving ones.
             let moving = items.filter(\.isMoving)
-            for item in moving.isEmpty ? items : moving where !Task.isCancelled { await refresh(item.id, client) }
-            try? await Task.sleep(for: .seconds(items.contains(where: \.isMoving) ? 1 : 5))
+            if !moving.isEmpty {
+                await refresh(moving, client)
+            } else if nextRound < .now {
+                await refresh(items, client)
+                nextRound = .now.addingTimeInterval(60)
+            }
+            try? await Task.sleep(for: .seconds(items.isEmpty ? 5 : 1))
+        }
+    }
+
+    private func refresh(_ items: [Item], _ client: WaremaClient) async {
+        for item in items where !Task.isCancelled {
+            await refresh(item.id, client)
+            try? await Task.sleep(for: .milliseconds(500))
         }
     }
 
@@ -116,7 +130,7 @@ final class BlindsModel {
                 if let move = item.move, move.deadline > .now { return }
                 item.move = nil
                 // The hub often misses a read, so one bad round doesn't hide a recent position.
-                if item.state != nil, item.readAt.timeIntervalSinceNow > -60 { return }
+                if item.state != nil, item.readAt.timeIntervalSinceNow > -180 { return }
                 item.state = nil
                 item.error = "This blind isn't answering."
             }
