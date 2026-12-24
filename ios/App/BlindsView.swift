@@ -39,7 +39,7 @@ struct BlindsView: View {
         let blinds = model.items.map(\.blind)
         return VStack(alignment: .leading, spacing: 12) {
             Text("All blinds").font(.headline)
-            PresetButtons(isMoving: model.items.contains(where: \.isMoving)) { preset in
+            PresetButtons(isMoving: model.items.contains(where: \.isMoving), movesAll: true) { preset in
                 move(blinds) { $0.target(for: preset) }
             } stop: {
                 stop(blinds)
@@ -130,16 +130,18 @@ private struct BlindCard: View {
 
 private struct PresetButtons: View {
     let isMoving: Bool
+    // One tap moves the whole room, so these buttons say so.
+    var movesAll = false
     let choose: (BlindPreset) -> Void
     let stop: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             ForEach(BlindPreset.allCases, id: \.self) { preset in
-                button(preset.name, preset.icon) { choose(preset) }.tint(.accentColor)
+                button(movesAll ? "All \(preset.name.lowercased())" : preset.name, preset.icon) { choose(preset) }.tint(.accentColor)
             }
             // Always there, because the blind may have been started from a remote.
-            button("Stop", "stop.fill", action: stop).tint(isMoving ? .red : .gray)
+            button(movesAll ? "Stop all" : "Stop", "stop.fill", action: stop).tint(isMoving ? .red : .gray)
         }
         .buttonStyle(.bordered)
     }
