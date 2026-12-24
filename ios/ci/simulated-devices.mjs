@@ -33,6 +33,8 @@ setInterval(() => {
   }
 }, 500).unref()
 
+let reads = 0
+
 function hub({ command, protocolVersion, source, destinations, actions }) {
   if (protocolVersion !== '1.0' || source !== 2) return 400
   if (command === 'getConfiguration') {
@@ -53,8 +55,8 @@ function hub({ command, protocolVersion, source, destinations, actions }) {
   }
   if (command === 'getStatus') {
     const blind = blinds.find(({ id }) => id === destinations[0])
-    // The real hub refuses some reads like this too.
-    if (blind.broken || Math.random() < 0.3) return { errors: [0x50004] }
+    // The real hub refuses some reads like this too. Not at random, or now and then all of the app's attempts fail.
+    if (blind.broken || ++reads % 3 === 0) return { errors: [0x50004] }
     const productData = [
       { actionId: 0, value: { percentage: blind.height } },
       { actionId: 6, value: { rotation: blind.angle } },
