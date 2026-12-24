@@ -4,7 +4,6 @@ import SwiftUI
 struct BlindsView: View {
     let host: String
     @State private var model = BlindsModel()
-    @State private var request: MoveRequest?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -15,7 +14,7 @@ struct BlindsView: View {
                         VStack(spacing: 16) {
                             if model.items.count > 1 { allBlinds.card() }
                             ForEach(model.items) { item in
-                                BlindCard(item: item, move: { request = $0 }, stop: { stop([item.blind]) }).card()
+                                BlindCard(item: item, move: { move([item.blind], to: $0) }, stop: { stop([item.blind]) }).card()
                             }
                         }
                         .padding()
@@ -30,32 +29,28 @@ struct BlindsView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Blinds")
             .navigationBarTitleDisplayMode(.inline)
-            // House rule: nothing in the house moves without a confirmation (docs/home-energy-plan.md).
-            .alert(request?.question ?? "", isPresented: isAsking, presenting: request) { request in
-                Button("Move") { Task { await model.move(request.blinds, to: request.target) } }
-                Button("Cancel", role: .cancel) {}
-            }
         }
         .task(id: RunKey(host: host, isActive: scenePhase == .active)) {
             if scenePhase == .active { await model.run(host: host) }
         }
     }
 
-    private var isAsking: Binding<Bool> { Binding(get: { request != nil }, set: { if !$0 { request = nil } }) }
-
     private var allBlinds: some View {
         let blinds = model.items.map(\.blind)
         return VStack(alignment: .leading, spacing: 12) {
             Text("All blinds").font(.headline)
             PresetButtons(isMoving: model.items.contains(where: \.isMoving)) { preset in
-                request = MoveRequest(question: "All blinds: \(preset.name.lowercased())?", blinds: blinds) { $0.target(for: preset) }
+                move(blinds) { $0.target(for: preset) }
             } stop: {
                 stop(blinds)
             }
         }
     }
 
-    // Stopping needs no confirmation: it has to be quick.
+    private func move(_ blinds: [Blind], to target: @escaping (Blind) -> BlindTarget) {
+        Task { await model.move(blinds, to: target) }
+    }
+
     private func stop(_ blinds: [Blind]) { Task { await model.stop(blinds) } }
 
     private struct RunKey: Equatable {
@@ -64,15 +59,9 @@ struct BlindsView: View {
     }
 }
 
-struct MoveRequest {
-    let question: String
-    let blinds: [Blind]
-    let target: (Blind) -> BlindTarget
-}
-
 private struct BlindCard: View {
     let item: BlindsModel.Item
-    let move: (MoveRequest) -> Void
+    let move: (@escaping (Blind) -> BlindTarget) -> Void
     let stop: () -> Void
     @State private var isAdjusting = false
     @State private var height = 0.0
@@ -95,7 +84,7 @@ private struct BlindCard: View {
             .accessibilityElement(children: .combine)
 
             PresetButtons(isMoving: item.isMoving) { preset in
-                move(MoveRequest(question: "\(item.blind.name): \(preset.name.lowercased())?", blinds: [item.blind]) { $0.target(for: preset) })
+                move { $0.target(for: preset) }
             } stop: {
                 stop()
             }
@@ -120,7 +109,7 @@ private struct BlindCard: View {
             }
             Button("Move here") {
                 let target = BlindTarget(height: Int(height), slatAngle: item.blind.slats == nil ? nil : Int(angle))
-                move(MoveRequest(question: "\(item.blind.name): \(Int(height)) % down?", blinds: [item.blind]) { _ in target })
+                move { _ in target }
             }
             .buttonStyle(.borderedProminent)
         }

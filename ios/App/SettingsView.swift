@@ -31,7 +31,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Warema hub (optional)")
                 } footer: {
-                    Text("Adds the Blinds tab. Blinds move only when you confirm it.")
+                    Text("Adds the Blinds tab. Blinds move only when you tap a button.")
                 }
             }
             .navigationTitle("Settings")
