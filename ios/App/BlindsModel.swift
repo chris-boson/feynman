@@ -9,7 +9,7 @@ final class BlindsModel {
         var state: BlindState?
         fileprivate var readAt = Date.distantPast
         var error: String?
-        fileprivate(set) var move: Move?
+        fileprivate var move: Move?
 
         var id: Int { blind.id }
         var isMoving: Bool { move != nil }
