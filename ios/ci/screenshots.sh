@@ -1,0 +1,32 @@
+#!/bin/bash
+# Runs the built app in a simulator against simulated devices and takes screenshots.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export FEYNMAN_PASSWORD=simulated
+mkdir -p build/shots
+node ci/simulated-devices.mjs > build/shots/devices.log 2>&1 &
+trap 'kill %1' EXIT
+
+phone=$(xcrun simctl list devices available -j | python3 -c '
+import json, sys
+print(next(d["udid"] for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds if "iPhone" in d["name"]))')
+xcrun simctl bootstatus "$phone" -b > /dev/null
+app=build/Build/Products/Debug-iphonesimulator/Feynman.app
+id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+xcrun simctl install "$phone" "$app"
+
+# The machine's network address, not localhost, so that iOS applies its rules for unencrypted connections.
+address=$(ipconfig getifaddr en0 || ipconfig getifaddr en1)
+export SIMCTL_CHILD_FEYNMAN_DEVICE_HOST="$address:8099" SIMCTL_CHILD_FEYNMAN_PASSWORD=$FEYNMAN_PASSWORD
+
+shot() { sleep 15; xcrun simctl io "$phone" screenshot "build/shots/$1.png"; }
+xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app
+grep -q 'processdata 200' build/shots/devices.log
+SIMCTL_CHILD_FEYNMAN_SHOW_WIDGETS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot widgets
+SIMCTL_CHILD_FEYNMAN_SHOW_BLINDS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot blinds
+grep -q 'commonCommand 200' build/shots/devices.log
+SIMCTL_CHILD_FEYNMAN_SHOW_STATISTICS=month xcrun simctl launch --terminate-running-process "$phone" "$id"; shot statistics
+grep -q 'logdata/download 200' build/shots/devices.log
+xcrun simctl ui "$phone" appearance dark
+xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app-dark
