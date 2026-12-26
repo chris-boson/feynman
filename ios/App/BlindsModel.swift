@@ -154,10 +154,10 @@ final class BlindsModel {
                 item.isMoving = move.progress(at: .now) == .moving
             case .notStarted:
                 item.isMoving = false
-                item.error = "Didn't start. The hub took the command, but the blind hasn't moved. Try again."
+                item.error = "Didn't start. Try again."
             case .noAnswer:
                 item.isMoving = false
-                item.error = "The hub took the command, but can't tell whether the blind moves."
+                item.error = "No answer, so it may not have moved."
             case .stoppedElsewhere:
                 item.isMoving = false
                 item.error = "It didn't report the position you chose."

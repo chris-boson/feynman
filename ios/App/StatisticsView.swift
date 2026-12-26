@@ -110,6 +110,7 @@ struct StatisticsView: View {
         )
         .datePickerStyle(.graphical).labelsHidden()
         .environment(\.timeZone, LocalDay.calendar.timeZone)
+        .environment(\.calendar, LocalDay.calendar)
         .padding().frame(width: 330)
         .presentationCompactAdaptation(.popover)
     }
@@ -150,7 +151,7 @@ struct StatisticsView: View {
             case .week: start.text(.dateTime.weekday(.abbreviated))
             case .month: start.day % 7 == 1 ? "\(start.day)" : nil
             case .year: start.text(.dateTime.month(.narrow))
-            case .all: start.month % 3 == 1 ? start.text(.dateTime.month(.abbreviated).year(.twoDigits)) : nil
+            case .all: start.month % 3 == 1 ? "\(start.text(.dateTime.month(.abbreviated))) ’\(start.year % 100)" : nil
             }
             return ChartSlot(
                 id: start.description, label: label,
@@ -250,7 +251,11 @@ private struct EnergyChart: View {
             }
         }
         .chartXScale(domain: slots.map(\.id))
-        .chartXSelection(value: $selectedId)
+        .chartXSelection(value: Binding(get: { selectedId }, set: { selectedId = $0 == selectedId ? nil : $0 }))
+        // The chart's own gesture forgets the bar as soon as the finger lifts, before "Open" can be pressed.
+        .chartGesture { chart in
+            SpatialTapGesture().onEnded { chart.selectXValue(at: $0.location.x) }
+        }
         .chartXAxis {
             AxisMarks(values: slots.filter { $0.label != nil }.map(\.id)) { value in
                 AxisValueLabel {
@@ -437,9 +442,11 @@ private struct BatteryDayView: View {
             .chartXScale(domain: start...end)
             .chartYScale(domain: 0...100)
             .chartXAxis {
-                AxisMarks(values: .stride(by: .hour, count: 6)) {
+                AxisMarks(values: .stride(by: .hour, count: 6, calendar: LocalDay.calendar)) { value in
                     AxisGridLine()
-                    AxisValueLabel(format: Date.FormatStyle(timeZone: LocalDay.calendar.timeZone).hour())
+                    AxisValueLabel {
+                        if let time = value.as(Date.self) { Text("\(LocalDay.calendar.component(.hour, from: time))") }
+                    }
                 }
             }
             .chartYAxis { AxisMarks(values: [0, 50, 100]) }

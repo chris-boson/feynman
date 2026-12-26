@@ -87,7 +87,11 @@ public enum Format {
     }
 
     public static func energy(_ wattHours: Double?) -> String {
-        wattHours.map { String(format: "%.1f kWh", $0 / 1000) } ?? "–"
+        guard let wattHours else { return "–" }
+        let kWh = wattHours / 1000
+        // A decimal place says nothing next to hundreds.
+        let digits = abs(kWh) < 99.95 ? 1 : 0
+        return kWh.formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "en_US"))) + " kWh"
     }
 
     public static func temperature(_ celsius: Double?) -> String {

@@ -56,4 +56,11 @@ final class EnergyTests: XCTestCase {
         store.forgetRod()
         XCTAssertNil(store.lastRod)
     }
+
+    func testLargeEnergiesAreRounded() {
+        XCTAssertEqual(Format.energy(12_340), "12.3 kWh")
+        XCTAssertEqual(Format.energy(0), "0.0 kWh")
+        XCTAssertEqual(Format.energy(99_960), "100 kWh")
+        XCTAssertEqual(Format.energy(1_974_700), "1,975 kWh")
+    }
 }
