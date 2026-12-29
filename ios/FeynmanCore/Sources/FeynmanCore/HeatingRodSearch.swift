@@ -33,7 +33,7 @@ public enum HeatingRodSearch {
     static func candidates(rod: String, inverter: String) -> [String] {
         let port = rod.split(separator: ":").dropFirst().first.map { ":\($0)" } ?? ""
         guard let network = network(of: inverter) ?? network(of: rod) else { return [] }
-        return (1...254).map { "\(network).\($0)\(port)" }.filter { $0 != inverter }
+        return (1...254).map { "\(network).\($0)\(port)" }
     }
 
     private static func network(of host: String) -> String? {
