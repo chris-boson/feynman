@@ -11,12 +11,14 @@ struct AirView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.reading != nil || history.levels.first != nil {
+                if model.reading != nil || history.levels.first != nil || !history.isHome {
                     ScrollView {
                         VStack(spacing: 24) {
                             // The past values are also there away from home.
-                            if let reading = model.reading {
-                                AirValues(reading: reading, error: model.error) { history.metric = $0 }
+                            if let reading = history.isHome ? model.reading : history.remote {
+                                AirValues(reading: reading, error: history.isHome ? model.error : history.remoteError) { history.metric = $0 }
+                            } else if !history.isHome {
+                                if let error = history.remoteError { Text(error).foregroundStyle(.secondary) } else { ProgressView() }
                             }
                             AirHistoryView(history: history, span: Self.firstSpan) { showsSettings = true }
                         }
@@ -32,7 +34,10 @@ struct AirView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Air")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { Button("Settings", systemImage: "gearshape") { showsSettings = true } }
+            .toolbar {
+                if history.monitors.count > 1 { ToolbarItem(placement: .principal) { chooser } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { showsSettings = true } }
+            }
             .sheet(isPresented: $showsSettings) { SettingsView(model: home) }
         }
         .task(id: scenePhase) {
@@ -40,9 +45,33 @@ struct AirView: View {
             await model.run { home.inverter?.isCurrent() == true ? home.hosts.inverter : nil }
         }
         // Starts again after the settings, because the token may be new.
-        .task(id: scenePhase == .active && !showsSettings) {
-            if scenePhase == .active, !showsSettings { await history.run() }
+        .task(id: loading) {
+            if loading.isActive { await history.run() }
         }
+        .task(id: loading) {
+            if loading.isActive { await history.followRemote() }
+        }
+    }
+
+    private struct Loading: Equatable {
+        let isActive: Bool
+        let monitor: String
+    }
+
+    private var loading: Loading { Loading(isActive: scenePhase == .active && !showsSettings, monitor: history.monitor) }
+
+    private var chooser: some View {
+        Menu {
+            Picker("Awair", selection: Binding { history.monitor } set: { history.choose($0) }) {
+                ForEach(history.monitors) { Text($0.label).tag($0.id) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(history.monitors.first { $0.id == history.monitor }?.label ?? "Air").font(.headline)
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+        }
+        .accessibilityHint("Switches between your Awair monitors")
     }
 
     private static var firstSpan: StatisticsSpan {

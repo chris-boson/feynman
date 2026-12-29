@@ -25,14 +25,17 @@ enum DebugLaunch {
     static let awairCloud: HTTPSend? = environment["FEYNMAN_AWAIR_CLOUD"] == nil ? nil : { @Sendable request in
         let url = request.url!
         guard url.path.contains("air-data") else {
-            return (Data(#"{"devices":[{"deviceType":"awair-element","deviceId":1}]}"#.utf8), 200)
+            return (Data(#"{"devices":[{"name":"Living room","deviceType":"awair-element","deviceId":1},{"name":"Office","deviceType":"awair-element","deviceId":2}]}"#.utf8), 200)
         }
         let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        let from = try seconds(query, "from"), to = try seconds(query, "to")
+        let isLatest = url.path.hasSuffix("latest"), now = Date.now.timeIntervalSince1970
+        let from = isLatest ? now - 900 : try seconds(query, "from"), to = isLatest ? now : try seconds(query, "to")
+        // The second one is in a colder room.
+        let cooler = url.path.contains("/2/") ? 4.0 : 0
         let first = max(from, Date.now.timeIntervalSince1970 - 400 * 86400)
         let points = stride(from: (first / 900).rounded(.up) * 900, to: to, by: 900).map { time in
             let day = sin(time / 86400 * 2 * .pi), slow = sin(time / 86400 / 9), noise = sin(time / 1700)
-            let values: [String: Double] = ["co2": 850 + 350 * day + 120 * slow + 60 * noise, "temp": 21.5 + day + slow, "humid": 48 + 6 * slow + 3 * day,
+            let values: [String: Double] = ["co2": 850 + 350 * day + 120 * slow + 60 * noise, "temp": 21.5 - cooler + day + slow, "humid": 48 + 6 * slow + 3 * day,
                           "voc": 240 + 150 * day + 60 * noise, "pm25": 8 + 5 * slow + 3 * noise]
             let sensors = values.map { #"{"comp":"\#($0)","value":\#($1)}"# }.joined(separator: ",")
             return #"{"timestamp":"\#(Date(timeIntervalSince1970: time).ISO8601Format())","score":\#(85 - 8 * day),"sensors":[\#(sensors)]}"#

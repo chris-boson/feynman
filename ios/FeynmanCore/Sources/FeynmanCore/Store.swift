@@ -70,6 +70,18 @@ public struct SharedStore {
         nonmutating set { defaults.set(newValue, forKey: "airMonitor") }
     }
 
+    /// The monitor that the owner chose to look at; empty for the one in this home.
+    public var airChoice: String {
+        get { defaults.string(forKey: "airChoice") ?? "" }
+        nonmutating set { defaults.set(newValue, forKey: "airChoice") }
+    }
+
+    /// All monitors in the owner's Awair account, as far as they are known.
+    public var airMonitors: [AwairCloud.Monitor] {
+        get { defaults.data(forKey: "airMonitors").flatMap { try? JSONDecoder().decode([AwairCloud.Monitor].self, from: $0) } ?? [] }
+        nonmutating set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "airMonitors") }
+    }
+
     /// Opens the past values in Awair's cloud. Only kept in the keychain.
     public var airToken: String { readSecret("feynman.awair") }
 

@@ -87,7 +87,7 @@ public actor AirHistory {
 
     private func findMonitor(_ cloud: AwairCloud, _ token: String) async throws -> AwairCloud.Monitor {
         if let monitor, monitorToken == token { return monitor }
-        guard let found = try await cloud.monitors().first(where: { $0.name == monitorName }) else { throw AwairCloudError.noMonitor }
+        guard let found = try await cloud.monitors().first(where: { $0.id == monitorName }) else { throw AwairCloudError.noMonitor }
         monitor = found
         monitorToken = token
         return found

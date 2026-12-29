@@ -55,6 +55,19 @@ final class AwairCloudTests: XCTestCase {
         XCTAssertEqual(url.path, "/v1/users/self/devices/awair-element/1234/air-data/15-min-avg")
     }
 
+    func testReadsTheLatestValuesOfAMonitorElsewhere() async throws {
+        let client = AwairCloud(token: "secret") { request in
+            XCTAssertTrue(request.url!.path.hasSuffix("/awair-element/1234/air-data/latest"))
+            return (Data(answer(from: noon, to: noon + 1).utf8), 200)
+        }
+        let monitor = try JSONDecoder().decode(AwairCloud.Monitor.self, from: Data(#"{"name":"Office","deviceType":"awair-element","deviceId":1234}"#.utf8))
+        XCTAssertEqual(monitor.id, "awair-element_1234")
+        XCTAssertEqual(monitor.label, "Office")
+        let latest = try await client.latest(of: monitor)
+        XCTAssertEqual(latest?.at, Date(timeIntervalSince1970: noon))
+        XCTAssertEqual(latest?.state, AirReading(score: 90, temperatureC: 21.5, co2ppm: 800))
+    }
+
     func testReportsAWrongToken() async {
         let cloud = Cloud(first: 0)
         do {
