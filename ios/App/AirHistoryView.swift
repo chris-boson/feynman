@@ -29,7 +29,7 @@ struct AirHistoryView: View {
             }
         }
         .onAppear { model.refresh() }
-        .onChange(of: history.revision) { model.refresh() }
+        .background { TimelineRefresher(model: model, revision: { history.revision }) }
         .onChange(of: history.metric) {
             model.selection = nil
             model.refresh()

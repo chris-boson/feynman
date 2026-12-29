@@ -115,6 +115,10 @@ extension Viewport {
         let first = Date(timeIntervalSince1970: start), last = Date(timeIntervalSince1970: end)
         let time = Date.FormatStyle.dateTime.hour().minute()
         if span < 86400 * 1.5 {
+            if LocalDay(first) != LocalDay(last.addingTimeInterval(-1)) {
+                let day = Date.FormatStyle.dateTime.weekday().day().month().hour().minute()
+                return "\(first.text(day)) – \(last.text(day))"
+            }
             return "\(first.text(.dateTime.weekday().day().month())), \(first.text(time)) – \(last.text(time))"
         }
         // Ending at midnight, a stretch doesn't include the next day.

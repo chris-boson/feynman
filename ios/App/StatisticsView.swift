@@ -29,7 +29,7 @@ struct StatisticsView: View {
             loadingNote
         }
         .onAppear { model.refresh() }
-        .onChange(of: history.revision) { model.refresh() }
+        .background { TimelineRefresher(model: model, revision: { history.revision }) }
         .onChange(of: energy.subject) { model.refresh() }
         .onChange(of: scenePhase) { if scenePhase == .active { model.wake() } }
         .task(id: scenePhase) { if scenePhase == .active { await history.followToday() } }

@@ -174,14 +174,15 @@ final class TimelineModel {
 
         let isScaled = adjustRange(seconds)
         sinceShown += seconds
-        if case .none = motion, isScaled {
+        // Under a finger the clock keeps running, or every move would count as coming to rest and lay out all the text again.
+        if case .none = motion, isScaled, !isTouched {
             shown = viewport
-            if !isTouched { settled = viewport }
+            settled = viewport
             sinceShown = 0
             return false
         }
         if sinceShown > 0.1 {
-            shown = viewport
+            if shown != viewport { shown = viewport }
             sinceShown = 0
         }
         return true

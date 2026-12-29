@@ -177,3 +177,13 @@ struct PowerFlow {
         PowerFlow(name: "Fed into the grid", color: .fedIn),
     ]
 }
+
+/// Passes news on to the timeline. A view of its own, so that a day loaded while dragging doesn't lay out the whole page again.
+struct TimelineRefresher: View {
+    let model: TimelineModel
+    let revision: () -> Int
+
+    var body: some View {
+        Color.clear.onChange(of: revision()) { model.refresh() }
+    }
+}
