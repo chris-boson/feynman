@@ -101,11 +101,10 @@ struct EnergyDrawing: TimelineDrawing {
     let flows: FlowHistory
     let fine: FineSeries
     let subject: UsageSubject
-    let showsBattery: Bool
     let selection: Double?
 
     var unit: String { detail.isPower ? "kW" : "kWh" }
-    var trailingLabels: [String] { detail.isPower && showsBattery ? ["0 %", "25 %", "50 %", "75 %", "100 %"] : [] }
+    var trailingLabels: [String] { detail.isPower ? ["0 %", "25 %", "50 %", "75 %", "100 %"] : [] }
 
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
         if detail.isPower { drawPower(context, plot) } else { drawBars(context, plot) }
@@ -132,11 +131,9 @@ struct EnergyDrawing: TimelineDrawing {
             }
             context.stroke(line(xs, levels[2]), with: .color(.primary), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
-        if showsBattery {
-            for run in points.split(whereSeparator: { $0.batteryPercent == nil }) {
-                let path = line(run.map { plot.x($0.time) }, run.map { plot.area.maxY - plot.area.height * $0.batteryPercent! / 100 })
-                context.stroke(path, with: .color(.level), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-            }
+        for run in points.split(whereSeparator: { $0.batteryPercent == nil }) {
+            let path = line(run.map { plot.x($0.time) }, run.map { plot.area.maxY - plot.area.height * $0.batteryPercent! / 100 })
+            context.stroke(path, with: .color(.level), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
         if let end = flows.totalsEnd, viewport.start < end {
             let right = min(plot.area.maxX, plot.x(end))

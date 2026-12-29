@@ -96,16 +96,19 @@ private struct UsageCard: View {
         let visible = energy.history.flows.sum(from: model.shown.start, to: model.shown.end)
         let amounts = visible.hours > 0 || visible.stacked > 0 ? visible.amounts : nil
         let total = amounts.map(energy.subject.total)
-        VStack(spacing: 20) {
+        VStack(spacing: 14) {
             Picker("Show", selection: Bindable(energy).subject) {
                 Text("House").tag(UsageSubject.house)
                 Text("Solar").tag(UsageSubject.solar)
             }
             .pickerStyle(.segmented)
-            VStack(spacing: 6) {
-                Text(energy.subject.title).font(.headline)
-                Text(Format.energy(total)).font(.title.bold()).monospacedDigit()
+            HStack(alignment: .firstTextBaseline) {
+                Text(energy.subject.title).font(.subheadline).foregroundStyle(.secondary)
+                Spacer()
+                Text(Format.energy(total)).font(.title3.bold()).monospacedDigit()
             }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .accessibilityElement(children: .combine)
             HStack(spacing: 0) {
                 ForEach(Array(energy.subject.parts.enumerated()), id: \.element.id) { index, part in
                     if index > 0 { Divider() }
@@ -237,7 +240,6 @@ private func hourMarks(every hours: Int) -> some AxisContent {
 private struct EnergyChart: View {
     let energy: EnergyTimeline
     let model: TimelineModel
-    @AppStorage("showsBatteryLevel") private var showsBattery = true
 
     private struct Selected {
         var title: String
@@ -249,7 +251,6 @@ private struct EnergyChart: View {
         let detail = Detail(span: model.shown.span)
         let selected = selected(detail)
         VStack(spacing: 12) {
-            Toggle("Show battery level", isOn: $showsBattery).font(.subheadline).disabled(!detail.isPower)
             HStack {
                 Text(selected?.title ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -267,7 +268,7 @@ private struct EnergyChart: View {
                 EnergyDrawing(
                     detail: Detail(span: viewport.span), viewport: viewport, step: ChartScale.fitting(range.upperBound * 0.999).step,
                     flows: energy.history.flows, fine: energy.history.fine, subject: energy.subject,
-                    showsBattery: showsBattery, selection: model.selection
+                    selection: model.selection
                 )
             }
                 .accessibilityElement()
@@ -292,9 +293,7 @@ private struct EnergyChart: View {
             LegendItem(name: flow.name, color: flow.color, value: watts.map { Format.power(Double($0[index])) })
         }
         items.append(LegendItem(name: "House", color: .primary, value: watts.map { Format.power(Double($0[0] + $0[1] + $0[2])) }))
-        if showsBattery {
-            items.append(LegendItem(name: "Battery level", color: .level, value: selected?.point.map { Format.percent($0.batteryPercent) }))
-        }
+        items.append(LegendItem(name: "Battery level", color: .level, value: selected?.point.map { Format.percent($0.batteryPercent) }))
         return items
     }
 
