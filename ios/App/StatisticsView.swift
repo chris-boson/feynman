@@ -24,27 +24,17 @@ struct StatisticsView: View {
             }
             .card()
 
-            if statistics.bars.isEmpty && span != .day {
-                message("No values for this period yet").card()
+            if span == .day {
+                dayCard(statistics)
             } else {
-                if span == .day {
-                    dayCard(statistics)
-                } else {
-                    UsageCard(statistics: statistics, subject: $periodSubject) {
-                        PeriodChart(slots: slots(statistics), subject: periodSubject) { span, day in
-                            self.span = span
-                            self.day = day
-                        }
-                        .id(period.days)
+                periodCard(statistics)
+                if statistics.completeDays > 1 {
+                    HighlightsView(statistics: statistics) { day in
+                        span = .day
+                        self.day = day
                     }
-                    if statistics.completeDays > 1 {
-                        HighlightsView(statistics: statistics) { day in
-                            span = .day
-                            self.day = day
-                        }
-                        .card()
-                        TypicalDayView(statistics: statistics).card()
-                    }
+                    .card()
+                    TypicalDayView(statistics: statistics).card()
                 }
             }
             loadingNote
@@ -58,7 +48,7 @@ struct StatisticsView: View {
     private func dayCard(_ statistics: Statistics) -> some View {
         let day = statistics.period.days.lowerBound
         let rows = history.rows.flatMap { $0.day == day ? $0.rows : nil }
-        return UsageCard(statistics: statistics, subject: $daySubject, isLoading: rows == nil) {
+        return UsageCard(statistics: statistics, subject: $daySubject, isMissing: rows?.isEmpty != false) {
             DayChart(points: DayCurve.points(rows ?? [])).id(day)
                 .overlay {
                     if rows == nil {
@@ -70,8 +60,17 @@ struct StatisticsView: View {
         }
     }
 
-    private func message(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 60)
+    private func periodCard(_ statistics: Statistics) -> some View {
+        UsageCard(statistics: statistics, subject: $periodSubject, isMissing: statistics.bars.isEmpty) {
+            PeriodChart(slots: slots(statistics), subject: periodSubject) { span, day in
+                self.span = span
+                self.day = day
+            }
+            .id(statistics.period.days)
+            .overlay {
+                if statistics.bars.isEmpty { Text("No values for this period yet").foregroundStyle(.secondary) }
+            }
+        }
     }
 
     private func navigation(_ period: StatisticsPeriod) -> some View {
@@ -197,7 +196,7 @@ private struct UsagePart: Identifiable {
 private struct UsageCard<ChartContent: View>: View {
     let statistics: Statistics
     @Binding var subject: UsageSubject
-    var isLoading = false
+    var isMissing = false
     @ViewBuilder let chart: ChartContent
 
     var body: some View {
@@ -228,7 +227,7 @@ private struct UsageCard<ChartContent: View>: View {
     }
 
     /// Totals of finished days are known before their chart is loaded.
-    private var isKnown: Bool { !isLoading || statistics.amounts != EnergyAmounts() }
+    private var isKnown: Bool { !isMissing || statistics.amounts != EnergyAmounts() }
 
     private func split(_ part: UsagePart, _ amounts: EnergyAmounts, _ total: Double?) -> some View {
         VStack(spacing: 5) {
@@ -410,7 +409,8 @@ private struct DayChart: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: Array(stride(from: 0, through: top, by: step))) {
                 AxisGridLine()
-                AxisValueLabel()
+                // By default 2.5 is rounded to 2.
+                AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2)))
             }
             if showsBattery {
                 AxisMarks(position: .trailing, values: [0, 0.25, 0.5, 0.75, 1].map { $0 * top }) { value in
