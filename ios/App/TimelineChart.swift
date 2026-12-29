@@ -58,7 +58,7 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
         let area = plot.area
         context.draw(label(drawing.unit), at: CGPoint(x: area.minX - 6, y: 0), anchor: .topTrailing)
         let slack = drawing.step * 0.01
-        let first = ((plot.range.lowerBound - slack) / drawing.step).rounded(.up) * drawing.step
+        let first = ((plot.range.lowerBound - slack) / drawing.step).rounded(.up) * drawing.step + 0 // Turns -0 into 0.
         for value in stride(from: first, through: plot.range.upperBound + slack, by: drawing.step) {
             let y = plot.y(value)
             var line = Path()
@@ -75,7 +75,10 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
 
     private func drawTimeAxis(_ context: GraphicsContext, _ plot: TimelinePlot) {
         let area = plot.area
-        for tick in TimelineTick.ticks(for: plot.viewport) {
+        let ticks = TimelineTick.ticks(for: plot.viewport)
+        var taken: [ClosedRange<CGFloat>] = []
+        // The major ones first, because the others make way for them.
+        for tick in ticks.filter(\.isMajor) + ticks.filter({ !$0.isMajor }) {
             let x = plot.x(tick.time)
             var line = Path()
             line.move(to: CGPoint(x: x, y: tick.isMajor ? area.minY : area.maxY))
@@ -84,7 +87,8 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
             let text = context.resolve(label(tick.label, strong: tick.isMajor))
             let width = text.measure(in: CGSize(width: 200, height: 20)).width
             // Beside its line. A label that no longer fits would run into the margin.
-            guard x + width <= area.maxX + 30 else { continue }
+            guard x + width <= area.maxX + 30, !taken.contains(where: { $0.overlaps(x...x + width + 4) }) else { continue }
+            if tick.isMajor { taken.append(x...x + width + 4) }
             context.draw(text, at: CGPoint(x: x + 2, y: area.maxY + 6), anchor: .topLeading)
         }
     }

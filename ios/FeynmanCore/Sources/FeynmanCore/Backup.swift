@@ -89,16 +89,18 @@ public actor Backup {
         }
     }
 
+    private struct Body<Row: Encodable>: Encodable {
+        let key: String
+        let kind: String
+        let rows: [Row]
+    }
+
+    private struct Answer: Decodable {
+        let ok: Bool
+        let error: String?
+    }
+
     private func post<Row: Encodable>(_ rows: [Row], _ kind: String, _ url: URL, _ key: String) async throws {
-        struct Body: Encodable {
-            let key: String
-            let kind: String
-            let rows: [Row]
-        }
-        struct Answer: Decodable {
-            let ok: Bool
-            let error: String?
-        }
         // Google's script needs a while to merge a month.
         var request = URLRequest(url: url, timeoutInterval: 90)
         request.httpMethod = "POST"

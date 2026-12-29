@@ -116,8 +116,9 @@ extension Viewport {
         let time = Date.FormatStyle.dateTime.hour().minute()
         if span < 86400 * 1.5 {
             if LocalDay(first) != LocalDay(last.addingTimeInterval(-1)) {
-                let day = Date.FormatStyle.dateTime.weekday().day().month().hour().minute()
-                return "\(first.text(day)) – \(last.text(day))"
+                // Without the minutes, so that it fits on one line.
+                let hour = Date.FormatStyle.dateTime.day().month().hour()
+                return "\(first.text(hour)) – \(last.text(hour))"
             }
             return "\(first.text(.dateTime.weekday().day().month())), \(first.text(time)) – \(last.text(time))"
         }

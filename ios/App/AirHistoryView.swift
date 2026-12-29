@@ -47,6 +47,7 @@ struct AirHistoryView: View {
                     ForEach(AirMetric.allCases, id: \.self) { Text($0.name).tag($0) }
                 }
                 .labelsHidden()
+                .fixedSize()
             }
             HStack(alignment: .top) {
                 figure("Average", summary.map { metric.text($0.mean) })
@@ -89,16 +90,20 @@ struct AirHistoryView: View {
         return "\(title): \(history.metric.text(mean))\(range)"
     }
 
+    /// Always there, because the page would jump when the last line disappears.
+    private var note: some View { noteContent.font(.footnote).foregroundStyle(.secondary).frame(minHeight: 20) }
+
     @ViewBuilder
-    private var note: some View {
+    private var noteContent: some View {
         if let error = history.error {
-            Label(error, systemImage: "exclamationmark.icloud").font(.footnote).foregroundStyle(.secondary)
+            Label(error, systemImage: "exclamationmark.icloud")
         } else if history.isLoading {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Loading older values, so far back to \(history.available.lowerBound.text(.dateTime.day().month().year()))")
             }
-            .font(.footnote).foregroundStyle(.secondary)
+        } else {
+            Text("Values since \(history.available.lowerBound.text(.dateTime.day().month().year()))")
         }
     }
 }

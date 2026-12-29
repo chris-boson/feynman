@@ -79,11 +79,11 @@ public struct TimelineTick: Equatable, Sendable {
         case ...1.2: hours(viewport, every: 3)
         case ...2.2: hours(viewport, every: 6)
         case ...3.5: hours(viewport, every: 12)
-        case ...7.5: days(viewport, every: 1)
+        case ...5: days(viewport, every: 1)
         case ...12: days(viewport, every: 2)
         case ...45: days(viewport, every: 7)
         case ...75: days(viewport, every: 14)
-        case ...400: months(viewport, every: 1)
+        case ...240: months(viewport, every: 1)
         case ...1000: months(viewport, every: 3)
         default: months(viewport, every: 12)
         }
