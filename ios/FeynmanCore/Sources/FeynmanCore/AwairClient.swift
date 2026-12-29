@@ -66,7 +66,7 @@ public struct AwairClient: Sendable {
         }
         let request = URLRequest(url: try HTTP.url(host: host, path: "/settings/config/data"), timeoutInterval: timeout)
         let monitor = try HTTP.decode(Config.self, from: await HTTP.load(request, using: send)).monitor
-        guard monitor.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { throw DeviceError.unexpectedResponse }
+        guard monitor.wholeMatch(of: #/[A-Za-z0-9_-]+/#) != nil else { throw DeviceError.unexpectedResponse }
         return monitor
     }
 

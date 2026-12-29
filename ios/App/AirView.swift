@@ -35,7 +35,7 @@ struct AirView: View {
             .navigationTitle("Air")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if history.monitors.count > 1 { ToolbarItem(placement: .principal) { chooser } }
+                if history.monitors.count > 1 { ToolbarItem(placement: .principal) { AirMonitorMenu(history: history) } }
                 ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { showsSettings = true } }
             }
             .sheet(isPresented: $showsSettings) { SettingsView(model: home) }
@@ -60,20 +60,6 @@ struct AirView: View {
 
     private var loading: Loading { Loading(isActive: scenePhase == .active && !showsSettings, monitor: history.monitor) }
 
-    private var chooser: some View {
-        Menu {
-            Picker("Awair", selection: Binding { history.monitor } set: { history.choose($0) }) {
-                ForEach(history.monitors) { Text($0.label).tag($0.id) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(history.monitors.first { $0.id == history.monitor }?.label ?? "Air").font(.headline)
-                Image(systemName: "chevron.down").font(.caption.bold())
-            }
-        }
-        .accessibilityHint("Switches between your Awair monitors")
-    }
-
     private static var firstSpan: StatisticsSpan {
         #if DEBUG
         DebugLaunch.airSpan ?? .day
@@ -90,6 +76,25 @@ struct AirView: View {
         } actions: {
             Button("Search again") { model.searchAgain() }.buttonStyle(.borderedProminent)
         }
+    }
+}
+
+/// A view of its own, because values that arrive while the menu is open would build it anew and swallow the tap.
+private struct AirMonitorMenu: View {
+    let history: AirHistoryModel
+
+    var body: some View {
+        Menu {
+            Picker("Awair", selection: Binding { history.monitor } set: { history.choose($0) }) {
+                ForEach(history.monitors) { Text($0.label).tag($0.id) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(history.monitors.first { $0.id == history.monitor }?.label ?? "Air").font(.headline)
+                Image(systemName: "chevron.down").font(.caption.bold())
+            }
+        }
+        .accessibilityHint("Switches between your Awair monitors")
     }
 }
 
