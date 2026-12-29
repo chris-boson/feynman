@@ -318,6 +318,21 @@ private struct ChartLegend: View {
     }
 }
 
+/// Hours from 0 to 24, each centered under its tick.
+private struct HourMarks: AxisContent {
+    let every: Int
+
+    var body: some AxisContent {
+        AxisMarks(values: Array(stride(from: 0, through: 24, by: every))) { value in
+            AxisTick()
+            // Otherwise the 24 at the edge is dropped.
+            AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+                if let hour = value.as(Int.self) { Text("\(hour)") }
+            }
+        }
+    }
+}
+
 /// The day as filled areas. The lower three add up to the house line; charging and feed-in lie on top of it.
 private struct DayChart: View {
     let points: [DayPoint]
@@ -384,19 +399,14 @@ private struct DayChart: View {
                 }
             }
             if let selected {
-                RuleMark(x: .value("Hour", selected.hour)).foregroundStyle(.secondary).lineStyle(StrokeStyle(lineWidth: 1))
+                RuleMark(x: .value("Hour", selected.hour)).foregroundStyle(Color.primary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1))
             }
         }
         .chartForegroundStyleScale(domain: Self.flows.map(\.name), range: Self.flows.map(\.color))
         .chartLegend(.hidden)
         .chartXScale(domain: 0...24)
         .chartYScale(domain: 0...top)
-        .chartXAxis {
-            AxisMarks(values: Array(stride(from: 0, through: 24, by: 3))) { value in
-                AxisTick()
-                AxisValueLabel { if let hour = value.as(Int.self) { Text("\(hour)") } }
-            }
-        }
+        .chartXAxis { HourMarks(every: 3) }
         .chartYAxis {
             AxisMarks(position: .leading, values: Array(stride(from: 0, through: top, by: step))) {
                 AxisGridLine()
@@ -543,7 +553,7 @@ private struct TypicalDayView: View {
             }
             .chartForegroundStyleScale(["House": Color.primary, "Solar": Color.fedIn])
             .chartXScale(domain: 0...24)
-            .chartXAxis { AxisMarks(values: [0, 6, 12, 18, 24]) }
+            .chartXAxis { HourMarks(every: 6) }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
             .chartYAxisLabel("kW")
             .frame(height: 160)
