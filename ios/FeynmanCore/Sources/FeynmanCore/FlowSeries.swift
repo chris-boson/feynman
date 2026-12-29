@@ -25,6 +25,15 @@ public struct FlowSum: Equatable, Sendable {
         values[9] = Float(hours)
     }
 
+    /// A total without anything about the time of day. It has no hours, so it can't be drawn as power.
+    init(_ amounts: EnergyAmounts) {
+        let parts = [
+            amounts.houseFromSolar, amounts.houseFromBattery, amounts.houseFromGrid, amounts.batteryIn,
+            amounts.fedIn, amounts.solar, amounts.bought,
+        ]
+        for (index, value) in parts.enumerated() { values[index] = Float(value) }
+    }
+
     public static func + (a: FlowSum, b: FlowSum) -> FlowSum {
         var sum = a
         sum.values += b.values
@@ -166,27 +175,48 @@ public struct FlowHistory: Equatable, Sendable {
     public let days: [FlowBar]
     public let weeks: [FlowBar]
     public let months: [FlowBar]
+    /// Days from before the log.
+    private let totals: [FlowBar]
+    private let logStart: Double
 
-    public init(hours: HourlySeries = HourlySeries()) {
+    /// - Parameter totals: days of which only the sum is known. Where there are hours, those count.
+    public init(hours: HourlySeries = HourlySeries(), totals: [LocalDay: EnergyAmounts] = [:]) {
         self.hours = hours
-        guard !hours.slots.isEmpty else {
-            days = []
-            weeks = []
-            months = []
-            return
-        }
-        let last = Double(hours.first + hours.slots.count) * 3600
+        let logStart = hours.slots.isEmpty ? .infinity : LocalDay(seconds: Double(hours.first) * 3600).start
+        let last = max(hours.slots.isEmpty ? 0 : Double(hours.first + hours.slots.count) * 3600, totals.keys.max()?.adding(1).start ?? 0)
         var days: [FlowBar] = []
-        var day = LocalDay(Date(timeIntervalSince1970: Double(hours.first) * 3600))
-        while day.start < last {
-            let next = day.adding(1)
-            days.append(FlowBar(start: day.start, end: next.start, sum: hours.sum(from: day.start, to: next.start)))
+        var day = Self.earlier(totals.keys.min(), hours.slots.isEmpty ? nil : LocalDay(seconds: logStart))
+        while let current = day, current.start < last {
+            let next = current.adding(1)
+            let sum = current.start < logStart ? totals[current].map { FlowSum($0) } ?? FlowSum() : hours.sum(from: current.start, to: next.start)
+            days.append(FlowBar(start: current.start, end: next.start, sum: sum))
             day = next
         }
+        self.totals = days.filter { $0.start < logStart }
+        self.logStart = logStart
         self.days = days
         weeks = Self.group(days, by: .weekOfYear)
         months = Self.group(days, by: .month)
     }
+
+    private static func earlier(_ a: LocalDay?, _ b: LocalDay?) -> LocalDay? {
+        guard let a, let b else { return a ?? b }
+        return min(a, b)
+    }
+
+    /// Days that are only partly inside count in proportion.
+    public func sum(from start: Double, to end: Double) -> FlowSum {
+        totals.reduce(hours.sum(from: start, to: end)) { sum, day in
+            guard day.end > start, day.start < end else { return sum }
+            let inside = min(end, day.end) - max(start, day.start)
+            return sum + day.sum * (inside / (day.end - day.start))
+        }
+    }
+
+    public func hasOnlyTotals(at time: Double) -> Bool { time < logStart && time >= totals.first?.start ?? .infinity }
+
+    /// When the log takes over from the daily totals, if there are any.
+    public var totalsEnd: Double? { totals.isEmpty || logStart == .infinity ? nil : logStart }
 
     /// Bars that are at least partly visible.
     public func bars(_ detail: Detail, in viewport: Viewport) -> [FlowBar] {

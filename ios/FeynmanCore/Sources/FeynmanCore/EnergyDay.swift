@@ -67,6 +67,16 @@ public struct EnergyDay: Codable, Equatable, Sendable {
         solarByHour = hours.map { $0.solar.rounded() }
     }
 
+    /// A day of which only the totals are known.
+    init(day: LocalDay, total: EnergyAmounts) {
+        self.day = day
+        coverage = 1
+        amounts = total
+        car = 0
+        houseByHour = []
+        solarByHour = []
+    }
+
     /// 24 entries. The hour that the clock change repeats counts twice.
     public static func hours(_ rows: [LogRow]) -> [EnergyAmounts] {
         var hours = Array(repeating: EnergyAmounts(), count: 24)

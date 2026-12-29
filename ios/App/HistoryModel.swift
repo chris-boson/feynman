@@ -48,6 +48,8 @@ final class HistoryModel {
     func run() async {
         guard let history else { return }
         await importBundledDays(history)
+        // Read again with every build, because a newer one may know more.
+        if let file = Bundle.main.url(forResource: "energy-totals", withExtension: "json") { try? await history.importTotals(from: file) }
         await refresh()
         while !Task.isCancelled {
             var pause = Duration.seconds(2)

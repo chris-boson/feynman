@@ -142,6 +142,7 @@ public struct Statistics: Equatable, Sendable {
     }
 
     private static func meanHours(_ days: [[Double]]) -> [Double] {
+        let days = days.filter { !$0.isEmpty }
         guard !days.isEmpty else { return [] }
         return (0..<24).map { hour in days.map { $0[hour] }.reduce(0, +) / Double(days.count) }
     }

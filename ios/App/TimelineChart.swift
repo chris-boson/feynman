@@ -134,6 +134,12 @@ struct EnergyDrawing: TimelineDrawing {
                 context.stroke(path, with: .color(.level), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
             }
         }
+        if let end = flows.totalsEnd, viewport.start < end {
+            let right = min(plot.area.maxX, plot.x(end))
+            let day = LocalDay(seconds: end).text(.dateTime.day().month().year())
+            let note = Text("Only daily totals before \(day)").font(.caption).foregroundStyle(Color.secondary)
+            context.draw(note, in: CGRect(x: plot.area.minX + 8, y: plot.area.midY - 20, width: max(0, right - plot.area.minX - 16), height: 60))
+        }
         if let selection {
             var rule = Path()
             rule.move(to: CGPoint(x: plot.x(selection), y: plot.area.minY))

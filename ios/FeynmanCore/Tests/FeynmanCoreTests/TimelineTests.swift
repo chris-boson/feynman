@@ -55,6 +55,22 @@ final class FlowSeriesTests: XCTestCase {
         XCTAssertEqual(history.months[0].sum.hours, 49, accuracy: 0.01)
     }
 
+    func testDailyTotalsComeBeforeTheLog() {
+        var total = EnergyAmounts()
+        total.houseFromGrid = 5000
+        total.solar = 8000
+        let totals = [day("2026-05-30"): total, day("2026-06-01"): total]
+        let history = FlowHistory(hours: series("2026-06-01"), totals: totals)
+        XCTAssertEqual(history.days.map(\.day), [day("2026-05-30"), day("2026-05-31"), day("2026-06-01")])
+        XCTAssertEqual(history.days[0].sum.amounts.solar, 8000, accuracy: 1)
+        // The log knows better.
+        XCTAssertEqual(history.days[2].sum.amounts.solar, 24000, accuracy: 5)
+        XCTAssertEqual(history.months.map(\.day), [day("2026-05-01"), day("2026-06-01")])
+        XCTAssertEqual(history.sum(from: day("2026-05-30").start + 43200, to: day("2026-06-02").start).amounts.solar, 28000, accuracy: 5)
+        XCTAssertTrue(history.hasOnlyTotals(at: day("2026-05-30").start + 100))
+        XCTAssertFalse(history.hasOnlyTotals(at: day("2026-06-01").start + 100))
+    }
+
     func testFineValuesKnowGapsFromUnloadedDays() {
         var fine = FineSeries()
         fine.set(day("2026-06-01"), Array(rows("2026-06-01").prefix(12)))

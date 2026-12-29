@@ -200,6 +200,29 @@ final class EnergyHistoryTests: XCTestCase {
         XCTAssertEqual(after, before)
     }
 
+    func testKeepsDailyTotalsFromBeforeTheLog() async throws {
+        let log = Log(first: "2026-05-20")
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var total = EnergyAmounts()
+        total.solar = 8000
+        total.houseFromGrid = 5000
+        try JSONEncoder().encode(["2024-06-01": total, "2026-06-09": total]).write(to: file)
+        try await makeHistory(log).importTotals(from: file)
+
+        let history = try makeHistory(log)
+        _ = try await history.loadMore()
+        let days = await history.days, first = await history.firstDay
+        XCTAssertEqual(first, day("2024-06-01"))
+        XCTAssertEqual(days[day("2024-06-01")]!.amounts.solar, 8000)
+        XCTAssertNotEqual(days[day("2026-06-09")]!.amounts.solar, 8000)
+        let timeline = try await history.timeline()
+        XCTAssertEqual(timeline.days.first?.day, day("2024-06-01"))
+        let statistics = Statistics(StatisticsPeriod(.month, around: day("2024-06-01"), available: day("2024-06-01")...day("2026-06-10")), from: days)
+        XCTAssertEqual(statistics.averagePerDay!.solar, 8000)
+        XCTAssertTrue(statistics.typicalHouse.isEmpty)
+    }
+
     func testTodayIsNeverKept() async throws {
         let log = Log(first: "2026-05-20")
         let history = try makeHistory(log)

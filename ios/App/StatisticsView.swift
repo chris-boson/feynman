@@ -91,8 +91,8 @@ private struct UsageCard: View {
 
     var body: some View {
         // Not the frame's own viewport: the text would then be laid out up to 120 times a second.
-        let visible = energy.history.flows.hours.sum(from: model.shown.start, to: model.shown.end)
-        let amounts = visible.hours > 0 ? visible.amounts : nil
+        let visible = energy.history.flows.sum(from: model.shown.start, to: model.shown.end)
+        let amounts = visible.hours > 0 || visible.stacked > 0 ? visible.amounts : nil
         let total = amounts.map(energy.subject.total)
         VStack(spacing: 20) {
             Picker("Show", selection: Bindable(energy).subject) {
@@ -251,7 +251,7 @@ private struct EnergyChart: View {
             HStack {
                 Text(selected?.title ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if let bar = selected?.bar {
+                if let bar = selected?.bar, detail != .days || !energy.history.flows.hasOnlyTotals(at: bar.start) {
                     Button("Open") { model.show(detail.next, around: LocalDay(seconds: (bar.start + bar.end) / 2)) }.buttonStyle(.bordered).controlSize(.small)
                 }
             }
