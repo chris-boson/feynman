@@ -13,6 +13,8 @@ Missed runs are caught up. The script only adds and corrects values, and keeps w
 | `energy-YYYY-MM.csv` | The inverter's five-minute log, in watts                           |
 | `energy-days.csv`    | Totals per day in watt-hours, also from before the five-minute log |
 
+In `energy-days.csv`, the days up to 2025-05-15 come from Kostal's portal. It has no solar production, so `solar_wh` is direct use plus feed-in plus battery charge there, about 2.6 % less than the inverter's log would give. `bought_wh` and `battery_out_wh` are empty for those days.
+
 Times are in UTC. You can rename or move the folder and the files, but don't edit or convert them: the script then stops with an error.
 
 ## Setup
