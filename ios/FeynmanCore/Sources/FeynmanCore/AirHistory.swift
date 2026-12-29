@@ -58,7 +58,14 @@ public actor AirHistory {
         }
 
         let cloud = AwairCloud(token: token, send: send)
-        let samples = try await cloud.averages(of: try await findMonitor(cloud, token), from: from, to: to)
+        let monitor = try await findMonitor(cloud, token)
+        let samples: [AirSample]
+        do {
+            samples = try await cloud.averages(of: monitor, from: from, to: to)
+        } catch AwairCloudError.unexpected(let status) where !isNew && (400..<500).contains(status) {
+            // Awair keeps its values only for a while. Asking for older ones may be refused instead of answered with nothing.
+            samples = []
+        }
         if isNew {
             next.to = to
         } else {

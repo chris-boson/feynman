@@ -18,9 +18,11 @@ private final class Cloud: @unchecked Sendable {
     let first: Double
     let quota: Int
     private(set) var requests: [URLRequest] = []
-    init(first: Double, quota: Int = 100) {
+    let refusesOld: Bool
+    init(first: Double, quota: Int = 100, refusesOld: Bool = false) {
         self.first = first
         self.quota = quota
+        self.refusesOld = refusesOld
     }
 
     func send(_ request: URLRequest) -> (Data, Int) {
@@ -30,6 +32,7 @@ private final class Cloud: @unchecked Sendable {
         if requests.count > quota { return (Data(), 429) }
         let query = Dictionary(uniqueKeysWithValues: URLComponents(url: request.url!, resolvingAgainstBaseURL: false)!.queryItems!.map { ($0.name, $0.value!) })
         func time(_ name: String) -> Double { try! Date(query[name]!, strategy: .iso8601).timeIntervalSince1970 }
+        if refusesOld, time("from") < first { return (Data(), 400) }
         return (Data(answer(from: max(first, time("from")), to: time("to")).utf8), 200)
     }
 }
@@ -129,6 +132,15 @@ final class AirHistoryTests: XCTestCase {
         XCTAssertEqual(later.requests.count, 1)
         let end = await reopened.levels.end
         XCTAssertEqual(end!, noon + 3600, accuracy: 900)
+    }
+
+    func testARefusalOfOldValuesIsTheirEnd() async throws {
+        let cloud = Cloud(first: noon - 14 * 86400, refusesOld: true)
+        let history = try history(cloud)
+        while try await history.loadMore(token: "secret") {}
+        XCTAssertEqual(cloud.requests.count, 10)
+        let first = await history.levels.first
+        XCTAssertEqual(first!, noon - 14 * 86400, accuracy: 900)
     }
 
     func testStopsAtTheDailyLimitWithoutLosingAnything() async throws {
