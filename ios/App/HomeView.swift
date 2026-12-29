@@ -49,35 +49,8 @@ struct HomeView: View {
             FlowView(now: now, rod: model.rod?.state, rodError: model.rodError, showsRod: !model.hosts.heatingRod.isEmpty)
                 .opacity(model.inverterError == nil ? 1 : 0.5)
                 .card()
-            SpareSolarView(now: now)
-                .opacity(model.inverterError == nil ? 1 : 0.5)
-                .card()
             StatisticsView(history: model.history)
         }
-    }
-}
-
-private struct SpareSolarView: View {
-    let now: EnergyNow
-
-    var body: some View {
-        let scale = now.carMinChargeW * 1.5
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Spare solar for the car").font(.subheadline).foregroundStyle(.secondary)
-            Text(Format.power(now.spareSolarW)).font(.title.bold()).monospacedDigit()
-            Text(detail).font(.subheadline)
-            ProgressView(value: min(now.spareSolarW ?? 0, scale), total: scale)
-                .tint(now.enoughForCar ? .green : .yellow)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var detail: String {
-        guard let spare = now.spareSolarW else { return "No solar value" }
-        let minimum = Format.power(now.carMinChargeW)
-        return now.enoughForCar ? "Enough for the car's \(minimum) minimum"
-            : "\(Format.power(now.carMinChargeW - spare)) short of the car's \(minimum) minimum"
     }
 }
 
