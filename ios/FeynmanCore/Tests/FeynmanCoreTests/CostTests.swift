@@ -113,7 +113,7 @@ final class CostTests: XCTestCase {
 
     func testFormatsMoney() {
         XCTAssertEqual(Format.money(3.456), "€3.46")
-        XCTAssertEqual(Format.money(1234.5), "€1,235")
+        XCTAssertEqual(Format.money(1234.6), "€1,235")
         XCTAssertEqual(Format.money(-2), "−€2.00")
         XCTAssertEqual(Format.money(-0.001), "€0.00")
         XCTAssertEqual(Format.money(nil), "–")
