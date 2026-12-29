@@ -72,6 +72,15 @@ public struct SharedStore {
         writeSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), "feynman.awair")
     }
 
+    /// The key is only kept in the keychain.
+    public var backup: BackupTarget { BackupTarget(address: defaults.string(forKey: "backupAddress") ?? "", key: readSecret("feynman.backup")) }
+
+    @discardableResult
+    public func save(_ backup: BackupTarget) -> Bool {
+        defaults.set(backup.address, forKey: "backupAddress")
+        return writeSecret(backup.key, "feynman.backup")
+    }
+
     func rodMoved(to host: String) { defaults.set(host, forKey: "heatingRodHost") }
 
     func beginRodSearch(at now: Date) -> Bool {

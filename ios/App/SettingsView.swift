@@ -5,6 +5,7 @@ struct SettingsView: View {
     let model: HomeModel
     @State private var hosts: DeviceHosts
     @State private var airToken = SharedStore.shared.airToken
+    @State private var backup = SharedStore.shared.backup
     @State private var passwordFailed = false
     @Environment(\.dismiss) private var dismiss
 
@@ -45,6 +46,14 @@ struct SettingsView: View {
                 } footer: {
                     Text("Loads the past values for the Air tab. The token stays in this iPhone's keychain and is only sent to Awair.")
                 }
+                Section {
+                    address("Address of your Google script", text: $backup.address)
+                    SecureField("Key", text: $backup.key)
+                } header: {
+                    Text("Backup to Google Drive (optional)")
+                } footer: {
+                    Text("Sends each finished day of your energy history while the app is open. \(backupState)")
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -52,13 +61,19 @@ struct SettingsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken)]
+                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
                         if saved.allSatisfy({ $0 }) { dismiss() } else { passwordFailed = true }
                     }
                 }
             }
-            .alert("The password or token couldn't be saved", isPresented: $passwordFailed) {}
+            .alert("The password, token or key couldn't be saved", isPresented: $passwordFailed) {}
         }
+    }
+
+    private var backupState: String {
+        if let error = model.backup.error { return error }
+        guard let last = model.backup.last else { return "Nothing has been sent yet." }
+        return "Last backup: \(last.formatted(date: .abbreviated, time: .shortened))."
     }
 
     private func address(_ prompt: String, text: Binding<String>) -> some View {

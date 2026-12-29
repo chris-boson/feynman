@@ -11,6 +11,7 @@ final class HomeModel {
     private(set) var rod: Reading<HeatingRodState>?
     private(set) var rodError: String?
 
+    @ObservationIgnored let backup = BackupModel()
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private var kostal: KostalClient
     @ObservationIgnored private var heatingRod: HeatingRodClient?

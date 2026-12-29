@@ -98,6 +98,11 @@ final class HistoryModel {
         }
     }
 
+    func send(to target: BackupTarget, with backup: Backup) async throws {
+        guard let history else { return }
+        try await backup.run(await history.finishedDays, to: target) { await history.storedRows(of: $0) }
+    }
+
     private func refresh() async {
         guard let history else { return }
         let days = await history.days

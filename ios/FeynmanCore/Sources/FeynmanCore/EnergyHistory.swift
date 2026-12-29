@@ -103,6 +103,9 @@ public actor EnergyHistory {
         return days
     }
 
+    /// Days that won't change any more.
+    public var finishedDays: [EnergyDay] { days.values.filter { $0.coverage > 0 && $0.day != today?.day } }
+
     /// The stored days and today, ready for the timeline.
     public func timeline() throws -> FlowHistory {
         try store.completeHours()
