@@ -2,16 +2,16 @@
 
 A Google Apps Script that keeps the energy and air history in a "Feynman backup" folder in your Drive.
 
-- **Air:** every night it loads the new 15-minute values from Awair's cloud. The first run also loads everything older that Awair still has.
+- **Air:** every night it loads the new 15-minute values of every Awair in your account from Awair's cloud. The first run also loads everything older that Awair still has.
 - **Energy:** the inverter can't be reached from outside, so the iPhone app sends its finished days whenever it is open.
 
 Missed runs are caught up. The script only adds and corrects values, and keeps what Awair or the inverter have already dropped.
 
-| File                 | What                                                               |
-| -------------------- | ------------------------------------------------------------------ |
-| `air-YYYY-MM.csv`    | 15-minute means: score, CO₂, temperature, humidity, VOC, PM2.5     |
-| `energy-YYYY-MM.csv` | The inverter's five-minute log, in watts                           |
-| `energy-days.csv`    | Totals per day in watt-hours, also from before the five-minute log |
+| File                        | What                                                                       |
+| --------------------------- | -------------------------------------------------------------------------- |
+| `air-<monitor>-YYYY-MM.csv` | One Awair's 15-minute means: score, CO₂, temperature, humidity, VOC, PM2.5 |
+| `energy-YYYY-MM.csv`        | The inverter's five-minute log, in watts                                   |
+| `energy-days.csv`           | Totals per day in watt-hours, also from before the five-minute log         |
 
 In `energy-days.csv`, the days up to 2025-05-15 come from Kostal's portal. It has no solar production, so `solar_wh` is direct use plus feed-in plus battery charge there, about 2.6 % less than the inverter's log would give. `bought_wh` and `battery_out_wh` are empty for those days.
 
@@ -34,6 +34,6 @@ Takes about ten minutes, on a computer, signed in to the Google account that sho
 
 ## When something is wrong
 
-Google emails you when a nightly run fails: the token stopped working, Awair had no new values for two weeks, or the app sent nothing for 30 days. If you delete the folder, the next run creates a new one with the air values that Awair still has.
+Google emails you when a nightly run fails: the token stopped working, an Awair had no new values for two weeks (repeated for a week), or the app sent nothing for 30 days. If you delete the folder, the next run creates a new one with the air values that Awair still has.
 
-After changing the code, use Deploy > Manage deployments > Edit > New version, so that the address stays the same.
+After changing the code, save it; the nightly run uses it right away. If `doPost` or something it needs changed, also use Deploy > Manage deployments > Edit > New version, so that the address stays the same.

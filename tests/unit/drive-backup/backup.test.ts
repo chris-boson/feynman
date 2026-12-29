@@ -36,6 +36,11 @@ function world() {
     awairSince: start - 40 * DAY,
     awairUntil: Infinity,
     awairStatus: 200,
+    brokenMonitor: 0,
+    refusesBefore: 0,
+    monitors: [
+      { deviceType: 'awair-element', deviceId: 7, name: 'Büro (oben)' },
+    ],
     uploadStatus: 200,
   }
 
@@ -49,11 +54,14 @@ function world() {
     if (state.awairStatus !== 200) return answer(state.awairStatus, {})
     if (url.pathname.endsWith('/devices'))
       return answer(200, {
-        devices: [{ deviceType: 'awair-element', deviceId: 7 }],
+        devices: state.monitors,
       })
     const from = Date.parse(url.searchParams.get('from')!)
     const to = Date.parse(url.searchParams.get('to')!)
+    const id = Number(url.pathname.split('/')[6])
+    if (id === state.brokenMonitor) return answer(500, {})
     awairRequests.push({ from, to })
+    if (from < state.refusesBefore) return answer(400, {})
     if (to - from > 7 * DAY) return answer(400, {})
     const data = []
     for (
@@ -64,7 +72,7 @@ function world() {
       if (t >= state.awairSince && t < state.awairUntil)
         data.push({
           timestamp: new Date(t).toISOString(),
-          score: 90,
+          score: 90 + id,
           sensors: [
             { comp: 'co2', value: 612.5 },
             { comp: 'temp', value: 21.3 },
@@ -206,13 +214,13 @@ describe('air values', () => {
       airFiles()
         .map((f) => f.name)
         .sort()
-    ).toEqual(['air-2026-11.csv', 'air-2026-12.csv'])
+    ).toEqual(['air-buro-oben-7-2026-11.csv', 'air-buro-oben-7-2026-12.csv'])
     expect(airRows()).toBe(40 * 96)
-    const lines = w.lines('air-2026-12.csv')
+    const lines = w.lines('air-buro-oben-7-2026-12.csv')
     expect(lines[0]).toBe(
       'time_utc,score,co2_ppm,temperature_c,humidity_percent,voc_ppb,pm25_ug_m3'
     )
-    expect(lines[1]).toBe('2026-12-01T00:00:00Z,90,612.5,21.3,,,')
+    expect(lines[1]).toBe('2026-12-01T00:00:00Z,97,612.5,21.3,,,')
   })
 
   it('stops looking after eight empty weeks and stays far below the daily limit', () => {
@@ -275,6 +283,53 @@ describe('air values', () => {
     w.state.awairUntil = w.state.now
     w.state.now += 15 * DAY
     expect(() => w.daily()).toThrow(/No new air values/)
+  })
+
+  it('takes a refusal of older values as their end', () => {
+    w.state.refusesBefore = start - 21 * DAY
+    expect(() => w.setup()).not.toThrow()
+    expect(airRows()).toBe(21 * 96)
+    w.awairRequests.length = 0
+    w.daily()
+    expect(w.awairRequests).toHaveLength(1)
+  })
+
+  it('stops the alarm after a week, because the monitor may be put away', () => {
+    w.setup()
+    w.state.awairUntil = w.state.now
+    w.state.now += 22 * DAY
+    expect(() => w.daily()).not.toThrow()
+  })
+
+  it('keeps every monitor in its own files', () => {
+    w.state.monitors.push({
+      deviceType: 'awair-element',
+      deviceId: 8,
+      name: '',
+    })
+    w.setup()
+    expect(airRows()).toBe(2 * 40 * 96)
+    expect(w.lines('air-awair-element-8-2026-12.csv')[1]).toContain('Z,98,')
+    expect(w.lines('air-buro-oben-7-2026-12.csv')[1]).toContain('Z,97,')
+  })
+
+  it('goes on in the same files when a monitor is renamed', () => {
+    w.setup()
+    const count = airFiles().length
+    w.state.monitors[0].name = 'Bad'
+    w.daily()
+    expect(airFiles()).toHaveLength(count)
+  })
+
+  it('saves the other monitors when one fails, and says which', () => {
+    w.state.monitors.unshift({
+      deviceType: 'awair-element',
+      deviceId: 8,
+      name: 'Bad',
+    })
+    w.state.brokenMonitor = 8
+    expect(() => w.setup()).toThrow(/Bad: .*500/)
+    expect(airRows()).toBe(40 * 96)
   })
 
   it('starts over in a new folder when the old one was deleted', () => {

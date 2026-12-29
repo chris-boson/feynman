@@ -6,9 +6,11 @@ const QUARTER = 15 * 60000
 const AWAIR = 'https://developer-apis.awair.is/v1/users/self/devices'
 const DRIVE = 'https://www.googleapis.com/drive/v3/files'
 
-// Awair's limits: 7 days a request, 100 requests a day, which the iPhone app shares.
+// Awair's limits: 7 days a request, 100 requests a day for each monitor, which the iPhone app shares.
 const LONGEST = 7 * DAY
 const MOST_REQUESTS = 30
+// Google stops a run after 6 minutes.
+const LONGEST_RUN = 4 * 60000
 // A monitor may have been unplugged for some weeks. Longer than that, and it probably wasn't there yet.
 const MOST_EMPTY_WEEKS = 8
 // Values that the monitor uploaded late.
@@ -57,11 +59,8 @@ function setup() {
 
 /** Google sends an email about a scheduled run that throws, so throwing is the alarm. */
 function runDaily() {
-  withLock(backUpAir)
+  ignoreDailyLimit(backUpAir)
   const now = Date.now()
-  const newestAir = Number(property('NEWEST_AIR'))
-  if (newestAir && now - newestAir > 14 * DAY)
-    throw new Error('No new air values from Awair for two weeks.')
   const lastEnergy = Number(property('LAST_ENERGY'))
   if (lastEnergy && now - lastEnergy > 30 * DAY)
     throw new Error(
@@ -76,7 +75,7 @@ function doPost(event) {
     const { key, kind, rows } = JSON.parse(event.postData.contents)
     if (!property('KEY') || key !== property('KEY'))
       throw new Error('The backup key is wrong.')
-    answer = { ok: true, stored: withLock(() => storeEnergy(kind, rows)) }
+    answer = { ok: true, stored: storeEnergy(kind, rows) }
   } catch (error) {
     answer = { ok: false, error: error.message }
   }
@@ -103,49 +102,94 @@ function storeEnergy(kind, rows) {
   return keyed.length
 }
 
+/** One monitor's trouble doesn't keep the others from being saved. */
 function backUpAir() {
-  const folder = findFolder()
+  const folder = withLock(findFolder)
+  const { devices } = askAwair(AWAIR)
+  if (!devices.length)
+    throw new Error('There is no Awair in the account of this token.')
+  const deadline = Date.now() + LONGEST_RUN
+  const problems = []
+  for (const device of devices) {
+    try {
+      ignoreDailyLimit(() => backUpMonitor(device, folder, deadline))
+    } catch (error) {
+      problems.push(`${device.name || device.deviceType}: ${error.message}`)
+    }
+  }
+  if (problems.length) throw new Error(problems.join(' '))
+}
+
+function backUpMonitor({ deviceType, deviceId, name }, folder, deadline) {
   const now = Math.floor(Date.now() / QUARTER) * QUARTER
-  const saved = JSON.parse(property('AIR_PROGRESS') || 'null')
+  const propertyName = `AIR_${deviceType}_${deviceId}`
+  const saved = JSON.parse(property(propertyName) || 'null')
   // In a new folder, everything has to be loaded again.
-  const progress =
-    saved && saved.folder === folder
-      ? saved
-      : { folder, from: now, to: now, emptyWeeks: 0 }
-  const isFirst = progress !== saved
+  const isFirst = !saved || saved.folder !== folder
+  // The label stays when the monitor is renamed, so that its files stay together.
+  const progress = isFirst
+    ? {
+        folder,
+        label: `${toLabel(name || deviceType)}-${deviceId}`,
+        from: now,
+        to: now,
+        emptyWeeks: 0,
+        newest: 0,
+      }
+    : saved
   let requests = 0
-  let device
 
   const load = (from, to) => {
     requests += 1
-    device = device || findMonitor()
-    const rows = airValues(device, from, to)
-    store(rows, AIR_COLUMNS, (key) => `air-${key.slice(0, 7)}.csv`)
-    const newest = Math.max(0, ...rows.map(([key]) => Date.parse(key)))
-    if (newest > Number(property('NEWEST_AIR')))
-      setProperty('NEWEST_AIR', newest)
+    const rows = airValues(`${AWAIR}/${deviceType}/${deviceId}`, from, to)
+    store(
+      rows,
+      AIR_COLUMNS,
+      (key) => `air-${progress.label}-${key.slice(0, 7)}.csv`
+    )
+    progress.newest = Math.max(
+      progress.newest,
+      ...rows.map(([key]) => Date.parse(key))
+    )
     return rows.length
   }
   // Only after the values are stored, so that a failed stretch is asked for again.
-  const save = () => setProperty('AIR_PROGRESS', JSON.stringify(progress))
+  const save = () => setProperty(propertyName, JSON.stringify(progress))
+  const mayAsk = () => requests < MOST_REQUESTS && Date.now() < deadline
 
+  let isCurrent = isFirst
+  while (!isCurrent && mayAsk()) {
+    const from = progress.to - OVERLAP
+    const to = Math.min(now, from + LONGEST)
+    load(from, to)
+    progress.to = to
+    isCurrent = to === now
+    save()
+  }
+  while (progress.emptyWeeks < MOST_EMPTY_WEEKS && mayAsk()) {
+    const from = progress.from - LONGEST
+    let count = 0
+    try {
+      count = load(from, progress.from)
+    } catch (error) {
+      // Awair may refuse to answer for times that it no longer has.
+      if (!error.isRefused) throw error
+    }
+    progress.from = from
+    progress.emptyWeeks = count ? 0 : progress.emptyWeeks + 1
+    save()
+  }
+  console.log(`${progress.label}: loaded back to ${toTime(progress.from)}`)
+
+  const silence = now - progress.newest
+  // Only for a week, because a monitor may have been put away for good.
+  if (progress.newest && silence > 14 * DAY && silence < 21 * DAY)
+    throw new Error('No new air values for two weeks.')
+}
+
+function ignoreDailyLimit(work) {
   try {
-    let isCurrent = isFirst
-    while (!isCurrent && requests < MOST_REQUESTS) {
-      const from = progress.to - OVERLAP
-      const to = Math.min(now, from + LONGEST)
-      load(from, to)
-      progress.to = to
-      isCurrent = to === now
-      save()
-    }
-    while (progress.emptyWeeks < MOST_EMPTY_WEEKS && requests < MOST_REQUESTS) {
-      const from = progress.from - LONGEST
-      const count = load(from, progress.from)
-      progress.from = from
-      progress.emptyWeeks = count ? 0 : progress.emptyWeeks + 1
-      save()
-    }
+    work()
   } catch (error) {
     if (!error.isDailyLimit) throw error
     console.log(
@@ -154,13 +198,12 @@ function backUpAir() {
   }
 }
 
-function findMonitor() {
-  const { devices } = askAwair(AWAIR)
-  const found =
-    devices.find(({ deviceType }) => deviceType === 'awair-element') ||
-    devices[0]
-  if (!found) throw new Error('There is no Awair in the account of this token.')
-  return `${AWAIR}/${found.deviceType}/${found.deviceId}`
+function toLabel(name) {
+  const plain = name.normalize('NFKD').toLowerCase()
+  return plain
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
 }
 
 function airValues(device, from, to) {
@@ -191,18 +234,22 @@ function askAwair(url) {
     throw new Error('Awair did not accept the token in AWAIR_TOKEN.')
   const error = new Error(`Awair answered with error ${status}.`)
   error.isDailyLimit = status === 429
+  error.isRefused = status >= 400 && status < 500 && status !== 429
   throw error
 }
 
 /** Adds rows to their files. The first value of a row is its key. */
 function store(rows, columns, toFile) {
+  if (rows.length) withLock(() => storeInFiles(rows, columns, toFile))
+}
+
+function storeInFiles(rows, columns, toFile) {
   const byFile = new Map()
   for (const row of rows) {
     const name = toFile(row[0])
     if (!byFile.has(name)) byFile.set(name, [])
     byFile.get(name).push(row)
   }
-  if (!byFile.size) return
   const folder = findFolder()
   for (const [name, added] of byFile) {
     const id = findFile(name, folder)
