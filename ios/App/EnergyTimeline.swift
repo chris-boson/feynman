@@ -29,6 +29,8 @@ final class EnergyTimeline: TimelineContent {
 
     func place(at time: Double, in viewport: Viewport) -> Double? {
         let detail = Detail(span: viewport.span)
+        // Without a curve there is nothing to read off.
+        if detail.isPower, history.flows.hasOnlyTotals(at: time) { return nil }
         return detail.isPower ? point(at: time, detail)?.time : bar(at: time, in: viewport).map { ($0.start + $0.end) / 2 }
     }
 

@@ -221,6 +221,8 @@ final class EnergyHistoryTests: XCTestCase {
         let statistics = Statistics(StatisticsPeriod(.month, around: day("2024-06-01"), available: day("2024-06-01")...day("2026-06-10")), from: days)
         XCTAssertEqual(statistics.averagePerDay!.solar, 8000)
         XCTAssertTrue(statistics.typicalHouse.isEmpty)
+        XCTAssertEqual(statistics.typicalDays, 0)
+        XCTAssertNil(statistics.car)
     }
 
     func testTodayIsNeverKept() async throws {

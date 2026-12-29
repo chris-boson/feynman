@@ -360,7 +360,7 @@ private struct TypicalDayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Typical day").font(.headline)
-            Text("Average power at each hour, over \(statistics.completeDays) days").font(.caption).foregroundStyle(.secondary)
+            Text("Average power at each hour, over \(statistics.typicalDays) days").font(.caption).foregroundStyle(.secondary)
             Chart {
                 line("House", statistics.typicalHouse)
                 line("Solar", statistics.typicalSolar)

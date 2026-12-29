@@ -79,7 +79,8 @@ public struct Statistics: Equatable, Sendable {
 
     public let period: StatisticsPeriod
     public let amounts: EnergyAmounts
-    public let car: Double
+    /// Nil if only the totals of some days are known.
+    public let car: Double?
     /// Days with a complete log.
     public let completeDays: Int
     public let bestSolar: Record?
@@ -89,6 +90,8 @@ public struct Statistics: Equatable, Sendable {
     public let independentDays: Int
     public let longestIndependentRun: Int
     public let averagePerDay: EnergyAmounts?
+    /// Days with values for each hour.
+    public let typicalDays: Int
     /// Mean watt-hours in each hour of the day.
     public let typicalHouse: [Double]
     public let typicalSolar: [Double]
@@ -101,7 +104,7 @@ public struct Statistics: Equatable, Sendable {
 
         self.period = period
         amounts = days.map(\.amounts).reduce(EnergyAmounts(), +)
-        car = days.map(\.car).reduce(0, +)
+        car = days.contains(where: \.isTotal) ? nil : days.map(\.car).reduce(0, +)
         completeDays = complete.count
         bestSolar = complete.max { $0.amounts.solar < $1.amounts.solar }.map { Record(day: $0.day, wattHours: $0.amounts.solar) }
         highestUse = complete.max { $0.amounts.house < $1.amounts.house }.map { Record(day: $0.day, wattHours: $0.amounts.house) }
@@ -109,6 +112,7 @@ public struct Statistics: Equatable, Sendable {
         independentDays = independent.count
         longestIndependentRun = Self.longestRun(independent.map(\.day))
         averagePerDay = complete.isEmpty ? nil : complete.map(\.amounts).reduce(EnergyAmounts(), +).divided(by: complete.count)
+        typicalDays = complete.filter { !$0.isTotal }.count
         typicalHouse = Self.meanHours(complete.map(\.houseByHour))
         typicalSolar = Self.meanHours(complete.map(\.solarByHour))
         comparison = Self.compare(period, complete, history)
