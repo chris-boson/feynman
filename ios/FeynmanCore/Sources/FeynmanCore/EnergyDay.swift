@@ -55,6 +55,8 @@ public struct EnergyDay: Codable, Equatable, Sendable {
     public let solarByHour: [Double]
 
     public var isComplete: Bool { coverage > 0.9 }
+    /// Without values for each hour.
+    var isTotal: Bool { houseByHour.isEmpty }
 
     public init(day: LocalDay, rows: [LogRow], settings: HouseSettings = .init()) {
         let durations = InverterLog.durations(rows)

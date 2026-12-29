@@ -69,6 +69,7 @@ final class BackupTests: XCTestCase {
         try await Backup(directory: directory, send: { script.send($0) }).run([day], to: target) { _ in nil }
         XCTAssertEqual(script.bodies.count, 1)
         XCTAssertEqual(script.rows("days")[0][1] as? Double, 8000)
+        XCTAssertTrue(script.rows("days")[0][6] is NSNull)
     }
 
     func testAnotherAddressGetsEverything() async throws {

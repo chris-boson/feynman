@@ -79,10 +79,13 @@ public actor Backup {
             var row = encoder.unkeyedContainer()
             try row.encode(day.day)
             let amounts = day.amounts
-            for value in [
+            // Of the totals, these two only cover what the house used.
+            let bought = day.isTotal ? nil : amounts.bought, batteryOut = day.isTotal ? nil : amounts.batteryOut
+            let values: [Double?] = [
                 amounts.solar, amounts.house, amounts.houseFromSolar, amounts.houseFromBattery, amounts.houseFromGrid,
-                amounts.bought, amounts.fedIn, amounts.batteryIn, amounts.batteryOut,
-            ] { try row.encode(value.rounded()) }
+                bought, amounts.fedIn, amounts.batteryIn, batteryOut,
+            ]
+            for value in values { try row.encode(value.map { $0.rounded() }) }
         }
     }
 
