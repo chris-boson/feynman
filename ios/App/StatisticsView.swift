@@ -24,7 +24,9 @@ struct StatisticsView: View {
             let longer = statistics.completeDays > 1 ? statistics : history.wholeStatistics
             if longer.completeDays > 1 {
                 HighlightsView(statistics: longer, isWhole: statistics.completeDays <= 1) { model.show(.day, around: $0) }.card()
-                TypicalDayView(statistics: longer).card()
+                // The older years only have totals.
+                let isWhole = longer.typicalDays == 0 || statistics.completeDays <= 1
+                TypicalDayView(statistics: isWhole ? history.wholeStatistics : longer, isWhole: isWhole).card()
             }
             loadingNote
         }
@@ -356,11 +358,12 @@ private struct HighlightsView: View {
 
 private struct TypicalDayView: View {
     let statistics: Statistics
+    let isWhole: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Typical day").font(.headline)
-            Text("Average power at each hour, over \(statistics.typicalDays) days").font(.caption).foregroundStyle(.secondary)
+            Text("Average power at each hour, over \(statistics.typicalDays) \(isWhole ? "days of the whole history" : "visible days")").font(.caption).foregroundStyle(.secondary)
             Chart {
                 line("House", statistics.typicalHouse)
                 line("Solar", statistics.typicalSolar)
