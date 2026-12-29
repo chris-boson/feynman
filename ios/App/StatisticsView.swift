@@ -54,21 +54,19 @@ struct StatisticsView: View {
         }
     }
 
-    @ViewBuilder
+    /// Keeps its height while a day loads. A shorter page would make the scroll view jump up.
     private func dayCard(_ statistics: Statistics) -> some View {
         let day = statistics.period.days.lowerBound
-        if let loaded = history.rows, loaded.day == day {
-            if loaded.rows.isEmpty {
-                message("The inverter has no log for this day").card()
-            } else {
-                UsageCard(statistics: statistics, subject: $daySubject) { DayChart(points: DayCurve.points(loaded.rows)).id(day) }
-            }
-        } else {
-            HStack(spacing: 10) {
-                ProgressView()
-                Text("Reading the inverter's log…").foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, minHeight: 80).card()
+        let rows = history.rows.flatMap { $0.day == day ? $0.rows : nil }
+        return UsageCard(statistics: statistics, subject: $daySubject, isLoading: rows == nil) {
+            DayChart(points: DayCurve.points(rows ?? [])).id(day)
+                .overlay {
+                    if rows == nil {
+                        ProgressView("Reading the inverter's log…")
+                    } else if rows?.isEmpty == true {
+                        Text("The inverter has no log for this day").foregroundStyle(.secondary)
+                    }
+                }
         }
     }
 
@@ -199,11 +197,12 @@ private struct UsagePart: Identifiable {
 private struct UsageCard<ChartContent: View>: View {
     let statistics: Statistics
     @Binding var subject: UsageSubject
+    var isLoading = false
     @ViewBuilder let chart: ChartContent
 
     var body: some View {
         let amounts = statistics.amounts
-        let total = subject.parts.map { $0.value(amounts) }.reduce(0, +)
+        let total = isKnown ? subject.parts.map { $0.value(amounts) }.reduce(0, +) : nil
         VStack(spacing: 20) {
             Picker("Show", selection: $subject) {
                 Text("House").tag(UsageSubject.house)
@@ -228,11 +227,14 @@ private struct UsageCard<ChartContent: View>: View {
         .card()
     }
 
-    private func split(_ part: UsagePart, _ amounts: EnergyAmounts, _ total: Double) -> some View {
+    /// Totals of finished days are known before their chart is loaded.
+    private var isKnown: Bool { !isLoading || statistics.amounts != EnergyAmounts() }
+
+    private func split(_ part: UsagePart, _ amounts: EnergyAmounts, _ total: Double?) -> some View {
         VStack(spacing: 5) {
             Text(part.name).font(.subheadline).foregroundStyle(.secondary)
-            Text(Format.energy(part.value(amounts))).font(.headline)
-            Text(total > 0 ? Format.percent(part.value(amounts) / total * 100) : "–").font(.subheadline)
+            Text(Format.energy(total == nil ? nil : part.value(amounts))).font(.headline)
+            Text(Format.percent(total.flatMap { $0 > 0 ? part.value(amounts) / $0 * 100 : nil })).font(.subheadline)
         }
         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 4).frame(maxWidth: .infinity)
@@ -243,8 +245,8 @@ private struct UsageCard<ChartContent: View>: View {
         HStack(alignment: .top, spacing: 8) {
             figure("Self-sufficient", "house", Format.percent(statistics.amounts.selfSufficiency))
             figure("Solar kept", "sun.max", Format.percent(statistics.amounts.ownUse))
-            figure("Bought", "powerplug", Format.energy(statistics.amounts.bought))
-            figure("Car (est.)", "car", Format.energy(statistics.car))
+            figure("Bought", "powerplug", Format.energy(isKnown ? statistics.amounts.bought : nil))
+            figure("Car (est.)", "car", Format.energy(isKnown ? statistics.car : nil))
         }
     }
 
@@ -352,7 +354,7 @@ private struct DayChart: View {
     ]
 
     var body: some View {
-        let scale = DayCurve.scale(for: (points.map(\.stackedW).max() ?? 0) / 1000)
+        let scale = DayCurve.scale(for: (points.map(\.stackedW).max() ?? 4000) / 1000)
         let selected = selectedHour.flatMap { hour in points.min { abs($0.hour - hour) < abs($1.hour - hour) } }
         VStack(spacing: 12) {
             Toggle("Show battery level", isOn: $showsBattery).font(.subheadline)
