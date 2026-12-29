@@ -13,7 +13,10 @@ struct FeynmanApp: App {
         #if DEBUG
         DebugLaunch.seedHosts()
         #endif
-        if let config = HomeConfig.bundled() { SharedStore.shared.prefill(config.hosts) }
+        if let config = HomeConfig.bundled() {
+            SharedStore.shared.prefill(config.hosts)
+            if let prices = config.prices { SharedStore.shared.prefill(prices) }
+        }
         _model = State(initialValue: HomeModel(store: .shared))
         #if DEBUG
         if DebugLaunch.showsBlinds { _tab = State(initialValue: .blinds) }

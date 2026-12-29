@@ -9,16 +9,21 @@ final class HistoryModel {
     private(set) var isLoading = false
     private(set) var error: String?
     private(set) var flows = FlowHistory()
+    /// Nil until there are prices.
+    private(set) var costs: CostSeries?
     private(set) var fine = FineSeries()
     /// Counts up whenever there is something new to draw.
     private(set) var revision = 0
 
     @ObservationIgnored private let history: EnergyHistory?
+    @ObservationIgnored private var prices: EnergyPrices
+    @ObservationIgnored private var pricing = 0
     @ObservationIgnored private var cached: Statistics?
     @ObservationIgnored private var whole: Statistics?
     @ObservationIgnored private var requested: Set<LocalDay> = []
 
-    init(fetch: @escaping EnergyHistory.Fetch) {
+    init(prices: EnergyPrices, fetch: @escaping EnergyHistory.Fetch) {
+        self.prices = prices
         history = try? EnergyHistory(directory: .applicationSupportDirectory.appending(path: "energy-days"), fetch: fetch)
     }
 
@@ -113,6 +118,20 @@ final class HistoryModel {
         firstDay = await history.firstDay
         if let flows = try? await history.timeline() { self.flows = flows }
         revision += 1
+        await updateCosts()
+    }
+
+    func use(_ prices: EnergyPrices) async {
+        self.prices = prices
+        await updateCosts()
+    }
+
+    private func updateCosts() async {
+        pricing += 1
+        let started = pricing, flows = flows, prices = prices
+        let costs = await Task.detached(priority: .userInitiated) { CostSeries(flows, prices) }.value
+        // Newer days or prices may have overtaken it.
+        if started == pricing { self.costs = costs }
     }
 
     /// A build can bring the days that the web version already downloaded (see ios/bundle-history.mjs).

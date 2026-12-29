@@ -58,6 +58,22 @@ public struct SharedStore {
         defaults.set(addresses, forKey: "prefilledHosts")
     }
 
+    public var prices: EnergyPrices {
+        get { readPrices("energyPrices") ?? EnergyPrices() }
+        nonmutating set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "energyPrices") }
+    }
+
+    /// Like the addresses, once per change.
+    public func prefill(_ prices: EnergyPrices) {
+        guard readPrices("prefilledPrices") != prices else { return }
+        self.prices = prices
+        defaults.set(try? JSONEncoder().encode(prices), forKey: "prefilledPrices")
+    }
+
+    private func readPrices(_ key: String) -> EnergyPrices? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(EnergyPrices.self, from: $0) }
+    }
+
     /// Found by the app itself, so it isn't part of the settings.
     public var airHost: String {
         get { defaults.string(forKey: "airHost") ?? "" }

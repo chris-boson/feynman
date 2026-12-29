@@ -10,6 +10,32 @@ final class HomeConfigTests: XCTestCase {
         )
     }
 
+    func testReadsPrices() throws {
+        let json = #"{"devices":{},"prices":{"tariffs":[{"perKWh":0.5,"isEstimate":true},{"from":"2026-01-01","perKWh":0.4,"night":{"perKWh":0.1,"fromHour":0,"untilHour":6},"perMonth":10,"isEstimate":false}],"feedInPerKWh":0.05}}"#
+        let night = Tariff.Night(perKWh: 0.1, fromHour: 0, untilHour: 6)
+        XCTAssertEqual(
+            try JSONDecoder().decode(HomeConfig.self, from: Data(json.utf8)).prices,
+            EnergyPrices(tariffs: [Tariff(perKWh: 0.5, isEstimate: true), Tariff(from: LocalDay("2026-01-01"), perKWh: 0.4, night: night, perMonth: 10)], feedInPerKWh: 0.05)
+        )
+    }
+
+    func testEnteredPricesStayUntilABuildBringsNewOnes() throws {
+        let name = "test-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = SharedStore(defaults: defaults)
+        let bundled = EnergyPrices(tariffs: [Tariff(perKWh: 0.5)]), entered = EnergyPrices(tariffs: [Tariff(perKWh: 0.4)], feedInPerKWh: 0.05)
+
+        XCTAssertEqual(store.prices, EnergyPrices())
+        store.prefill(bundled)
+        XCTAssertEqual(store.prices, bundled)
+        store.prices = entered
+        store.prefill(bundled)
+        XCTAssertEqual(store.prices, entered)
+        store.prefill(EnergyPrices(tariffs: [Tariff(perKWh: 0.3)]))
+        XCTAssertEqual(store.prices.tariffs[0].perKWh, 0.3)
+    }
+
     func testLeavesOutMissingDevices() throws {
         let config = try JSONDecoder().decode(HomeConfig.self, from: Data(#"{"devices":{}}"#.utf8))
         XCTAssertFalse(config.hosts.isConfigured)

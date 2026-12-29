@@ -52,6 +52,14 @@ enum DebugLaunch {
         SharedStore.shared.save(
             DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: environment["FEYNMAN_ROD_HOST"] ?? host, blinds: host)
         )
+        // Made up, with a change last month.
+        SharedStore.shared.prices = EnergyPrices(
+            tariffs: [
+                Tariff(perKWh: 0.4, isEstimate: true),
+                Tariff(from: LocalDay(.now).adding(-30), perKWh: 0.35, night: Tariff.Night(perKWh: 0.2, fromHour: 0, untilHour: 6), perMonth: 10),
+            ],
+            feedInPerKWh: 0.1
+        )
     }
 }
 

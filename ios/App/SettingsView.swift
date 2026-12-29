@@ -6,6 +6,8 @@ struct SettingsView: View {
     @State private var hosts: DeviceHosts
     @State private var airToken = SharedStore.shared.airToken
     @State private var backup = SharedStore.shared.backup
+    @State private var prices = PricesDraft(SharedStore.shared.prices)
+    @State private var pricesFailed = false
     @State private var passwordFailed = false
     @Environment(\.dismiss) private var dismiss
 
@@ -24,6 +26,11 @@ struct SettingsView: View {
                     Text("Kostal inverter")
                 } footer: {
                     Text("The app only reads from the inverter and heating rod. The password stays in this iPhone's keychain.")
+                }
+                Section {
+                    NavigationLink("Electricity prices") { PricesView(draft: $prices) }
+                } footer: {
+                    Text("For the cost and savings in the Energy tab. They stay on this iPhone.")
                 }
                 Section {
                     address("Address", text: $hosts.heatingRod)
@@ -61,11 +68,14 @@ struct SettingsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        guard let prices = prices.prices else { return pricesFailed = true }
+                        model.save(prices)
                         let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
                         if saved.allSatisfy({ $0 }) { dismiss() } else { passwordFailed = true }
                     }
                 }
             }
+            .alert("One of the electricity prices isn't a number", isPresented: $pricesFailed) {}
             .alert("The password, token or key couldn't be saved", isPresented: $passwordFailed) {}
         }
     }

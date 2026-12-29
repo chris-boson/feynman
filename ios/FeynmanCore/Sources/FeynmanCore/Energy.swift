@@ -88,6 +88,13 @@ public enum Format {
         celsius.map { "\(Int($0.rounded())) °C" } ?? "–"
     }
 
+    public static func money(_ euros: Double?) -> String {
+        guard let euros else { return "–" }
+        let digits = abs(euros) < 999.995 ? 2 : 0
+        let size = abs(euros).formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "en_US")))
+        return (euros <= -0.005 ? "−€" : "€") + size
+    }
+
     public static func percent(_ value: Double?) -> String {
         value.map { "\(Int($0.rounded())) %" } ?? "–"
     }

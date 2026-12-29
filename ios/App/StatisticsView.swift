@@ -20,6 +20,7 @@ struct StatisticsView: View {
             Text("Statistics").font(.title2.bold())
             TimelineNavigation(model: model).card()
             UsageCard(energy: energy, model: model, statistics: statistics)
+            if let costs = history.costs { CostCard(costs: costs, model: model) }
             // A shorter page would jump, so a single day shows the whole history's highlights instead of none.
             let longer = statistics.completeDays > 1 ? statistics : history.wholeStatistics
             if longer.completeDays > 1 {

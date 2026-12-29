@@ -21,7 +21,7 @@ History is cached per finished day in `.data/energy-days-v1/` (`FEYNMAN_DATA_DIR
 1. In Xcode, open Settings, then Accounts, and sign in with an Apple account.
 2. Connect the iPhone by cable and turn on Developer Mode under Settings, Privacy & Security.
 3. Open `ios/Feynman.xcodeproj` and choose your team for both targets under Signing & Capabilities. To keep the team out of git, put `DEVELOPMENT_TEAM = <team id>` in `ios/Config/Local.xcconfig` instead.
-4. To fill in the device addresses and password, copy `feynman.config.json` into `ios/App/`. Git ignores it there too, but the built app contains it, so don't share that build. Without it, enter them in the app's settings.
+4. To fill in the device addresses and password, copy `feynman.config.json` into `ios/App/`. Git ignores it there too, but the built app contains it, so don't share that build. Without it, enter them in the app's settings. That copy can also have a `"prices"` block for the cost and savings: `{"tariffs": [{"perKWh": 0.4, "isEstimate": true}, {"from": "2026-01-01", "perKWh": 0.35, "night": {"perKWh": 0.2, "fromHour": 0, "untilHour": 6}, "perMonth": 10, "isEstimate": false}], "feedInPerKWh": 0.1}`.
 5. Choose the iPhone and press Run. Allow local network access when the app asks.
 
 The statistics below the live values come from the inverter's own five-minute log. The app copies it to the phone week by week while it is open. If the web version already has a day cache, `node ios/bundle-history.mjs .data/energy-days-v1` packs it into the next build to save that download. It is private data: git ignores the file, but the built app contains it.
