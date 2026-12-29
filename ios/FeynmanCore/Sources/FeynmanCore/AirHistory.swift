@@ -9,8 +9,10 @@ public actor AirHistory {
         var emptyWeeks = 0
     }
 
-    // A monitor may have been unplugged for some weeks. Longer than that, and it probably wasn't there yet.
-    private static let mostEmptyWeeks = 8
+    // A monitor may have been unplugged for a while. The cloud keeps only a month or two, so looking further back is a waste.
+    private static let mostEmptyWeeks = 4
+    // The hundred requests a day are shared with the nightly backup.
+    private static let newestAfter = 1800.0
 
     private let directory: URL
     private let monitorName: String
@@ -50,7 +52,7 @@ public actor AirHistory {
         let quarter = (now / step).rounded(.down) * step
         var next = progress ?? Progress(from: quarter, to: quarter)
         let from: Double, to: Double
-        let isNew = quarter > next.to
+        let isNew = quarter - next.to >= Self.newestAfter
         if isNew {
             from = next.to
             to = min(quarter, from + AwairCloud.longest)

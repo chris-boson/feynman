@@ -102,7 +102,7 @@ final class AirHistoryModel: TimelineContent {
                 error = nil
                 isLoading = more
                 // A hundred requests a day have to last, also when the app stays open.
-                if !more { pause = .seconds(20 * 60) }
+                if !more { pause = .seconds(30 * 60) }
             } catch {
                 guard !Task.isCancelled else { return }
                 isLoading = false

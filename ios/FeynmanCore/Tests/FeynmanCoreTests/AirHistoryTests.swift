@@ -137,8 +137,13 @@ final class AirHistoryTests: XCTestCase {
         let levels = await history.levels
         XCTAssertEqual(levels.first!, first, accuracy: 900)
         XCTAssertEqual(levels.end!, noon, accuracy: 900)
-        // Five weeks with values, and eight without them.
-        XCTAssertEqual(cloud.requests.count, 13)
+        // Five weeks with values, and four without them.
+        XCTAssertEqual(cloud.requests.count, 9)
+
+        // The requests of a day are few, so a quarter of an hour isn't worth one.
+        let soon = Cloud(first: first)
+        _ = try await self.history(soon, now: noon + 900).loadMore(token: "secret")
+        XCTAssertTrue(soon.requests.isEmpty)
 
         // Opened again an hour later, only the new values are asked for.
         let later = Cloud(first: first)
@@ -153,7 +158,7 @@ final class AirHistoryTests: XCTestCase {
         let cloud = Cloud(first: noon - 14 * 86400, refusesOld: true)
         let history = try history(cloud)
         while try await history.loadMore(token: "secret") {}
-        XCTAssertEqual(cloud.requests.count, 10)
+        XCTAssertEqual(cloud.requests.count, 6)
         let first = await history.levels.first
         XCTAssertEqual(first!, noon - 14 * 86400, accuracy: 900)
     }
