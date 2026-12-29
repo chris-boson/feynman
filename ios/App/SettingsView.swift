@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     let model: HomeModel
     @State private var hosts: DeviceHosts
+    @State private var airToken = SharedStore.shared.airToken
     @State private var passwordFailed = false
     @Environment(\.dismiss) private var dismiss
 
@@ -37,6 +38,13 @@ struct SettingsView: View {
                 } footer: {
                     Text("Adds the Blinds tab. Blinds move only when you tap a button.")
                 }
+                Section {
+                    SecureField("Access token", text: $airToken)
+                } header: {
+                    Text("Awair cloud (optional)")
+                } footer: {
+                    Text("Loads the past values for the Air tab. The token stays in this iPhone's keychain and is only sent to Awair.")
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -44,11 +52,12 @@ struct SettingsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if model.save(hosts) { dismiss() } else { passwordFailed = true }
+                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken)]
+                        if saved.allSatisfy({ $0 }) { dismiss() } else { passwordFailed = true }
                     }
                 }
             }
-            .alert("The password couldn't be saved", isPresented: $passwordFailed) {}
+            .alert("The password or token couldn't be saved", isPresented: $passwordFailed) {}
         }
     }
 

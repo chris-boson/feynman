@@ -23,6 +23,8 @@ public struct LocalDay: Hashable, Comparable, Codable, Sendable, CustomStringCon
         self.init(year: parts.year!, month: parts.month!, day: parts.day!)
     }
 
+    public init(seconds: Double) { self.init(Date(timeIntervalSince1970: seconds)) }
+
     public init?(_ text: String) {
         let parts = text.split(separator: "-").compactMap { Int($0) }
         guard text.count == 10, parts.count == 3 else { return nil }

@@ -143,7 +143,7 @@ public struct FlowBar: Equatable, Sendable {
     public let start: Double
     public let end: Double
     public let sum: FlowSum
-    public var day: LocalDay { LocalDay(Date(timeIntervalSince1970: start)) }
+    public var day: LocalDay { LocalDay(seconds: start) }
 }
 
 /// Mean power around one moment. Without watts where the log has a gap.

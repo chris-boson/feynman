@@ -37,7 +37,7 @@ public struct SharedStore {
     public var hosts: DeviceHosts {
         DeviceHosts(
             inverter: defaults.string(forKey: "inverterHost") ?? "",
-            password: readPassword(),
+            password: readSecret("feynman.inverter"),
             heatingRod: defaults.string(forKey: "heatingRodHost") ?? "",
             blinds: defaults.string(forKey: "blindsHost") ?? ""
         )
@@ -48,7 +48,7 @@ public struct SharedStore {
         defaults.set(hosts.inverter.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "inverterHost")
         defaults.set(hosts.heatingRod.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "heatingRodHost")
         defaults.set(hosts.blinds.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "blindsHost")
-        return writePassword(hosts.password)
+        return writeSecret(hosts.password, "feynman.inverter")
     }
 
     /// Applies the addresses of a build once, so later changes in the app stay until a build brings new ones.
@@ -62,6 +62,14 @@ public struct SharedStore {
     public var airHost: String {
         get { defaults.string(forKey: "airHost") ?? "" }
         nonmutating set { defaults.set(newValue, forKey: "airHost") }
+    }
+
+    /// Opens the past values in Awair's cloud. Only kept in the keychain.
+    public var airToken: String { readSecret("feynman.awair") }
+
+    @discardableResult
+    public func saveAirToken(_ token: String) -> Bool {
+        writeSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), "feynman.awair")
     }
 
     func rodMoved(to host: String) { defaults.set(host, forKey: "heatingRodHost") }
@@ -93,18 +101,18 @@ public struct SharedStore {
 
     public func forgetRod() { defaults.removeObject(forKey: "lastRod") }
 
-    private var passwordQuery: [CFString: Any] {
+    private func secretQuery(_ service: String) -> [CFString: Any] {
         var query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: "feynman.inverter",
+            kSecAttrService: service,
             kSecAttrAccount: "password",
         ]
         if let keychainGroup { query[kSecAttrAccessGroup] = keychainGroup }
         return query
     }
 
-    private func readPassword() -> String {
-        var query = passwordQuery
+    private func readSecret(_ service: String) -> String {
+        var query = secretQuery(service)
         query[kSecReturnData] = true
         var result: CFTypeRef?
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else {
@@ -113,12 +121,12 @@ public struct SharedStore {
         return String(decoding: data, as: UTF8.self)
     }
 
-    private func writePassword(_ password: String) -> Bool {
-        SecItemDelete(passwordQuery as CFDictionary)
+    private func writeSecret(_ secret: String, _ service: String) -> Bool {
+        SecItemDelete(secretQuery(service) as CFDictionary)
         // Most inverters use the empty default password, which needs no keychain entry.
-        guard !password.isEmpty else { return true }
-        var item = passwordQuery
-        item[kSecValueData] = Data(password.utf8)
+        guard !secret.isEmpty else { return true }
+        var item = secretQuery(service)
+        item[kSecValueData] = Data(secret.utf8)
         // The widget refreshes while the phone is locked.
         item[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess

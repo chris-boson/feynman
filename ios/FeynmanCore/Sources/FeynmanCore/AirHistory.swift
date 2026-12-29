@@ -1,0 +1,85 @@
+import Foundation
+
+/// Awair's past values, copied to the phone week by week so that they can be browsed.
+public actor AirHistory {
+    private struct Progress: Codable {
+        /// Everything between these two was asked for.
+        var from: Double
+        var to: Double
+        var emptyWeeks = 0
+    }
+
+    // A monitor may have been unplugged for some weeks. Longer than that, and it probably wasn't there yet.
+    private static let mostEmptyWeeks = 8
+
+    private let directory: URL
+    private let now: @Sendable () -> Date
+    private let send: HTTPSend
+    private var series: AirSeries
+    private var progress: Progress?
+    private var monitor: AwairCloud.Monitor?
+    private var monitorToken = ""
+    public private(set) var levels: AirLevels
+
+    private var seriesFile: URL { directory.appending(path: "quarters-1.bin") }
+    private var progressFile: URL { directory.appending(path: "progress.json") }
+
+    public init(directory: URL, now: @escaping @Sendable () -> Date = { .now }, send: @escaping HTTPSend = HTTP.live) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        self.directory = directory
+        self.now = now
+        self.send = send
+        let saved = (try? Data(contentsOf: directory.appending(path: "quarters-1.bin"))).flatMap(AirSeries.init(data:))
+        series = saved ?? AirSeries()
+        levels = AirLevels(series)
+        // Without the values, what was asked for says nothing.
+        if saved != nil, let data = try? Data(contentsOf: directory.appending(path: "progress.json")) {
+            progress = try? JSONDecoder().decode(Progress.self, from: data)
+        }
+    }
+
+    /// Loads one more week: new values first, then older ones. Returns false when nothing is missing.
+    public func loadMore(token: String) async throws -> Bool {
+        let now = now().timeIntervalSince1970
+        let step = Double(AirSeries.step)
+        // The quarter that is still running is asked for again once it is over.
+        let quarter = (now / step).rounded(.down) * step
+        var next = progress ?? Progress(from: quarter, to: quarter)
+        let from: Double, to: Double
+        let isNew = quarter > next.to
+        if isNew {
+            from = next.to
+            to = min(quarter, from + AwairCloud.longest)
+        } else if next.emptyWeeks < Self.mostEmptyWeeks {
+            to = next.from
+            from = to - AwairCloud.longest
+        } else {
+            return false
+        }
+
+        let cloud = AwairCloud(token: token, send: send)
+        let samples = try await cloud.averages(of: try await findMonitor(cloud, token), from: from, to: to)
+        if isNew {
+            next.to = to
+        } else {
+            next.from = from
+            next.emptyWeeks = samples.isEmpty ? next.emptyWeeks + 1 : 0
+        }
+        series.merge(samples)
+        // The values first, so that the progress never promises more than there is.
+        try series.data.write(to: seriesFile, options: .atomic)
+        try JSONEncoder().encode(next).write(to: progressFile, options: .atomic)
+        progress = next
+        levels = AirLevels(series)
+        return true
+    }
+
+    private func findMonitor(_ cloud: AwairCloud, _ token: String) async throws -> AwairCloud.Monitor {
+        if let monitor, monitorToken == token { return monitor }
+        let monitors = try await cloud.monitors()
+        guard let found = monitors.first(where: { $0.deviceType == "awair-element" }) ?? monitors.first else { throw AwairCloudError.noMonitor }
+        monitor = found
+        monitorToken = token
+        return found
+    }
+}

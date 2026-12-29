@@ -3,97 +3,41 @@ import FeynmanCore
 import SwiftUI
 
 struct StatisticsView: View {
+    @State private var energy: EnergyTimeline
     @State private var model: TimelineModel
-    @State private var picksDate = false
     @Environment(\.scenePhase) private var scenePhase
 
     init(history: HistoryModel, span: StatisticsSpan = .day) {
-        _model = State(initialValue: TimelineModel(history: history, span: span))
+        let energy = EnergyTimeline(history: history)
+        _energy = State(initialValue: energy)
+        _model = State(initialValue: TimelineModel(energy, span: span))
     }
 
     var body: some View {
-        let history = model.history
+        let history = energy.history
         let statistics = history.statistics(for: model.period)
         VStack(alignment: .leading, spacing: 16) {
             Text("Statistics").font(.title2.bold())
-            VStack(spacing: 10) {
-                Picker("Period", selection: Binding { model.span } set: { if let span = $0 { model.show(span) } }) {
-                    ForEach(StatisticsSpan.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
-                }
-                .pickerStyle(.segmented)
-                navigation
-            }
-            .card()
-            UsageCard(model: model, statistics: statistics)
+            TimelineNavigation(model: model).card()
+            UsageCard(energy: energy, model: model, statistics: statistics)
             // A shorter page would jump, so a single day shows the whole history's highlights instead of none.
             let longer = statistics.completeDays > 1 ? statistics : history.wholeStatistics
             if longer.completeDays > 1 {
-                HighlightsView(statistics: longer, isWhole: statistics.completeDays <= 1) { model.show($0) }.card()
+                HighlightsView(statistics: longer, isWhole: statistics.completeDays <= 1) { model.show(.day, around: $0) }.card()
                 TypicalDayView(statistics: longer).card()
             }
             loadingNote
         }
         .onAppear { model.refresh() }
         .onChange(of: history.revision) { model.refresh() }
+        .onChange(of: energy.subject) { model.refresh() }
         .onChange(of: scenePhase) { if scenePhase == .active { model.wake() } }
         .task(id: scenePhase) { if scenePhase == .active { await history.followToday() } }
     }
 
-    private var navigation: some View {
-        HStack {
-            step(-1, "Earlier", "chevron.left")
-            Spacer()
-            Button { picksDate = true } label: {
-                Text(title).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .buttonStyle(.plain)
-            .popover(isPresented: $picksDate) { datePicker }
-            Spacer()
-            step(1, "Later", "chevron.right")
-        }
-    }
-
-    private var title: String {
-        if let span = model.span {
-            let middle = LocalDay(Date(timeIntervalSince1970: model.shown.middle))
-            let period = StatisticsPeriod(span, around: middle, available: model.history.available)
-            if Viewport(period.days) == model.shown { return period.title }
-        }
-        return model.shown.title
-    }
-
-    private func step(_ direction: Int, _ name: String, _ icon: String) -> some View {
-        Button { model.step(direction) } label: {
-            Image(systemName: icon).font(.headline).frame(width: 44, height: 36)
-        }
-        .disabled(!model.canStep(direction))
-        .accessibilityLabel(name)
-    }
-
-    private var datePicker: some View {
-        let available = model.history.available
-        let middle = LocalDay(Date(timeIntervalSince1970: model.settled.middle))
-        return DatePicker(
-            "Day",
-            selection: Binding {
-                min(max(middle, available.lowerBound), available.upperBound).date
-            } set: {
-                model.show(LocalDay($0))
-                picksDate = false
-            },
-            in: available.lowerBound.date...available.upperBound.date.addingTimeInterval(12 * 3600 - 1),
-            displayedComponents: .date
-        )
-        .datePickerStyle(.graphical).labelsHidden()
-        .environment(\.timeZone, LocalDay.calendar.timeZone)
-        .environment(\.calendar, LocalDay.calendar)
-        .padding().frame(width: 330)
-        .presentationCompactAdaptation(.popover)
-    }
-
     @ViewBuilder
     private var loadingNote: some View {
-        let history = model.history
+        let history = energy.history
         if history.isLoading {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -140,33 +84,34 @@ struct UsagePart: Identifiable {
 
 /// The total, its split, a chart and the key figures of one period.
 private struct UsageCard: View {
+    let energy: EnergyTimeline
     let model: TimelineModel
     /// Of the days where the timeline came to rest.
     let statistics: Statistics
 
     var body: some View {
         // Not the frame's own viewport: the text would then be laid out up to 120 times a second.
-        let visible = model.history.flows.hours.sum(from: model.shown.start, to: model.shown.end)
+        let visible = energy.history.flows.hours.sum(from: model.shown.start, to: model.shown.end)
         let amounts = visible.hours > 0 ? visible.amounts : nil
-        let total = amounts.map(model.subject.total)
+        let total = amounts.map(energy.subject.total)
         VStack(spacing: 20) {
-            Picker("Show", selection: Bindable(model).subject) {
+            Picker("Show", selection: Bindable(energy).subject) {
                 Text("House").tag(UsageSubject.house)
                 Text("Solar").tag(UsageSubject.solar)
             }
             .pickerStyle(.segmented)
             VStack(spacing: 6) {
-                Text(model.subject.title).font(.headline)
+                Text(energy.subject.title).font(.headline)
                 Text(Format.energy(total)).font(.title.bold()).monospacedDigit()
             }
             HStack(spacing: 0) {
-                ForEach(Array(model.subject.parts.enumerated()), id: \.element.id) { index, part in
+                ForEach(Array(energy.subject.parts.enumerated()), id: \.element.id) { index, part in
                     if index > 0 { Divider() }
                     split(part, amounts, total)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            TimelineSection(model: model)
+            EnergyChart(energy: energy, model: model)
             figures(amounts)
             ComparisonView(span: statistics.period.span, comparison: statistics.comparison)
         }
@@ -287,7 +232,8 @@ private func hourMarks(every hours: Int) -> some AxisContent {
 }
 
 /// The timeline with its legend and the values at the selected place.
-private struct TimelineSection: View {
+private struct EnergyChart: View {
+    let energy: EnergyTimeline
     let model: TimelineModel
     @AppStorage("showsBatteryLevel") private var showsBattery = true
 
@@ -306,7 +252,7 @@ private struct TimelineSection: View {
                 Text(selected?.title ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if let bar = selected?.bar {
-                    Button("Open") { model.open(bar) }.buttonStyle(.bordered).controlSize(.small)
+                    Button("Open") { model.show(detail.next, around: LocalDay(seconds: (bar.start + bar.end) / 2)) }.buttonStyle(.bordered).controlSize(.small)
                 }
             }
             .frame(height: 30)
@@ -315,7 +261,13 @@ private struct TimelineSection: View {
                 ChartLegend(items: powerItems(nil)).hidden()
                 ChartLegend(items: detail.isPower ? powerItems(selected) : barItems(selected))
             }
-            TimelineChart(model: model, showsBattery: showsBattery)
+            TimelineChart(model: model) { viewport, range in
+                EnergyDrawing(
+                    detail: Detail(span: viewport.span), viewport: viewport, step: ChartScale.fitting(range.upperBound * 0.999).step,
+                    flows: energy.history.flows, fine: energy.history.fine, subject: energy.subject,
+                    showsBattery: showsBattery, selection: model.selection
+                )
+            }
                 .accessibilityElement()
                 .accessibilityLabel("Energy timeline, \(model.shown.title)")
                 .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
@@ -325,14 +277,10 @@ private struct TimelineSection: View {
 
     private func selected(_ detail: Detail) -> Selected? {
         guard let time = model.selection, time >= model.shown.start, time <= model.shown.end else { return nil }
-        let flows = model.history.flows
         guard detail.isPower else {
-            return flows.bars(detail, in: model.shown).first { ($0.start..<$0.end).contains(time) }
-                .map { Selected(title: $0.title(detail), bar: $0) }
+            return energy.bar(at: time, in: model.shown).map { Selected(title: $0.title(detail), bar: $0) }
         }
-        let moment = Viewport(start: time, end: time + Viewport.shortest)
-        guard let point = flows.power(detail, in: moment, fine: model.history.fine).min(by: { abs($0.time - time) < abs($1.time - time) })
-        else { return nil }
+        guard let point = energy.point(at: time, detail) else { return nil }
         return Selected(title: Date(timeIntervalSince1970: point.time).text(.dateTime.weekday().day().month().hour().minute()), point: point)
     }
 
@@ -349,7 +297,7 @@ private struct TimelineSection: View {
     }
 
     private func barItems(_ selected: Selected?) -> [LegendItem] {
-        model.subject.parts.map { part in
+        energy.subject.parts.map { part in
             LegendItem(name: part.name, color: part.color, value: selected?.bar.map { Format.energy(part.value($0.sum.amounts)) })
         }
     }
@@ -436,46 +384,6 @@ private struct TypicalDayView: View {
     }
 }
 
-private extension StatisticsSpan {
-    var name: String {
-        switch self {
-        case .day: "Day"
-        case .week: "Week"
-        case .month: "Month"
-        case .year: "Year"
-        case .all: "All"
-        }
-    }
-}
-
-private extension StatisticsPeriod {
-    var title: String {
-        let first = days.lowerBound, last = days.upperBound
-        switch span {
-        case .day:
-            if first == LocalDay(.now) { return "Today" }
-            if first == LocalDay(.now).adding(-1) { return "Yesterday" }
-            return first.text(.dateTime.weekday().day().month().year())
-        case .week: return "\(first.text(.dateTime.day().month())) – \(last.text(.dateTime.day().month().year()))"
-        case .month: return first.text(.dateTime.month(.wide).year())
-        case .year: return first.text(.dateTime.year())
-        case .all: return "Since \(first.text(.dateTime.day().month().year()))"
-        }
-    }
-}
-
-private extension LocalDay {
-    func text(_ style: Date.FormatStyle) -> String { date.text(style) }
-}
-
-private extension Date {
-    func text(_ style: Date.FormatStyle) -> String {
-        var style = style
-        style.timeZone = LocalDay.calendar.timeZone
-        return formatted(style)
-    }
-}
-
 private extension FlowBar {
     func title(_ detail: Detail) -> String {
         switch detail {
@@ -486,14 +394,7 @@ private extension FlowBar {
     }
 }
 
-private extension Viewport {
-    var title: String {
-        let first = Date(timeIntervalSince1970: start), last = Date(timeIntervalSince1970: end)
-        let time = Date.FormatStyle.dateTime.hour().minute()
-        if span < 86400 * 1.5 {
-            return "\(first.text(.dateTime.weekday().day().month())), \(first.text(time)) – \(last.text(time))"
-        }
-        // Ending at midnight, a stretch doesn't include the next day.
-        return "\(first.text(.dateTime.day().month().year())) – \(last.addingTimeInterval(-60).text(.dateTime.day().month().year()))"
-    }
+private extension Detail {
+    /// What a tapped bar opens as.
+    var next: StatisticsSpan { self == .days ? .day : self == .weeks ? .week : .month }
 }

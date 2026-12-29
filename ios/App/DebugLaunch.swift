@@ -12,9 +12,34 @@ enum DebugLaunch {
 
     static var showsAir: Bool { environment["FEYNMAN_SHOW_AIR"] != nil }
 
-    static var statisticsSpan: StatisticsSpan? {
+    static var statisticsSpan: StatisticsSpan? { span("FEYNMAN_SHOW_STATISTICS") }
+
+    static var airSpan: StatisticsSpan? { span("FEYNMAN_SHOW_AIR") }
+
+    private static func span(_ name: String) -> StatisticsSpan? {
         let spans: [String: StatisticsSpan] = ["day": .day, "week": .week, "month": .month, "year": .year, "all": .all]
-        return environment["FEYNMAN_SHOW_STATISTICS"].flatMap { spans[$0] }
+        return environment[name].flatMap { spans[$0] }
+    }
+
+    /// Stands in for Awair's cloud, with made-up values for the last 400 days.
+    static let awairCloud: HTTPSend? = environment["FEYNMAN_AWAIR_CLOUD"] == nil ? nil : { request in
+        let url = request.url!
+        guard url.path.contains("air-data") else {
+            return (Data(#"{"devices":[{"deviceType":"awair-element","deviceId":1}]}"#.utf8), 200)
+        }
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func time(_ name: String) throws -> Double {
+            try Date(query.first { $0.name == name }?.value ?? "", strategy: .iso8601).timeIntervalSince1970
+        }
+        let first = max(try time("from"), Date.now.timeIntervalSince1970 - 400 * 86400)
+        let points = stride(from: (first / 900).rounded(.up) * 900, to: try time("to"), by: 900).map { time in
+            let day = sin(time / 86400 * 2 * .pi), slow = sin(time / 86400 / 9), noise = sin(time / 1700)
+            let values: [String: Double] = ["co2": 850 + 350 * day + 120 * slow + 60 * noise, "temp": 21.5 + day + slow, "humid": 48 + 6 * slow + 3 * day,
+                          "voc": 240 + 150 * day + 60 * noise, "pm25": 8 + 5 * slow + 3 * noise]
+            let sensors = values.map { #"{"comp":"\#($0)","value":\#($1)}"# }.joined(separator: ",")
+            return #"{"timestamp":"\#(Date(timeIntervalSince1970: time).ISO8601Format())","score":\#(85 - 8 * day),"sensors":[\#(sensors)]}"#
+        }
+        return (Data(#"{"data":[\#(points.joined(separator: ","))]}"#.utf8), 200)
     }
 
     static func seedHosts() {

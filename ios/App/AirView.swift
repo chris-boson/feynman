@@ -4,13 +4,24 @@ import SwiftUI
 struct AirView: View {
     let home: HomeModel
     @State private var model = AirModel()
+    @State private var history = AirHistoryModel()
+    @State private var showsSettings = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
             Group {
-                if let reading = model.reading {
-                    ScrollView { AirValues(reading: reading, error: model.error).padding() }
+                if model.reading != nil || history.levels.first != nil {
+                    ScrollView {
+                        VStack(spacing: 24) {
+                            // The past values are also there away from home.
+                            if let reading = model.reading {
+                                AirValues(reading: reading, error: model.error) { history.metric = $0 }
+                            }
+                            AirHistoryView(history: history, span: Self.firstSpan) { showsSettings = true }
+                        }
+                        .padding()
+                    }
                 } else if model.isSearching || !model.hasLooked {
                     ProgressView("Looking for your Awair…")
                 } else {
@@ -21,11 +32,25 @@ struct AirView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Air")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { Button("Settings", systemImage: "gearshape") { showsSettings = true } }
+            .sheet(isPresented: $showsSettings) { SettingsView(model: home) }
         }
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             await model.run { home.inverter?.isCurrent() == true ? home.hosts.inverter : nil }
         }
+        // Starts again after the settings, because the token may be new.
+        .task(id: scenePhase == .active && !showsSettings) {
+            if scenePhase == .active, !showsSettings { await history.run() }
+        }
+    }
+
+    private static var firstSpan: StatisticsSpan {
+        #if DEBUG
+        DebugLaunch.airSpan ?? .day
+        #else
+        .day
+        #endif
     }
 
     private var missing: some View {
@@ -42,13 +67,13 @@ struct AirView: View {
 private struct AirValues: View {
     let reading: Reading<AirReading>
     let error: String?
+    let choose: (AirMetric) -> Void
 
     private struct Value: Identifiable {
-        let name: String
-        let icon: String
-        let text: String
-        let rating: AirRating
-        var id: String { name }
+        let metric: AirMetric
+        let value: Double
+        var rating: AirRating { metric.rating(value) }
+        var id: AirMetric { metric }
     }
 
     var body: some View {
@@ -67,13 +92,15 @@ private struct AirValues: View {
             VStack(spacing: 14) {
                 ForEach(values) { value in
                     HStack {
-                        Image(systemName: value.icon).foregroundStyle(.secondary).frame(width: 28)
-                        Text(value.name)
+                        Image(systemName: value.metric.icon).foregroundStyle(.secondary).frame(width: 28)
+                        Text(value.metric.name)
                         Spacer()
-                        Text(value.text).fontWeight(.semibold).monospacedDigit()
+                        Text(value.metric.text(value.value)).fontWeight(.semibold).monospacedDigit()
                         Label(value.rating.name, systemImage: value.rating.icon)
                             .font(.caption).foregroundStyle(value.rating.color).frame(width: 64, alignment: .leading)
                     }
+                    .contentShape(.rect)
+                    .onTapGesture { choose(value.metric) }
                     .accessibilityElement(children: .combine)
                 }
             }
@@ -83,45 +110,14 @@ private struct AirValues: View {
     }
 
     private var values: [Value] {
-        let air = reading.state
-        return [
-            air.co2ppm.map { Value(name: "CO₂", icon: "wind", text: "\(Int($0)) ppm", rating: .co2($0)) },
-            air.temperatureC.map { Value(name: "Temperature", icon: "thermometer.medium", text: String(format: "%.1f °C", $0), rating: .temperature($0)) },
-            air.humidityPercent.map { Value(name: "Humidity", icon: "humidity", text: "\(Int($0.rounded())) %", rating: .humidity($0)) },
-            air.vocPpb.map { Value(name: "Chemicals (VOC)", icon: "flask", text: "\(Int($0)) ppb", rating: .voc($0)) },
-            air.fineDust.map { Value(name: "Fine dust (PM2.5)", icon: "aqi.low", text: "\(Int($0)) µg/m³", rating: .fineDust($0)) },
-        ].compactMap { $0 }
+        AirMetric.allCases.filter { $0 != .score }.compactMap { metric in
+            metric.value(in: reading.state).map { Value(metric: metric, value: $0) }
+        }
     }
 
     private var summary: String {
         guard let worst = values.max(by: { $0.rating < $1.rating }), worst.rating > .good else { return "The air is good" }
-        if worst.name == "CO₂" { return worst.rating == .poor ? "Time to open a window" : "Some fresh air would help" }
-        return "\(worst.name): \(worst.rating.name.lowercased())"
-    }
-}
-
-private extension AirRating {
-    var name: String {
-        switch self {
-        case .good: "Good"
-        case .fair: "Fair"
-        case .poor: "Poor"
-        }
-    }
-
-    var icon: String {
-        switch self {
-        case .good: "checkmark.circle.fill"
-        case .fair: "exclamationmark.circle.fill"
-        case .poor: "exclamationmark.triangle.fill"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .good: .green
-        case .fair: .orange
-        case .poor: .red
-        }
+        if worst.metric == .co2 { return worst.rating == .poor ? "Time to open a window" : "Some fresh air would help" }
+        return "\(worst.metric.name): \(worst.rating.name.lowercased())"
     }
 }

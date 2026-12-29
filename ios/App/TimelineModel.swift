@@ -8,8 +8,8 @@ import UIKit
 final class TimelineModel {
     /// Changes with every frame, so only the chart itself should read it.
     private(set) var viewport: Viewport
-    /// The top of the chart in kW or kWh.
-    private(set) var top = 1.0
+    /// The vertical axis from bottom to top.
+    private(set) var range = 0.0...1.0
     /// Follows the viewport ten times a second, for the numbers around the chart.
     private(set) var shown: Viewport
     /// Where the timeline last came to rest, for everything that takes longer to work out.
@@ -17,14 +17,13 @@ final class TimelineModel {
     /// The period that the picker marks; nil after a pinch.
     private(set) var span: StatisticsSpan?
     var selection: Double?
-    var subject = UsageSubject.house { didSet { changed() } }
 
-    @ObservationIgnored let history: HistoryModel
+    @ObservationIgnored let content: any TimelineContent
     @ObservationIgnored private let clock = FrameClock()
     @ObservationIgnored private var motion = Motion.none
     @ObservationIgnored private var isTouched = false
     @ObservationIgnored private var sinceShown = 0.0
-    @ObservationIgnored private var topUnit = ""
+    @ObservationIgnored private var unit = ""
     @ObservationIgnored private var today = LocalDay(.now)
 
     private enum Motion {
@@ -36,22 +35,21 @@ final class TimelineModel {
 
     private static let glideTime = 0.45
 
-    init(history: HistoryModel, span: StatisticsSpan) {
-        self.history = history
+    init(_ content: any TimelineContent, span: StatisticsSpan) {
+        self.content = content
         self.span = span
-        let period = StatisticsPeriod(span, around: LocalDay(.now), available: history.available)
-        viewport = Viewport(period.days)
+        let period = StatisticsPeriod(span, around: LocalDay(.now), available: content.available)
+        let viewport = Viewport(period.days)
+        self.viewport = viewport
         shown = viewport
         settled = viewport
         clock.onFrame = { [weak self] in self?.advance($0) ?? false }
     }
 
     var limits: ClosedRange<Double> {
-        let available = history.available
+        let available = content.available
         return available.lowerBound.start...available.upperBound.adding(1).start
     }
-
-    var detail: Detail { Detail(span: viewport.span) }
 
     // MARK: Fingers
 
@@ -78,14 +76,10 @@ final class TimelineModel {
         changed()
     }
 
-    /// Selects a place or a bar; a second tap lets go of it.
+    /// Selects a place; a second tap on it lets go.
     func tap(at share: Double) {
-        let time = viewport.time(at: share)
-        if !detail.isPower, let selection, let bar = bar(at: selection), bar == self.bar(at: time) {
-            self.selection = nil
-        } else {
-            selection = time
-        }
+        let place = content.place(at: viewport.time(at: share), in: viewport)
+        selection = place == selection ? nil : place
     }
 
     // MARK: Shortcuts
@@ -93,17 +87,11 @@ final class TimelineModel {
     func show(_ span: StatisticsSpan) {
         let now = Date.now.timeIntervalSince1970
         let anchor = selectionInView ?? ((viewport.start...viewport.end).contains(now) ? now : viewport.middle)
-        glide(to: StatisticsPeriod(span, around: day(at: anchor), available: history.available))
+        glide(to: StatisticsPeriod(span, around: LocalDay(seconds: anchor), available: content.available))
     }
 
-    func show(_ day: LocalDay) {
-        glide(to: StatisticsPeriod(.day, around: day, available: history.available))
-    }
-
-    /// Zooms to one bar.
-    func open(_ bar: FlowBar) {
-        let span: StatisticsSpan = detail == .days ? .day : detail == .weeks ? .week : .month
-        glide(to: StatisticsPeriod(span, around: day(at: (bar.start + bar.end) / 2), available: history.available))
+    func show(_ span: StatisticsSpan, around day: LocalDay) {
+        glide(to: StatisticsPeriod(span, around: day, available: content.available))
     }
 
     func canStep(_ direction: Int) -> Bool {
@@ -113,10 +101,10 @@ final class TimelineModel {
     /// Goes to the next calendar period, or on by one width if none is chosen.
     func step(_ direction: Int) {
         guard let span else { return glide(to: viewport.moved(by: Double(direction) * viewport.span, in: limits)) }
-        let period = StatisticsPeriod(span, around: day(at: viewport.start + 1), available: history.available)
+        let period = StatisticsPeriod(span, around: LocalDay(seconds: viewport.start + 1), available: content.available)
         // After some dragging, the period at the left edge began earlier and is the first one back.
         if direction < 0, period.days.lowerBound.start < viewport.start - 1 { return glide(to: period) }
-        if let next = period.shifted(by: direction, available: history.available) { glide(to: next) }
+        if let next = period.shifted(by: direction, available: content.available) { glide(to: next) }
     }
 
     private func glide(to period: StatisticsPeriod) {
@@ -139,26 +127,22 @@ final class TimelineModel {
 
     var period: StatisticsPeriod {
         if let span {
-            let period = StatisticsPeriod(span, around: day(at: settled.middle), available: history.available)
+            let period = StatisticsPeriod(span, around: LocalDay(seconds: settled.middle), available: content.available)
             if Viewport(period.days) == settled { return period }
         }
         return StatisticsPeriod(settled)
     }
 
-    func bar(at time: Double) -> FlowBar? {
-        history.flows.bars(detail, in: viewport).first { ($0.start..<$0.end).contains(time) }
-    }
-
-    /// New values arrived.
+    /// There is something else to show.
     func refresh() {
-        if span == .all { viewport = Viewport(history.available) }
+        if span == .all { viewport = Viewport(content.available) }
         changed()
     }
 
     /// Someone who opens the app the next morning wants to see that day.
     func wake() {
         let now = LocalDay(.now)
-        if today != now, viewport == Viewport(today...today) { show(now) }
+        if today != now, viewport == Viewport(today...today) { show(.day, around: now) }
         today = now
     }
 
@@ -166,13 +150,8 @@ final class TimelineModel {
 
     private var selectionInView: Double? { selection.flatMap { (viewport.start...viewport.end).contains($0) ? $0 : nil } }
 
-    private func day(at time: Double) -> LocalDay { LocalDay(Date(timeIntervalSince1970: time)) }
-
     private func changed() {
-        if detail == .tenMinutes {
-            // A day more on each side, so that it is there before it comes into view.
-            history.loadClosely(day(at: viewport.start).adding(-1)...day(at: viewport.end).adding(1))
-        }
+        content.prepare(viewport)
         clock.start()
     }
 
@@ -193,7 +172,7 @@ final class TimelineModel {
             changed()
         }
 
-        let isScaled = adjustTop(seconds)
+        let isScaled = adjustRange(seconds)
         sinceShown += seconds
         if case .none = motion, isScaled {
             shown = viewport
@@ -208,24 +187,23 @@ final class TimelineModel {
         return true
     }
 
-    /// Lets the scale follow the highest visible value. Returns true once it is there.
-    private func adjustTop(_ seconds: Double) -> Bool {
-        let detail = detail
-        let unit = detail.isPower ? "power" : "\(detail) \(subject)"
-        let highest = detail.isPower
-            ? history.flows.power(detail, in: viewport, fine: history.fine).map { Double($0.watts?.sum() ?? 0) }.max()
-            : history.flows.bars(detail, in: viewport).map { subject.total($0.sum.amounts) }.max()
-        let target = ChartScale.fitting((highest ?? 0) / 1000).top
-        // Kilowatts can't turn into kilowatt-hours, and the sum of a day can't into that of a month.
-        if unit != topUnit || UIAccessibility.isReduceMotionEnabled {
-            topUnit = unit
-            top = target
-        } else if abs(top - target) > target * 0.002 {
-            top += (target - top) * (1 - exp(-seconds / 0.1))
-            return false
-        } else if top != target {
-            top = target
+    /// Lets the axis follow the visible values. Returns true once it fits them.
+    private func adjustRange(_ seconds: Double) -> Bool {
+        let scale = content.scale(viewport)
+        let target = scale.range
+        guard scale.unit == unit, !UIAccessibility.isReduceMotionEnabled else {
+            unit = scale.unit
+            range = target
+            return true
         }
-        return true
+        let left = max(abs(target.lowerBound - range.lowerBound), abs(target.upperBound - range.upperBound))
+        if left <= (target.upperBound - target.lowerBound) * 0.002 {
+            if range != target { range = target }
+            return true
+        }
+        let share = 1 - exp(-seconds / 0.1)
+        let low = range.lowerBound + (target.lowerBound - range.lowerBound) * share
+        range = low...max(low, range.upperBound + (target.upperBound - range.upperBound) * share)
+        return false
     }
 }
