@@ -10,7 +10,8 @@ struct SmallEnergyView: View {
                 HStack(spacing: 8) {
                     BatteryRing(state: reading.state).frame(width: 48, height: 48)
                     VStack(alignment: .leading, spacing: 2) {
-                        ReadingAge(entry: entry, reading: reading)
+                        // Leaves room for the refresh button.
+                        ReadingAge(entry: entry, reading: reading).padding(.trailing, 16)
                         BatteryPower(state: reading.state)
                         if entry.showsRod { WaterTemperature(rod: entry.rod) }
                     }
@@ -22,6 +23,9 @@ struct SmallEnergyView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .opacity(entry.isStale ? 0.85 : 1)
+            .overlay(alignment: .topTrailing) {
+                RefreshButton { RefreshIcon().frame(width: 44, height: 44, alignment: .topTrailing) }
+            }
         } else {
             NoReadingView(entry: entry)
         }
@@ -35,9 +39,16 @@ struct MediumEnergyView: View {
         if let reading = entry.reading {
             let now = EnergyNow(inverter: reading.state, rodW: nil)
             HStack(spacing: 20) {
-                VStack(spacing: 8) {
+                VStack(spacing: 0) {
                     BatteryRing(state: reading.state).frame(width: 78, height: 78)
-                    ReadingAge(entry: entry, reading: reading)
+                    RefreshButton {
+                        HStack(spacing: 5) {
+                            ReadingAge(entry: entry, reading: reading)
+                            RefreshIcon()
+                        }
+                        .frame(width: 78, height: 36)
+                    }
+                    .accessibilityHint("Read at \(reading.at.formatted(date: .omitted, time: .shortened))")
                 }
                 VStack(spacing: 6) {
                     PowerRow(icon: "sun.max.fill", color: .orange, name: "Solar", watts: reading.state.solarW)
@@ -167,7 +178,7 @@ private struct PowerRow: View {
             Image(systemName: icon).foregroundStyle(color).frame(width: 18)
             Text(name).foregroundStyle(.primary.opacity(0.8))
             Spacer(minLength: 2)
-            Text(Format.power(watts)).fontWeight(.semibold).monospacedDigit().layoutPriority(1)
+            Text(Format.power(watts)).fontWeight(.semibold).monospacedDigit().layoutPriority(1).invalidatableContent()
         }
         .font(font).lineLimit(1).minimumScaleFactor(0.7)
         .accessibilityElement(children: .combine)
@@ -185,6 +196,8 @@ private struct ReadingAge: View {
             Text(reading.at, format: isToday ? .dateTime.hour().minute() : .dateTime.day().month())
         }
         .font(.caption2).foregroundStyle(.primary.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8)
+        // Dims until the new values are there, so that a tap on refresh shows.
+        .invalidatableContent()
     }
 
     private var isToday: Bool { Calendar.current.isDate(reading.at, inSameDayAs: entry.date) }
@@ -197,6 +210,9 @@ struct NoReadingView: View {
         VStack(spacing: 6) {
             Image(systemName: entry.isConfigured ? "wifi.exclamationmark" : "sun.max").font(.title2)
             Text(entry.isConfigured ? "Inverter not reachable" : "Open Feynman to connect").font(.caption)
+            if entry.isConfigured {
+                RefreshButton { RefreshIcon().frame(width: 44, height: 32) }
+            }
         }
         .multilineTextAlignment(.center).foregroundStyle(.primary.opacity(0.8))
         .frame(maxWidth: .infinity, maxHeight: .infinity)

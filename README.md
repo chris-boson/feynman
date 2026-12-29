@@ -28,7 +28,7 @@ The statistics below the live values come from the inverter's own five-minute lo
 
 The Blinds tab controls slatted blinds through a Warema WMS WebControl pro hub. It appears when the config copy in `ios/App/` has a `"warema": { "host": "…" }` block under `"devices"`, or when you enter the address in the settings. A blind moves only when you tap a button.
 
-With a free Apple account the app stops opening after 7 days and has to be installed again. iOS decides when the widget refreshes, usually every 15 to 60 minutes, so it shows the time of its values.
+With a free Apple account the app stops opening after 7 days and has to be installed again. iOS decides when the widget refreshes, usually every 15 to 60 minutes, so it shows the time of its values and has a refresh button.
 
 `swift test --package-path ios/FeynmanCore` runs the tests. The `iOS app` workflow also builds the app and runs it against simulated devices.
 
