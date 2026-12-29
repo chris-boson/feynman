@@ -28,12 +28,11 @@ final class HeatingRodSearchTests: XCTestCase {
     }
 
     func testAsksOnlyTheHomeNetwork() {
-        let all = HeatingRodSearch.candidates(rod: "192.0.2.11", inverter: "192.0.2.10")
+        let all = HomeNetworkSearch.candidates(near: "192.0.2.10")
         XCTAssertEqual(all.count, 254)
         XCTAssertEqual(all.last, "192.0.2.254")
-        XCTAssertEqual(HeatingRodSearch.candidates(rod: "192.0.2.11", inverter: "inverter.local").first, "192.0.2.1")
-        XCTAssertEqual(HeatingRodSearch.candidates(rod: "192.0.2.11:8099", inverter: "192.0.2.10:8099").first, "192.0.2.1:8099")
-        XCTAssertEqual(HeatingRodSearch.candidates(rod: "rod.local", inverter: "inverter.local"), [])
+        XCTAssertEqual(HomeNetworkSearch.candidates(near: "192.0.2.10:8099", port: ":8099").first, "192.0.2.1:8099")
+        XCTAssertEqual(HomeNetworkSearch.candidates(near: "inverter.local"), [])
     }
 
     func testRemembersTheNewAddress() async throws {

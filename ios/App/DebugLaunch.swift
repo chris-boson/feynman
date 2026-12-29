@@ -10,6 +10,8 @@ enum DebugLaunch {
 
     static var showsBlinds: Bool { environment["FEYNMAN_SHOW_BLINDS"] != nil }
 
+    static var showsAir: Bool { environment["FEYNMAN_SHOW_AIR"] != nil }
+
     static var statisticsSpan: StatisticsSpan? {
         let spans: [String: StatisticsSpan] = ["day": .day, "week": .week, "month": .month, "year": .year, "all": .all]
         return environment["FEYNMAN_SHOW_STATISTICS"].flatMap { spans[$0] }

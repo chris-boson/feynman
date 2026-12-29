@@ -58,6 +58,12 @@ public struct SharedStore {
         defaults.set(addresses, forKey: "prefilledHosts")
     }
 
+    /// Found by the app itself, so it isn't part of the settings.
+    public var airHost: String {
+        get { defaults.string(forKey: "airHost") ?? "" }
+        nonmutating set { defaults.set(newValue, forKey: "airHost") }
+    }
+
     func rodMoved(to host: String) { defaults.set(host, forKey: "heatingRodHost") }
 
     func beginRodSearch(at now: Date) -> Bool {

@@ -112,6 +112,8 @@ function handle(path, body, session) {
   switch (path) {
     case '/commonCommand':
       return hub(body)
+    case '/air-data/latest':
+      return { timestamp: new Date().toISOString(), score: 84, dew_point: 9.1, temp: 21.6, humid: 44.8, co2: 1180, voc: 150, pm25: 4 }
     case '/data.jsn':
       return { device: 'AC ELWA-E', power: 600, temp1: 595 }
     case '/api/v1/auth/start': {
