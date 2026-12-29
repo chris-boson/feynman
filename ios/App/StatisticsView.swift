@@ -319,16 +319,14 @@ private struct ChartLegend: View {
 }
 
 /// Hours from 0 to 24, each centered under its tick.
-private struct HourMarks: AxisContent {
-    let every: Int
-
-    var body: some AxisContent {
-        AxisMarks(values: Array(stride(from: 0, through: 24, by: every))) { value in
-            AxisTick()
-            // Otherwise the 24 at the edge is dropped.
-            AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
-                if let hour = value.as(Int.self) { Text("\(hour)") }
-            }
+@AxisContentBuilder
+private func hourMarks(every hours: Int) -> some AxisContent {
+    AxisMarks(values: Array(stride(from: 0, through: 24, by: hours))) { value in
+        // The default length runs through a centered label.
+        AxisTick(length: 4)
+        // Otherwise the 24 at the edge is dropped.
+        AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+            if let hour = value.as(Int.self) { Text("\(hour)") }
         }
     }
 }
@@ -406,7 +404,7 @@ private struct DayChart: View {
         .chartLegend(.hidden)
         .chartXScale(domain: 0...24)
         .chartYScale(domain: 0...top)
-        .chartXAxis { HourMarks(every: 3) }
+        .chartXAxis { hourMarks(every: 3) }
         .chartYAxis {
             AxisMarks(position: .leading, values: Array(stride(from: 0, through: top, by: step))) {
                 AxisGridLine()
@@ -553,7 +551,7 @@ private struct TypicalDayView: View {
             }
             .chartForegroundStyleScale(["House": Color.primary, "Solar": Color.fedIn])
             .chartXScale(domain: 0...24)
-            .chartXAxis { HourMarks(every: 6) }
+            .chartXAxis { hourMarks(every: 6) }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
             .chartYAxisLabel("kW")
             .frame(height: 160)
