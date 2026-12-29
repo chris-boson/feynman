@@ -7,7 +7,7 @@ public enum AwairCloudError: Error, Equatable, LocalizedError {
         switch self {
         case .wrongToken: "Awair didn't accept the token. Check it in the settings."
         case .dailyLimit: "Awair allows only so many requests a day. The rest follows tomorrow."
-        case .noMonitor: "There is no Awair in the account of this token."
+        case .noMonitor: "The Awair in your home isn't in the account of this token."
         case .unreachable: "Awair's cloud can't be reached. Are you online?"
         case .unexpected(let status): "Awair's cloud answered with error \(status)."
         }
@@ -26,6 +26,7 @@ public struct AwairCloud: Sendable {
     public struct Monitor: Decodable, Sendable {
         let deviceType: String
         let deviceId: Int
+        var name: String { "\(deviceType)_\(deviceId)" }
     }
 
     /// The longest stretch that one request may ask for.

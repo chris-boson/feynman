@@ -11,6 +11,8 @@ final class AirModel {
     private(set) var hasLooked = false
 
     @ObservationIgnored private var store = SharedStore.shared
+    /// The address whose monitor's name is known.
+    @ObservationIgnored private var identified = ""
     @ObservationIgnored private var searchedAt = Date.distantPast
 
     /// Reads the monitor until its task is cancelled.
@@ -34,8 +36,13 @@ final class AirModel {
     private func refresh() async {
         guard !store.airHost.isEmpty else { return }
         do {
-            reading = Reading(state: try await AwairClient(host: store.airHost).fetch(), at: .now)
+            let host = store.airHost
+            reading = Reading(state: try await AwairClient(host: host).fetch(), at: .now)
             error = nil
+            if identified != host, let monitor = try? await AwairClient(host: host).fetchMonitor() {
+                store.airMonitor = monitor
+                identified = host
+            }
         } catch is CancellationError {
         } catch {
             if reading?.isCurrent() != true { self.error = error.localizedDescription }

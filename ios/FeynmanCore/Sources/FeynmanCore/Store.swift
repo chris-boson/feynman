@@ -64,6 +64,12 @@ public struct SharedStore {
         nonmutating set { defaults.set(newValue, forKey: "airHost") }
     }
 
+    /// Which of the owner's monitors it is.
+    public var airMonitor: String {
+        get { defaults.string(forKey: "airMonitor") ?? "" }
+        nonmutating set { defaults.set(newValue, forKey: "airMonitor") }
+    }
+
     /// Opens the past values in Awair's cloud. Only kept in the keychain.
     public var airToken: String { readSecret("feynman.awair") }
 

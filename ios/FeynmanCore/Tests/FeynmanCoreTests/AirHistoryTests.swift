@@ -11,7 +11,9 @@ private func answer(from: Double, to: Double, co2: Double = 800) -> String {
     return #"{"data":[\#(points.joined(separator: ","))]}"#
 }
 
-private let devices = #"{"devices":[{"name":"x","deviceType":"awair-element","deviceId":1234,"macAddress":"x"}]}"#
+private let devices = #"""
+{"devices":[{"name":"x","deviceType":"awair-element","deviceId":99},{"name":"y","deviceType":"awair-element","deviceId":1234}]}
+"""#
 
 /// Awair's cloud with a monitor that was set up at a given time.
 private final class Cloud: @unchecked Sendable {
@@ -41,7 +43,7 @@ final class AwairCloudTests: XCTestCase {
     func testReadsAverages() async throws {
         let cloud = Cloud(first: 0)
         let client = AwairCloud(token: "secret") { cloud.send($0) }
-        let monitor = try await client.monitors()[0]
+        let monitor = try await client.monitors()[1]
         let samples = try await client.averages(of: monitor, from: noon - 3600, to: noon)
         XCTAssertEqual(samples.count, 4)
         XCTAssertEqual(samples[0].time, noon - 3600)
@@ -110,8 +112,8 @@ final class AirHistoryTests: XCTestCase {
     override func setUp() { directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) }
     override func tearDown() { try? FileManager.default.removeItem(at: directory) }
 
-    private func history(_ cloud: Cloud, now: Double = noon) throws -> AirHistory {
-        try AirHistory(directory: directory, now: { Date(timeIntervalSince1970: now) }, send: { cloud.send($0) })
+    private func history(_ cloud: Cloud, monitor: String = "awair-element_1234", now: Double = noon) throws -> AirHistory {
+        try AirHistory(directory: directory, monitor: monitor, now: { Date(timeIntervalSince1970: now) }, send: { cloud.send($0) })
     }
 
     func testLoadsBackToTheFirstValueAndContinuesLater() async throws {
@@ -141,6 +143,20 @@ final class AirHistoryTests: XCTestCase {
         XCTAssertEqual(cloud.requests.count, 10)
         let first = await history.levels.first
         XCTAssertEqual(first!, noon - 14 * 86400, accuracy: 900)
+    }
+
+    func testReadsOnlyTheMonitorThatTheAppShows() async throws {
+        let cloud = Cloud(first: noon - 86400)
+        _ = try await history(cloud).loadMore(token: "secret")
+        XCTAssertTrue(cloud.requests[0].url!.path.contains("/awair-element/1234/"))
+        let other = try history(cloud, monitor: "awair-element_99")
+        // Nothing is taken over from the first one.
+        let first = await other.levels.first
+        XCTAssertNil(first)
+        do {
+            _ = try await history(cloud, monitor: "awair-element_5").loadMore(token: "secret")
+            XCTFail("took another monitor")
+        } catch { XCTAssertEqual(error as? AwairCloudError, .noMonitor) }
     }
 
     func testStopsAtTheDailyLimitWithoutLosingAnything() async throws {

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Awair's past values, copied to the phone week by week so that they can be browsed.
+/// One monitor's past values, copied to the phone week by week so that they can be browsed.
 public actor AirHistory {
     private struct Progress: Codable {
         /// Everything between these two was asked for.
@@ -13,6 +13,7 @@ public actor AirHistory {
     private static let mostEmptyWeeks = 8
 
     private let directory: URL
+    private let monitorName: String
     private let now: @Sendable () -> Date
     private let send: HTTPSend
     private var series: AirSeries
@@ -24,7 +25,10 @@ public actor AirHistory {
     private var seriesFile: URL { directory.appending(path: "quarters-1.bin") }
     private var progressFile: URL { directory.appending(path: "progress.json") }
 
-    public init(directory: URL, now: @escaping @Sendable () -> Date = { .now }, send: @escaping HTTPSend = HTTP.live) throws {
+    /// - Parameter monitor: its name as the monitor itself reports it. An account can have several.
+    public init(directory: URL, monitor: String, now: @escaping @Sendable () -> Date = { .now }, send: @escaping HTTPSend = HTTP.live) throws {
+        let directory = directory.appending(path: monitor)
+        monitorName = monitor
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         self.directory = directory
         self.now = now
@@ -83,8 +87,7 @@ public actor AirHistory {
 
     private func findMonitor(_ cloud: AwairCloud, _ token: String) async throws -> AwairCloud.Monitor {
         if let monitor, monitorToken == token { return monitor }
-        let monitors = try await cloud.monitors()
-        guard let found = monitors.first(where: { $0.deviceType == "awair-element" }) ?? monitors.first else { throw AwairCloudError.noMonitor }
+        guard let found = try await cloud.monitors().first(where: { $0.name == monitorName }) else { throw AwairCloudError.noMonitor }
         monitor = found
         monitorToken = token
         return found

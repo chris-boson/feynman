@@ -58,6 +58,18 @@ public struct AwairClient: Sendable {
         return reading
     }
 
+    /// The name that the cloud also knows this monitor by, such as "awair-element_1234".
+    public func fetchMonitor() async throws -> String {
+        struct Config: Decodable {
+            let monitor: String
+            enum CodingKeys: String, CodingKey { case monitor = "device_uuid" }
+        }
+        let request = URLRequest(url: try HTTP.url(host: host, path: "/settings/config/data"), timeoutInterval: timeout)
+        let monitor = try HTTP.decode(Config.self, from: await HTTP.load(request, using: send)).monitor
+        guard monitor.wholeMatch(of: /[A-Za-z0-9_-]+/) != nil else { throw DeviceError.unexpectedResponse }
+        return monitor
+    }
+
     public static func find(near host: String, timeout: TimeInterval = 3, send: @escaping HTTPSend = HTTP.live) async -> String? {
         await HomeNetworkSearch.find(near: host, port: HomeNetworkSearch.port(of: host)) { candidate in
             (try? await AwairClient(host: candidate, timeout: timeout, send: send).fetch()) != nil

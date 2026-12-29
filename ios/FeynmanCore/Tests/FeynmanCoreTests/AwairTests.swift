@@ -10,6 +10,18 @@ final class AwairTests: XCTestCase {
         XCTAssertEqual(reading, AirReading(score: 92, temperatureC: 21.6, humidityPercent: 45.2, co2ppm: 612, vocPpb: 150, fineDust: 4))
     }
 
+    func testKnowsWhichMonitorItIs() async throws {
+        let fake = FakeDevice(["/settings/config/data": [(200, #"{"device_uuid":"awair-element_1234","wifi_mac":"x","ssid":"x"}"#)]])
+        let monitor = try await AwairClient(host: "awair", send: fake.send).fetchMonitor()
+        XCTAssertEqual(monitor, "awair-element_1234")
+    }
+
+    func testRefusesAStrangeMonitorName() async {
+        // The name becomes part of a path.
+        let fake = FakeDevice(["/settings/config/data": [(200, #"{"device_uuid":"../x"}"#)]])
+        await assertThrows(.unexpectedResponse) { _ = try await AwairClient(host: "x", send: fake.send).fetchMonitor() }
+    }
+
     func testRejectsOtherDevices() async {
         let fake = FakeDevice(["/air-data/latest": [(200, #"{"status":"ok"}"#)]])
         await assertThrows(.unexpectedResponse) { _ = try await AwairClient(host: "x", send: fake.send).fetch() }

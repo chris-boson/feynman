@@ -13,7 +13,8 @@ final class AirHistoryModel: TimelineContent {
     /// Counts up whenever there is something new to draw.
     private(set) var revision = 0
 
-    @ObservationIgnored private let history: AirHistory?
+    @ObservationIgnored private var history: (monitor: String, values: AirHistory)?
+    @ObservationIgnored private let send: HTTPSend
     @ObservationIgnored private let isSimulated: Bool
 
     init() {
@@ -24,7 +25,7 @@ final class AirHistoryModel: TimelineContent {
         let send = HTTP.live
         isSimulated = false
         #endif
-        history = try? AirHistory(directory: .applicationSupportDirectory.appending(path: "air-values"), send: send)
+        self.send = send
         hasToken = isSimulated || !SharedStore.shared.airToken.isEmpty
     }
 
@@ -49,12 +50,16 @@ final class AirHistoryModel: TimelineContent {
 
     /// Copies the past values week by week, new ones first, until its task is cancelled.
     func run() async {
-        guard let history else { return }
-        await refresh(history)
         while !Task.isCancelled {
             let token = SharedStore.shared.airToken
             hasToken = isSimulated || !token.isEmpty
             guard hasToken else { return }
+            guard let history = open() else {
+                error = "Open this tab once on your home Wi-Fi, so that the app knows which Awair it is."
+                try? await Task.sleep(for: .seconds(1))
+                continue
+            }
+            await refresh(history)
             var pause = Duration.seconds(1)
             do {
                 isLoading = true
@@ -71,6 +76,17 @@ final class AirHistoryModel: TimelineContent {
             await refresh(history)
             try? await Task.sleep(for: pause)
         }
+    }
+
+    /// The values of the monitor in this home.
+    private func open() -> AirHistory? {
+        let monitor = isSimulated ? "awair-element_1" : SharedStore.shared.airMonitor
+        guard !monitor.isEmpty else { return nil }
+        if let history, history.monitor == monitor { return history.values }
+        let values = try? AirHistory(directory: .applicationSupportDirectory.appending(path: "air-values"), monitor: monitor, send: send)
+        history = values.map { (monitor, $0) }
+        levels = AirLevels()
+        return values
     }
 
     private func refresh(_ history: AirHistory) async {
