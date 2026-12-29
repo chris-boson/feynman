@@ -18,7 +18,7 @@ enum DebugLaunch {
     static func seedHosts() {
         guard let host = environment["FEYNMAN_DEVICE_HOST"] else { return }
         SharedStore.shared.save(
-            DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: host, blinds: host)
+            DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: environment["FEYNMAN_ROD_HOST"] ?? host, blinds: host)
         )
     }
 }

@@ -40,7 +40,11 @@ struct EnergyEntry: TimelineEntry {
         await client.logOut()
         let reading = Reading(state: state, at: .now)
         store.remember(reading)
-        let rod = await rodState
+        var rod = await rodState
+        // iOS gives a widget only about half a minute.
+        if rod == nil, showsRod, let host = await store.searchRod(timeout: 2) {
+            rod = try? await HeatingRodClient(host: host).fetchState()
+        }
         if let rod { store.remember(rod) }
         return EnergyEntry(date: .now, reading: reading, rod: rod, isStale: false, isConfigured: true, showsRod: showsRod)
     }

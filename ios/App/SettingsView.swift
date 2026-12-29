@@ -23,8 +23,12 @@ struct SettingsView: View {
                 } footer: {
                     Text("The app only reads from the inverter and heating rod. The password stays in this iPhone's keychain.")
                 }
-                Section("Heating rod (optional)") {
+                Section {
                     address("Address", text: $hosts.heatingRod)
+                } header: {
+                    Text("Heating rod (optional)")
+                } footer: {
+                    Text("If the router gives it a new address, the app finds it by itself.")
                 }
                 Section {
                     address("Address", text: $hosts.blinds)

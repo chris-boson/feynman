@@ -58,6 +58,15 @@ public struct SharedStore {
         defaults.set(addresses, forKey: "prefilledHosts")
     }
 
+    func rodMoved(to host: String) { defaults.set(host, forKey: "heatingRodHost") }
+
+    func beginRodSearch(at now: Date) -> Bool {
+        let last = defaults.object(forKey: "lastRodSearch") as? Date ?? .distantPast
+        guard abs(now.timeIntervalSince(last)) > 600 else { return false }
+        defaults.set(now, forKey: "lastRodSearch")
+        return true
+    }
+
     public var lastInverter: Reading<InverterState>? {
         defaults.data(forKey: "lastInverter").flatMap { try? JSONDecoder().decode(Reading<InverterState>.self, from: $0) }
     }

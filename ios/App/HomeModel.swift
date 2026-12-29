@@ -16,6 +16,7 @@ final class HomeModel {
     @ObservationIgnored private var heatingRod: HeatingRodClient?
     // Results of requests sent before the settings changed must not be shown.
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var isSearchingRod = false
 
     @ObservationIgnored private(set) lazy var history = HistoryModel { [weak self] first, last in
         guard let client = await self?.kostal else { throw CancellationError() }
@@ -97,8 +98,24 @@ final class HomeModel {
         } catch is CancellationError {
         } catch {
             guard started == generation, rod?.isCurrent() != true else { return }
-            rodError = error.localizedDescription
+            if !isSearchingRod { rodError = error.localizedDescription }
+            // Only an answer from the inverter shows that the phone is at home.
+            if inverter?.isCurrent() == true { Task { await searchRod() } }
         }
+    }
+
+    private func searchRod() async {
+        guard !isSearchingRod else { return }
+        isSearchingRod = true
+        defer { isSearchingRod = false }
+        let started = generation
+        // The widget may have found it already.
+        if store.hosts.heatingRod == hosts.heatingRod { _ = await store.searchRod() }
+        let found = store.hosts
+        guard started == generation, found.heatingRod != hosts.heatingRod else { return }
+        hosts = found
+        heatingRod = Self.rodClient(found)
+        await refreshRod()
     }
 
     private static func rodClient(_ hosts: DeviceHosts) -> HeatingRodClient? {
