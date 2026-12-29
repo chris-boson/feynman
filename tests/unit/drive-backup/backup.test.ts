@@ -1,0 +1,375 @@
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
+import { runInNewContext } from 'vm'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+const source = readFileSync(
+  resolve(__dirname, '../../../drive-backup/Code.js'),
+  'utf8'
+)
+const QUARTER = 900_000
+const DAY = 86_400_000
+const start = Date.UTC(2026, 11, 29, 20)
+
+type Request = { method?: string; payload?: string; url: string }
+type Script = {
+  setup(): void
+  runDaily(): void
+  doPost(event: unknown): string
+}
+type DriveFile = {
+  id: string
+  name: string
+  parent?: string
+  text: string
+  trashed: boolean
+}
+
+/** A Google account with a Drive, and an Awair cloud with some past values. */
+function world() {
+  const files: DriveFile[] = []
+  const properties = new Map<string, string>()
+  const triggers: string[] = []
+  const awairRequests: { from: number; to: number }[] = []
+  const state = {
+    now: start,
+    awairSince: start - 40 * DAY,
+    awairUntil: Infinity,
+    awairStatus: 200,
+    uploadStatus: 200,
+  }
+
+  const answer = (status: number, body: unknown) => ({
+    getResponseCode: () => status,
+    getContentText: () =>
+      typeof body === 'string' ? body : JSON.stringify(body),
+  })
+
+  function awair(url: URL) {
+    if (state.awairStatus !== 200) return answer(state.awairStatus, {})
+    if (url.pathname.endsWith('/devices'))
+      return answer(200, {
+        devices: [{ deviceType: 'awair-element', deviceId: 7 }],
+      })
+    const from = Date.parse(url.searchParams.get('from')!)
+    const to = Date.parse(url.searchParams.get('to')!)
+    awairRequests.push({ from, to })
+    if (to - from > 7 * DAY) return answer(400, {})
+    const data = []
+    for (
+      let t = Math.ceil(from / QUARTER) * QUARTER;
+      t < Math.min(to, state.now);
+      t += QUARTER
+    )
+      if (t >= state.awairSince && t < state.awairUntil)
+        data.push({
+          timestamp: new Date(t).toISOString(),
+          score: 90,
+          sensors: [
+            { comp: 'co2', value: 612.5 },
+            { comp: 'temp', value: 21.3 },
+          ],
+        })
+    return answer(200, { data })
+  }
+
+  function drive(url: URL, { method = 'get', payload = '' }: Request) {
+    const id = url.pathname.split('/files/')[1]
+    const file = files.find((f) => f.id === id)
+    if (method === 'post') {
+      const { name, parents } = JSON.parse(payload)
+      const created = {
+        id: `f${files.length}`,
+        name,
+        parent: parents?.[0],
+        text: '',
+        trashed: false,
+      }
+      files.push(created)
+      return answer(200, { id: created.id })
+    }
+    if (method === 'patch') {
+      if (state.uploadStatus !== 200) return answer(state.uploadStatus, {})
+      file!.text = payload
+      return answer(200, { id })
+    }
+    if (!file) return answer(404, {})
+    return url.searchParams.get('alt') === 'media'
+      ? answer(200, file.text)
+      : answer(200, { id, trashed: file.trashed })
+  }
+
+  class FakeDate extends Date {
+    constructor(value?: number | string) {
+      super(value ?? state.now)
+    }
+    static now() {
+      return state.now
+    }
+  }
+
+  const context = {
+    Date: FakeDate,
+    console: { log() {} },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (name: string) => properties.get(name) ?? null,
+        setProperty: (name: string, value: string) =>
+          properties.set(name, value),
+      }),
+    },
+    LockService: {
+      getScriptLock: () => ({ waitLock() {}, releaseLock() {} }),
+    },
+    Utilities: { getUuid: () => 'a1b2-c3d4' },
+    ScriptApp: {
+      getOAuthToken: () => 'token',
+      getProjectTriggers: () =>
+        triggers.map((name) => ({ getHandlerFunction: () => name })),
+      newTrigger: (name: string) => {
+        const builder = {
+          timeBased: () => builder,
+          everyDays: () => builder,
+          atHour: () => builder,
+          create: () => triggers.push(name),
+        }
+        return builder
+      },
+    },
+    ContentService: {
+      MimeType: { JSON: 'json' },
+      createTextOutput: (text: string) => ({ text, setMimeType: () => text }),
+    },
+    UrlFetchApp: {
+      fetch: (text: string, options: Omit<Request, 'url'> = {}) => {
+        const url = new URL(text)
+        return url.hostname === 'developer-apis.awair.is'
+          ? awair(url)
+          : drive(url, { ...options, url: text })
+      },
+    },
+  }
+  runInNewContext(source, context)
+  const script = context as unknown as Script
+
+  return {
+    state,
+    files,
+    properties,
+    triggers,
+    awairRequests,
+    setup: () => script.setup(),
+    daily: () => script.runDaily(),
+    post: (body: unknown) =>
+      JSON.parse(
+        script.doPost({ postData: { contents: JSON.stringify(body) } })
+      ),
+    lines: (name: string) =>
+      files
+        .find((f) => f.name === name && !f.trashed)!
+        .text.trim()
+        .split('\n'),
+  }
+}
+
+let w: ReturnType<typeof world>
+beforeEach(() => {
+  w = world()
+  w.properties.set('AWAIR_TOKEN', 'secret')
+})
+
+const airFiles = () =>
+  w.files.filter((f) => f.name.startsWith('air-') && !f.trashed)
+const airRows = () =>
+  airFiles().reduce((sum, f) => sum + f.text.trim().split('\n').length - 1, 0)
+
+describe('setup', () => {
+  it('creates a key and one daily run, also when it is started twice', () => {
+    w.setup()
+    const key = w.properties.get('KEY')
+    w.setup()
+    expect(key).toHaveLength(16)
+    expect(w.properties.get('KEY')).toBe(key)
+    expect(w.triggers).toEqual(['runDaily'])
+  })
+
+  it('says what is missing without a token', () => {
+    w.properties.delete('AWAIR_TOKEN')
+    expect(() => w.setup()).toThrow(/AWAIR_TOKEN/)
+  })
+})
+
+describe('air values', () => {
+  it('saves everything the cloud still has, one file a month', () => {
+    w.setup()
+    expect(
+      airFiles()
+        .map((f) => f.name)
+        .sort()
+    ).toEqual(['air-2026-11.csv', 'air-2026-12.csv'])
+    expect(airRows()).toBe(40 * 96)
+    const lines = w.lines('air-2026-12.csv')
+    expect(lines[0]).toBe(
+      'time_utc,score,co2_ppm,temperature_c,humidity_percent,voc_ppb,pm25_ug_m3'
+    )
+    expect(lines[1]).toBe('2026-12-01T00:00:00Z,90,612.5,21.3,,,')
+  })
+
+  it('stops looking after eight empty weeks and stays far below the daily limit', () => {
+    w.setup()
+    expect(w.awairRequests.length).toBeLessThanOrEqual(30)
+    w.awairRequests.length = 0
+    w.daily()
+    expect(w.awairRequests).toHaveLength(1)
+  })
+
+  it('catches up after missed runs without repeating rows', () => {
+    w.setup()
+    w.state.now += 20 * DAY
+    w.daily()
+    expect(airRows()).toBe(60 * 96)
+    const times = airFiles().flatMap((f) =>
+      f.text
+        .trim()
+        .split('\n')
+        .slice(1)
+        .map((l) => l.split(',')[0])
+    )
+    expect(new Set(times).size).toBe(times.length)
+  })
+
+  it('keeps values that Awair no longer has', () => {
+    w.setup()
+    w.state.awairSince = w.state.now
+    w.state.now += DAY
+    w.daily()
+    expect(airRows()).toBe(41 * 96)
+  })
+
+  it('asks again for a stretch that could not be saved', () => {
+    w.setup()
+    const before = airRows()
+    w.state.now += DAY
+    w.state.uploadStatus = 500
+    expect(() => w.daily()).toThrow(/500/)
+    w.state.uploadStatus = 200
+    w.daily()
+    expect(airRows()).toBe(before + 96)
+  })
+
+  it('waits for tomorrow when the daily limit is used up', () => {
+    w.setup()
+    w.state.now += DAY
+    w.state.awairStatus = 429
+    expect(() => w.daily()).not.toThrow()
+  })
+
+  it('fails, so that Google sends an email, when the token stops working', () => {
+    w.setup()
+    w.state.awairStatus = 401
+    expect(() => w.daily()).toThrow(/token/)
+  })
+
+  it('fails when there were no new values for two weeks', () => {
+    w.setup()
+    w.state.awairUntil = w.state.now
+    w.state.now += 15 * DAY
+    expect(() => w.daily()).toThrow(/No new air values/)
+  })
+
+  it('starts over in a new folder when the old one was deleted', () => {
+    w.setup()
+    w.files.forEach((f) => (f.trashed = true))
+    w.daily()
+    expect(airRows()).toBe(40 * 96)
+  })
+})
+
+describe('energy from the app', () => {
+  const at = Date.UTC(2026, 11, 28, 12)
+  const row = (time: number, solar: number | null = 1500) => [
+    time,
+    solar,
+    -200,
+    55,
+    0,
+    400,
+    0,
+    1300,
+    400,
+  ]
+  const send = (kind: string, rows: unknown[]) =>
+    w.post({ key: w.properties.get('KEY'), kind, rows })
+
+  beforeEach(() => w.setup())
+
+  it('rejects a wrong or missing key', () => {
+    expect(w.post({ key: 'x', kind: 'energy', rows: [row(at)] }).ok).toBe(false)
+    expect(w.post({ kind: 'energy', rows: [row(at)] }).ok).toBe(false)
+    expect(w.files.some((f) => f.name.startsWith('energy'))).toBe(false)
+  })
+
+  it('stores rows by month, sorted, and sending them again changes nothing', () => {
+    const rows = [row(at + 300_000), row(at), row(Date.UTC(2026, 10, 2))]
+    expect(send('energy', rows)).toEqual({ ok: true, stored: 3 })
+    const before = w.lines('energy-2026-12.csv')
+    expect(before[1]).toBe('2026-12-28T12:00:00Z,1500,-200,55,0,400,0,1300,400')
+    expect(before).toHaveLength(3)
+    expect(w.lines('energy-2026-11.csv')).toHaveLength(2)
+    send('energy', rows)
+    expect(w.lines('energy-2026-12.csv')).toEqual(before)
+  })
+
+  it('never replaces a stored value with an unknown one', () => {
+    send('energy', [row(at, 1500)])
+    send('energy', [row(at, null)])
+    expect(w.lines('energy-2026-12.csv')[1]).toContain('Z,1500,')
+  })
+
+  it('stores totals per day, with unknown values left empty', () => {
+    const total = [
+      '2022-06-01',
+      30000,
+      9000,
+      null,
+      null,
+      100,
+      100,
+      20000,
+      null,
+      null,
+    ]
+    expect(send('days', [total])).toEqual({ ok: true, stored: 1 })
+    expect(w.lines('energy-days.csv')[1]).toBe(
+      '2022-06-01,30000,9000,,,100,100,20000,,'
+    )
+  })
+
+  it('refuses a request with anything it does not understand as a whole', () => {
+    expect(send('energy', [row(at), ['=1+1']]).ok).toBe(false)
+    expect(send('energy', [row(at), [...row(at).slice(0, 8), 'x']]).ok).toBe(
+      false
+    )
+    expect(send('days', [['1.6.2022', 1, 1, 1, 1, 1, 1, 1, 1, 1]]).ok).toBe(
+      false
+    )
+    expect(send('other', []).ok).toBe(false)
+    expect(w.files.some((f) => f.name.startsWith('energy'))).toBe(false)
+  })
+
+  it('leaves a file alone that someone changed beyond recognition', () => {
+    send('energy', [row(at)])
+    const file = w.files.find((f) => f.name === 'energy-2026-12.csv')!
+    file.text = 'my notes'
+    expect(send('energy', [row(at)]).ok).toBe(false)
+    expect(file.text).toBe('my notes')
+  })
+
+  it('fails when the app sent nothing for 30 days, but only once it has started', () => {
+    w.state.now += 31 * DAY
+    expect(() => w.daily()).not.toThrow()
+    send('energy', [row(at)])
+    w.state.now += 31 * DAY
+    expect(() => w.daily()).toThrow(/No energy values/)
+  })
+})

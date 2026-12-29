@@ -32,6 +32,10 @@ With a free Apple account the app stops opening after 7 days and has to be insta
 
 `swift test --package-path ios/FeynmanCore` runs the tests. The `iOS app` workflow also builds the app and runs it against simulated devices.
 
+## Backup to Google Drive
+
+A small script in your own Google account saves the past air values every day and takes the energy history from the iPhone app. Setup: [drive-backup/README.md](drive-backup/README.md).
+
 ## Endpoints
 
 | Path | What |
