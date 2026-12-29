@@ -52,9 +52,7 @@ struct HomeView: View {
             SpareSolarView(now: now)
                 .opacity(model.inverterError == nil ? 1 : 0.5)
                 .card()
-            StatisticsView(
-                history: model.history, today: Calendar.current.isDateInToday(reading.at) ? reading.state.today : nil
-            )
+            StatisticsView(history: model.history)
         }
     }
 }

@@ -28,7 +28,7 @@ struct StatisticsGallery: View {
     let span: StatisticsSpan
 
     var body: some View {
-        ScrollView { StatisticsView(history: history, today: nil, span: span).padding() }
+        ScrollView { StatisticsView(history: history, span: span).padding() }
             .background(Color(.systemGroupedBackground))
             .task { await history.run() }
     }
