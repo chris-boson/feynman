@@ -61,7 +61,7 @@ public struct EnergyPrices: Codable, Equatable, Sendable {
 
 /// Euros, and the energy that they were paid for.
 public struct CostSum: Equatable, Sendable {
-    fileprivate var values = SIMD8<Double>()
+    fileprivate var values = SIMD16<Double>()
 
     public init() {}
 
@@ -73,6 +73,9 @@ public struct CostSum: Equatable, Sendable {
         values[5] = amounts.house / 1000 * price
         values[6] = amounts.fedIn / 1000 * feedIn
         values[7] = isEstimate ? 1 : 0
+        values[8] = flow.car
+        // What came from the roof could have been fed in instead.
+        values[9] = (flow.carFromGrid * price + (flow.carFromSolar + flow.carFromBattery) * feedIn) / 1000
     }
 
     public var normalWattHours: Double { values[0] }
@@ -85,6 +88,9 @@ public struct CostSum: Equatable, Sendable {
     /// Had the house bought everything at the moment when it used it.
     public var withoutSolar: Double { values[5] + standing }
     public var saved: Double { withoutSolar - paid + fedIn }
+    /// Estimated, see `CarCharging`.
+    public var carWattHours: Double { values[8] }
+    public var car: Double { values[9] }
     /// At least a part of it.
     public var isEstimate: Bool { values[7] > 0 }
     /// A house always uses something.
@@ -136,7 +142,7 @@ public struct CostSeries: Equatable, Sendable {
         return sum
     }
 
-    private func total(at time: Double) -> SIMD8<Double> {
+    private func total(at time: Double) -> SIMD16<Double> {
         let place = min(Double(totals.count - 1), max(0, time / 3600 - Double(first)))
         let index = Int(place), low = totals[index].values
         guard index + 1 < totals.count else { return low }

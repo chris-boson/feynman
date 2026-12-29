@@ -49,8 +49,6 @@ public struct EnergyDay: Codable, Equatable, Sendable {
     /// The share of the day that the log covers, from 0 to 1.
     public let coverage: Double
     public let amounts: EnergyAmounts
-    /// Estimated: long, large loads between midnight and six.
-    public let car: Double
     public let houseByHour: [Double]
     public let solarByHour: [Double]
 
@@ -58,13 +56,12 @@ public struct EnergyDay: Codable, Equatable, Sendable {
     /// Without values for each hour.
     var isTotal: Bool { houseByHour.isEmpty }
 
-    public init(day: LocalDay, rows: [LogRow], settings: HouseSettings = .init()) {
+    public init(day: LocalDay, rows: [LogRow]) {
         let durations = InverterLog.durations(rows)
         let hours = Self.hours(rows)
         self.day = day
         coverage = min(1, durations.reduce(0, +) / 86400)
         amounts = hours.reduce(EnergyAmounts(), +)
-        car = Self.nightCharging(rows, durations, settings)
         houseByHour = hours.map { $0.house.rounded() }
         solarByHour = hours.map { $0.solar.rounded() }
     }
@@ -74,7 +71,6 @@ public struct EnergyDay: Codable, Equatable, Sendable {
         self.day = day
         coverage = 1
         amounts = total
-        car = 0
         houseByHour = []
         solarByHour = []
     }
@@ -90,26 +86,5 @@ public struct EnergyDay: Codable, Equatable, Sendable {
 
     private static func hour(_ row: LogRow, _ seconds: Double) -> Int {
         LocalDay.calendar.component(.hour, from: row.time.addingTimeInterval(-seconds / 2))
-    }
-
-    /// The heating rod has no history, but at night it has no surplus to use, so a large load is the car.
-    private static func nightCharging(_ rows: [LogRow], _ durations: [Double], _ settings: HouseSettings) -> Double {
-        var total = 0.0
-        var block: [Double] = []
-        func close() {
-            // Shorter peaks than 15 minutes are kettles and ovens.
-            if block.count >= 3 { total += block.reduce(0, +) }
-            block = []
-        }
-        for (index, row) in rows.enumerated() {
-            if index > 0, row.time.timeIntervalSince(rows[index - 1].time) > 1.5 * InverterLog.interval { close() }
-            if hour(row, durations[index]) < 6, let house = row.houseW, house > settings.carDetectAboveW {
-                block.append((house - settings.baseLoadW) * durations[index] / 3600)
-            } else {
-                close()
-            }
-        }
-        close()
-        return total
     }
 }

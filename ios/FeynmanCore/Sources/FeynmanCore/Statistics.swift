@@ -79,8 +79,6 @@ public struct Statistics: Equatable, Sendable {
 
     public let period: StatisticsPeriod
     public let amounts: EnergyAmounts
-    /// Nil if only the totals of some days are known.
-    public let car: Double?
     /// Days with a complete log.
     public let completeDays: Int
     public let bestSolar: Record?
@@ -104,7 +102,6 @@ public struct Statistics: Equatable, Sendable {
 
         self.period = period
         amounts = days.map(\.amounts).reduce(EnergyAmounts(), +)
-        car = days.contains(where: \.isTotal) ? nil : days.map(\.car).reduce(0, +)
         completeDays = complete.count
         bestSolar = complete.max { $0.amounts.solar < $1.amounts.solar }.map { Record(day: $0.day, wattHours: $0.amounts.solar) }
         highestUse = complete.max { $0.amounts.house < $1.amounts.house }.map { Record(day: $0.day, wattHours: $0.amounts.house) }

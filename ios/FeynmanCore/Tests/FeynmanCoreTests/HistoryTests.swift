@@ -76,14 +76,6 @@ final class EnergyDayTests: XCTestCase {
         XCTAssertEqual(amounts.batteryOut, wh(500), accuracy: 0.01)
     }
 
-    func testEstimatesTheCarOnlyAtNight() {
-        func block(_ hour: String) -> [LogRow] {
-            ["05", "10", "15", "20"].map { LogRow(time: berlin("2026-11-14 \(hour):\($0)"), houseFromGridW: 8650, houseW: 8650) }
-        }
-        XCTAssertEqual(EnergyDay(day: day("2026-11-14"), rows: block("01")).car, 4 * wh(8400), accuracy: 0.1)
-        XCTAssertEqual(EnergyDay(day: day("2026-11-14"), rows: block("13")).car, 0)
-    }
-
     func testFullDay() {
         let result = EnergyDay(day: day("2026-06-01"), rows: fullDay("2026-06-01"))
         XCTAssertTrue(result.isComplete)
@@ -195,7 +187,7 @@ final class EnergyHistoryTests: XCTestCase {
         _ = try await history.loadMore()
         let before = try await history.timeline()
         XCTAssertEqual(before.days.count, 7)
-        try FileManager.default.removeItem(at: directory.appending(path: "hours-1.bin"))
+        try FileManager.default.removeItem(at: directory.appending(path: "hours-2.bin"))
         let after = try await makeHistory(log).timeline()
         XCTAssertEqual(after, before)
     }
@@ -222,7 +214,7 @@ final class EnergyHistoryTests: XCTestCase {
         XCTAssertEqual(statistics.averagePerDay!.solar, 8000)
         XCTAssertTrue(statistics.typicalHouse.isEmpty)
         XCTAssertEqual(statistics.typicalDays, 0)
-        XCTAssertNil(statistics.car)
+        XCTAssertEqual(timeline.days[0].sum.car, 0)
     }
 
     func testTodayIsNeverKept() async throws {

@@ -4,6 +4,7 @@ import SwiftUI
 /// What the visible stretch of the timeline cost, and what solar and battery saved.
 struct CostCard: View {
     let costs: CostSeries
+    let flows: FlowHistory
     let model: TimelineModel
 
     var body: some View {
@@ -29,8 +30,11 @@ struct CostCard: View {
                 row("Night price", cost?.nightWattHours, cost?.night)
                 row("Standing charge", nil, cost?.standing)
                 row("Earned by feeding in", nil, cost?.fedIn)
+                Divider()
+                let car = flows.hasOnlyTotals(at: model.shown.start) ? nil : cost
+                row("Car (est.)", car?.carWattHours, car?.car)
             }
-            Text("Saved is the cost without solar and battery, minus what you paid, plus what you earned.")
+            Text("Saved is the cost without solar and battery, minus what you paid, plus what you earned. The car's solar counts as much as it would have earned.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .monospacedDigit()

@@ -20,7 +20,7 @@ struct StatisticsView: View {
             Text("Statistics").font(.title2.bold())
             TimelineNavigation(model: model).card()
             UsageCard(energy: energy, model: model, statistics: statistics)
-            if let costs = history.costs { CostCard(costs: costs, model: model) }
+            if let costs = history.costs { CostCard(costs: costs, flows: history.flows, model: model) }
             // A shorter page would jump, so a single day shows the whole history's highlights instead of none.
             let longer = statistics.completeDays > 1 ? statistics : history.wholeStatistics
             if longer.completeDays > 1 {
@@ -118,7 +118,8 @@ private struct UsageCard: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             EnergyChart(energy: energy, model: model)
-            figures(amounts)
+            // Daily totals say nothing about the car.
+            figures(amounts, car: visible.hours > 0 && !energy.history.flows.hasOnlyTotals(at: model.shown.start) ? visible.car : nil)
             ComparisonView(span: statistics.period.span, comparison: statistics.comparison)
         }
         .card()
@@ -140,10 +141,8 @@ private struct UsageCard: View {
         return value / total * 100
     }
 
-    private func figures(_ amounts: EnergyAmounts?) -> some View {
-        // The estimate for the car only exists for whole nights.
-        let car = model.settled.span > 0.9 * 86400 && amounts != nil ? statistics.car : nil
-        return HStack(alignment: .top, spacing: 8) {
+    private func figures(_ amounts: EnergyAmounts?, car: Double?) -> some View {
+        HStack(alignment: .top, spacing: 8) {
             figure("Self-sufficient", "house", Format.percent(amounts?.selfSufficiency))
             figure("Solar kept", "sun.max", Format.percent(amounts?.ownUse))
             figure("Bought", "powerplug", Format.energy(amounts?.bought))

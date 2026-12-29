@@ -6,7 +6,7 @@ public struct FlowSum: Equatable, Sendable {
 
     public init() {}
 
-    init(_ row: LogRow, seconds: Double) {
+    init(_ row: LogRow, seconds: Double, carW: Double = 0) {
         let hours = seconds / 3600
         func add(_ index: Int, _ watts: Double) { values[index] = Float(watts * hours) }
         let direct = row.houseFromSolarW ?? 0, discharging = row.houseFromBatteryW ?? 0
@@ -23,6 +23,12 @@ public struct FlowSum: Equatable, Sendable {
             values[8] = Float(hours)
         }
         values[9] = Float(hours)
+        let house = direct + discharging + grid
+        guard carW > 0, house > 0 else { return }
+        // Nobody can tell which device used the solar power, so all of them share it.
+        add(10, carW * direct / house)
+        add(11, carW * discharging / house)
+        add(12, carW * grid / house)
     }
 
     /// A total without anything about the time of day. It has no hours, so it can't be drawn as power.
@@ -48,6 +54,11 @@ public struct FlowSum: Equatable, Sendable {
 
     /// Hours for which there are values.
     public var hours: Double { Double(values[9]) }
+    /// Watt-hours that probably went into the car. Zero where only a daily total is known.
+    public var car: Double { carFromSolar + carFromBattery + carFromGrid }
+    public var carFromSolar: Double { Double(values[10]) }
+    public var carFromBattery: Double { Double(values[11]) }
+    public var carFromGrid: Double { Double(values[12]) }
     public var batteryPercent: Double? { values[8] > 0 ? Double(values[7] / values[8]) : nil }
 
     /// Watt-hours of the parts that are stacked in a chart: direct use, discharging, grid, charging, fed in.
@@ -70,10 +81,12 @@ public struct FlowSum: Equatable, Sendable {
     /// Adds up rows in steps of so many seconds since 1970. Whole hours fit Berlin's hours too.
     static func bins(_ rows: [LogRow], seconds step: Int) -> [Int: FlowSum] {
         var bins: [Int: FlowSum] = [:]
-        for (row, seconds) in zip(rows, InverterLog.durations(rows)) {
+        let durations = InverterLog.durations(rows), car = CarCharging.watts(rows, durations)
+        for (index, row) in rows.enumerated() {
+            let seconds = durations[index]
             let middle = row.time.timeIntervalSince1970 - seconds / 2
             let bin = Int((middle / Double(step)).rounded(.down))
-            bins[bin] = (bins[bin] ?? FlowSum()) + FlowSum(row, seconds: seconds)
+            bins[bin] = (bins[bin] ?? FlowSum()) + FlowSum(row, seconds: seconds, carW: car[index])
         }
         return bins
     }

@@ -21,7 +21,7 @@ struct DayStore {
     private(set) var totals: [LocalDay: EnergyAmounts] = [:]
 
     private var totalsFile: URL { directory.appending(path: "totals.json") }
-    private var hoursFile: URL { directory.appending(path: "hours-1.bin") }
+    private var hoursFile: URL { directory.appending(path: "hours-2.bin") }
     private var indexFile: URL { directory.appending(path: "days.json") }
     private func file(_ day: LocalDay) -> URL { directory.appending(path: "\(day).json") }
 
@@ -36,11 +36,13 @@ struct DayStore {
         if let data = try? Data(contentsOf: hoursFile), let hours = HourlySeries(data: data) { self.hours = hours }
     }
 
-    /// Days that were stored before there was a timeline only have their rows. Takes about a second for a year.
+    /// Days that were stored by an older version only have their rows. Takes about a second for a year.
     mutating func completeHours() throws {
         guard hours.slots.isEmpty, !days.isEmpty else { return }
         for day in days.keys.sorted() { hours.merge(FlowSum.bins(rows(of: day) ?? [], seconds: 3600)) }
         try hours.data.write(to: hoursFile, options: .atomic)
+        // It knew nothing about the car.
+        try? FileManager.default.removeItem(at: directory.appending(path: "hours-1.bin"))
     }
 
     private static func readTotals(_ data: Data) throws -> [LocalDay: EnergyAmounts] {
