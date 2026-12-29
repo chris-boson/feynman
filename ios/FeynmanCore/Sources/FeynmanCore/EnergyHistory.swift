@@ -1,0 +1,134 @@
+import Foundation
+
+/// Finished days on disk: one file of log rows per day, and one file with everyone's totals.
+struct DayStore {
+    private struct Index: Codable {
+        var version = Self.current
+        var firstDay: LocalDay?
+        var days: [EnergyDay] = []
+        static let current = 1
+    }
+
+    private let directory: URL
+    private(set) var days: [LocalDay: EnergyDay] = [:]
+    /// The first day in the inverter's log, once it was found.
+    var firstDay: LocalDay?
+
+    private var indexFile: URL { directory.appending(path: "days.json") }
+    private func file(_ day: LocalDay) -> URL { directory.appending(path: "\(day).json") }
+
+    init(directory: URL) throws {
+        self.directory = directory
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        guard let data = try? Data(contentsOf: indexFile), let index = try? JSONDecoder().decode(Index.self, from: data),
+              index.version == Index.current else { return }
+        firstDay = index.firstDay
+        days = Dictionary(index.days.map { ($0.day, $0) }) { $1 }
+    }
+
+    func rows(of day: LocalDay) -> [LogRow]? {
+        guard days[day] != nil, let data = try? Data(contentsOf: file(day)) else { return nil }
+        return (try? JSONDecoder().decode([[Double?]].self, from: data))?.compactMap(LogRow.init(packed:))
+    }
+
+    mutating func write(_ day: LocalDay, _ rows: [LogRow]) throws {
+        try JSONEncoder().encode(rows.map(\.packed)).write(to: file(day), options: .atomic)
+        days[day] = EnergyDay(day: day, rows: rows)
+    }
+
+    func saveIndex() throws {
+        let index = Index(firstDay: firstDay, days: days.values.sorted { $0.day < $1.day })
+        try JSONEncoder().encode(index).write(to: indexFile, options: .atomic)
+    }
+}
+
+/// The inverter's own log, copied to the phone day by day so that it can be browsed.
+public actor EnergyHistory {
+    public typealias Fetch = @Sendable (_ first: LocalDay, _ last: LocalDay) async throws -> [LogRow]
+
+    // A week takes the inverter about 20 seconds, which is how long a tapped day may wait behind it.
+    private static let chunkDays = 7
+
+    private var store: DayStore
+    private let fetch: Fetch
+    private let now: @Sendable () -> Date
+    private let downloads = OneAtATime()
+    private var today: EnergyDay?
+
+    public init(directory: URL, now: @escaping @Sendable () -> Date = { .now }, fetch: @escaping Fetch) throws {
+        store = try DayStore(directory: directory)
+        self.now = now
+        self.fetch = fetch
+    }
+
+    public var days: [LocalDay: EnergyDay] {
+        var days = store.days
+        if let today, today.day == LocalDay(now()) { days[today.day] = today }
+        return days
+    }
+
+    /// Nil until the start of the log was reached.
+    public var firstDay: LocalDay? { store.firstDay }
+
+    public func rows(of day: LocalDay) async throws -> [LogRow] {
+        if let rows = store.rows(of: day) { return rows }
+        let isFinished = day <= lastFinishedDay
+        let last = min(day.adding(1), LocalDay(now()))
+        let rows = InverterLog.byDay(try await download(day, last))[day] ?? []
+        if isFinished {
+            if !rows.isEmpty {
+                try store.write(day, rows)
+                try store.saveIndex()
+            }
+        } else if day == LocalDay(now()) {
+            today = EnergyDay(day: day, rows: rows)
+        }
+        return rows
+    }
+
+    /// Downloads the newest missing week. Returns false when nothing is missing.
+    public func loadMore() async throws -> Bool {
+        var newest = lastFinishedDay
+        while store.days[newest] != nil { newest = newest.adding(-1) }
+        if let first = store.firstDay, newest < first { return false }
+
+        var oldest = newest
+        while oldest.days(until: newest) + 1 < Self.chunkDays, store.days[oldest.adding(-1)] == nil,
+              store.firstDay.map({ oldest > $0 }) ?? true {
+            oldest = oldest.adding(-1)
+        }
+        // One extra day, because a day's last row is logged just after midnight.
+        let byDay = InverterLog.byDay(try await download(oldest, newest.adding(1)))
+        let wanted = Array(sequence(first: oldest) { $0 < newest ? $0.adding(1) : nil })
+        let isEmpty = wanted.allSatisfy { byDay[$0] == nil }
+        let withData = store.days.values.filter { $0.coverage > 0 }.map(\.day)
+        // An empty log at the very beginning is a fault, not the start of the history.
+        if isEmpty && withData.isEmpty { throw DeviceError.unexpectedResponse }
+
+        for day in wanted { try store.write(day, byDay[day] ?? []) }
+        if store.firstDay == nil, let first = store.days.values.filter({ $0.coverage > 0 }).map(\.day).min(),
+           oldest.days(until: first) >= 2 * Self.chunkDays {
+            store.firstDay = first
+        }
+        try store.saveIndex()
+        return true
+    }
+
+    /// Takes over days that the web version already downloaded: day → packed rows.
+    public func importDays(from file: URL) throws {
+        let packed = try JSONDecoder().decode([String: [[Double?]]].self, from: Data(contentsOf: file))
+        for (name, rows) in packed {
+            guard let day = LocalDay(name), store.days[day] == nil, day <= lastFinishedDay else { continue }
+            try store.write(day, rows.compactMap(LogRow.init(packed:)))
+        }
+        try store.saveIndex()
+    }
+
+    private func download(_ first: LocalDay, _ last: LocalDay) async throws -> [LogRow] {
+        let fetch = fetch
+        return try await downloads.run { try await fetch(first, last) }
+    }
+
+    /// Yesterday's last row is logged at about midnight, so yesterday counts from a quarter past.
+    private var lastFinishedDay: LocalDay { LocalDay(now().addingTimeInterval(-15 * 60)).adding(-1) }
+}

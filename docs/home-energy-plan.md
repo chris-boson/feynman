@@ -24,7 +24,7 @@ The owner reviewed the first version on 2026-11-15 and overruled the earlier def
 ## Hard rules
 
 1. **Tests never touch the LAN, the real config file or the real cache.** Mock `fetch`; `tests/setup/isolate.ts` points `FEYNMAN_CONFIG` and the cache directory at a temp directory.
-2. **No writes to any device** except from an explicit user action in the UI, with a confirmation dialog and a read-back afterwards. No scheduled or automatic writes. Everything so far is read-only.
+2. **No writes to any device** except from an explicit user action in the UI, with a confirmation dialog and a read-back afterwards. No scheduled or automatic writes. Exception (owner, 2026-12-24): the Warema blinds in the iPhone app move on a single tap, without a dialog. Everything else so far is read-only.
 3. **Commit after each stage** with a live read-only check first. Never push unless the owner asks.
 4. **Repo rules (CLAUDE.md):** tests first (red, then green), modular code, composition over inheritance, comments only for "why", never add `Co-Authored-By` to commits.
 5. **No secrets or identifiers in the repo:** no passwords, account e-mail addresses, serial numbers or MAC addresses in code, fixtures or docs. Device hosts live only in the git-ignored `feynman.config.json`; the committed example uses placeholder hosts.

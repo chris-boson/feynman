@@ -1,0 +1,35 @@
+name: iOS app
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: xcodebuild -version
+      - name: Test the core
+        run: |
+          node ../ci/simulated-devices.mjs > /dev/null &
+          FEYNMAN_SIMULATED_HUB=localhost:8099 swift test
+          kill %1
+        working-directory: ios/FeynmanCore
+      - name: Build for the simulator
+        working-directory: ios
+        run: >
+          xcodebuild -project Feynman.xcodeproj -scheme Feynman -configuration Debug
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath build
+          CODE_SIGN_IDENTITY=- ONLY_ACTIVE_ARCH=YES ARCHS=arm64 -quiet build
+      - name: Run against simulated devices
+        run: bash ios/ci/screenshots.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ios/build/shots
