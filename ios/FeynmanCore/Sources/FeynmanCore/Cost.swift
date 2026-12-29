@@ -73,9 +73,14 @@ public struct CostSum: Equatable, Sendable {
         values[5] = amounts.house / 1000 * price
         values[6] = amounts.fedIn / 1000 * feedIn
         values[7] = isEstimate ? 1 : 0
-        values[8] = flow.car
+        guard flow.car > 0 else { return }
+        values[8] = flow.carFromSolar
+        values[9] = flow.carFromBattery
+        values[isNight ? 11 : 10] = flow.carFromGrid
         // What came from the roof could have been fed in instead.
-        values[9] = (flow.carFromGrid * price + (flow.carFromSolar + flow.carFromBattery) * feedIn) / 1000
+        values[12] = (flow.carFromGrid * price + (flow.carFromSolar + flow.carFromBattery) * feedIn) / 1000
+        // Without sun, the car would charge at the cheapest time.
+        values[13] = flow.carFromSolar / 1000 * (min(tariff.perKWh, tariff.night?.perKWh ?? .infinity) - feedIn)
     }
 
     public var normalWattHours: Double { values[0] }
@@ -89,12 +94,32 @@ public struct CostSum: Equatable, Sendable {
     public var withoutSolar: Double { values[5] + standing }
     public var saved: Double { withoutSolar - paid + fedIn }
     /// Estimated, see `CarCharging`.
-    public var carWattHours: Double { values[8] }
-    public var car: Double { values[9] }
+    public var car: CarCost {
+        CarCost(
+            fromSolar: values[8], fromBattery: values[9], fromGrid: values[10], fromGridAtNight: values[11],
+            euros: values[12], savedBySolar: values[13]
+        )
+    }
     /// At least a part of it.
     public var isEstimate: Bool { values[7] > 0 }
     /// A house always uses something.
     public var hasValues: Bool { values[5] > 0 }
+}
+
+/// Watt-hours that went into the car, and what they cost.
+public struct CarCost: Equatable, Sendable {
+    public let fromSolar: Double
+    public let fromBattery: Double
+    /// At the normal price.
+    public let fromGrid: Double
+    public let fromGridAtNight: Double
+    /// Including what its solar would have earned.
+    public let euros: Double
+    /// Against charging the solar part from the grid at the lowest price instead.
+    public let savedBySolar: Double
+
+    public var wattHours: Double { fromSolar + fromBattery + fromGrid + fromGridAtNight }
+    public var perKWh: Double? { wattHours > 0 ? euros / wattHours * 1000 : nil }
 }
 
 /// Running totals per hour, so that any stretch of the history is a single subtraction.

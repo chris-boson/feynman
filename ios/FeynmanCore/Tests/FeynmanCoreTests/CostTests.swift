@@ -127,7 +127,26 @@ final class CostTests: XCTestCase {
         var series = HourlySeries()
         series.merge(FlowSum.bins(rows, seconds: 3600))
         let sum = try cost(FlowHistory(hours: series), EnergyPrices(tariffs: [new], feedInPerKWh: 0.1), "2026-06-02", "2026-06-03")
-        XCTAssertEqual(sum.carWattHours, 7750, accuracy: 2)
-        XCTAssertEqual(sum.car, 7.75 * (0.25 * 0.4 + 0.75 * 0.1), accuracy: 0.001)
+        XCTAssertEqual(sum.car.wattHours, 7750, accuracy: 2)
+        XCTAssertEqual(sum.car.fromSolar, 5812.5, accuracy: 2)
+        XCTAssertEqual(sum.car.fromGrid, 1937.5, accuracy: 2)
+        XCTAssertEqual(sum.car.euros, 7.75 * (0.25 * 0.4 + 0.75 * 0.1), accuracy: 0.001)
+        XCTAssertEqual(sum.car.perKWh!, 0.175, accuracy: 0.001)
+        // The night price is as low as the feed-in rate here.
+        XCTAssertEqual(sum.car.savedBySolar, 0, accuracy: 0.001)
+        let dearer = try cost(FlowHistory(hours: series), EnergyPrices(tariffs: [old], feedInPerKWh: 0.1), "2026-06-02", "2026-06-03")
+        XCTAssertEqual(dearer.car.savedBySolar, 5.8125 * 0.4, accuracy: 0.001)
+    }
+
+    func testTheCarsNightChargingIsSeparate() throws {
+        let start = day("2026-06-02").start
+        let rows = (1...12).map { LogRow(time: Date(timeIntervalSince1970: start + 3600 + Double($0) * 300), houseFromGridW: 8000, houseW: 8000) }
+        var series = HourlySeries()
+        series.merge(FlowSum.bins(rows, seconds: 3600))
+        let car = try cost(FlowHistory(hours: series), EnergyPrices(tariffs: [new], feedInPerKWh: 0.1), "2026-06-02", "2026-06-03").car
+        XCTAssertEqual(car.fromGridAtNight, 7750, accuracy: 2)
+        XCTAssertEqual(car.fromGrid, 0)
+        XCTAssertEqual(car.euros, 0.775, accuracy: 0.001)
+        XCTAssertNil(CostSum().car.perKWh)
     }
 }
