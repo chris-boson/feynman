@@ -14,6 +14,10 @@ struct DayStore {
     /// The first day in the inverter's log, once it was found.
     var firstDay: LocalDay?
 
+    /// Every hour of the days above, for the timeline.
+    private(set) var hours = HourlySeries()
+
+    private var hoursFile: URL { directory.appending(path: "hours-1.bin") }
     private var indexFile: URL { directory.appending(path: "days.json") }
     private func file(_ day: LocalDay) -> URL { directory.appending(path: "\(day).json") }
 
@@ -24,6 +28,14 @@ struct DayStore {
               index.version == Index.current else { return }
         firstDay = index.firstDay
         days = Dictionary(index.days.map { ($0.day, $0) }) { $1 }
+        if let data = try? Data(contentsOf: hoursFile), let hours = HourlySeries(data: data) { self.hours = hours }
+    }
+
+    /// Days that were stored before there was a timeline only have their rows. Takes about a second for a year.
+    mutating func completeHours() throws {
+        guard hours.slots.isEmpty, !days.isEmpty else { return }
+        for day in days.keys.sorted() { hours.merge(FlowSum.bins(rows(of: day) ?? [], seconds: 3600)) }
+        try hours.data.write(to: hoursFile, options: .atomic)
     }
 
     func rows(of day: LocalDay) -> [LogRow]? {
@@ -32,11 +44,16 @@ struct DayStore {
     }
 
     mutating func write(_ day: LocalDay, _ rows: [LogRow]) throws {
+        // Otherwise the hours would start with this day, and the older ones would look complete.
+        try completeHours()
         try JSONEncoder().encode(rows.map(\.packed)).write(to: file(day), options: .atomic)
         days[day] = EnergyDay(day: day, rows: rows)
+        hours.merge(FlowSum.bins(rows, seconds: 3600))
     }
 
     func saveIndex() throws {
+        // First, so that every day in the index has its hours.
+        try hours.data.write(to: hoursFile, options: .atomic)
         let index = Index(firstDay: firstDay, days: days.values.sorted { $0.day < $1.day })
         try JSONEncoder().encode(index).write(to: indexFile, options: .atomic)
     }
@@ -54,6 +71,7 @@ public actor EnergyHistory {
     private let now: @Sendable () -> Date
     private let downloads = OneAtATime()
     private var today: EnergyDay?
+    private var todaysHours: [Int: FlowSum] = [:]
 
     public init(directory: URL, now: @escaping @Sendable () -> Date = { .now }, fetch: @escaping Fetch) throws {
         store = try DayStore(directory: directory)
@@ -66,6 +84,17 @@ public actor EnergyHistory {
         if let today, today.day == LocalDay(now()) { days[today.day] = today }
         return days
     }
+
+    /// The stored days and today, ready for the timeline.
+    public func timeline() throws -> FlowHistory {
+        try store.completeHours()
+        var hours = store.hours
+        if let today, today.day == LocalDay(now()) { hours.merge(todaysHours) }
+        return FlowHistory(hours: hours)
+    }
+
+    /// Without a download, so that it can run while the timeline moves.
+    public func storedRows(of day: LocalDay) -> [LogRow]? { store.rows(of: day) }
 
     /// Nil until the start of the log was reached.
     public var firstDay: LocalDay? { store.firstDay }
@@ -82,6 +111,7 @@ public actor EnergyHistory {
             }
         } else if day == LocalDay(now()) {
             today = EnergyDay(day: day, rows: rows)
+            todaysHours = FlowSum.bins(rows, seconds: 3600)
         }
         return rows
     }

@@ -3,104 +3,84 @@ import FeynmanCore
 import SwiftUI
 
 struct StatisticsView: View {
-    let history: HistoryModel
-    @State var span = StatisticsSpan.day
-    @State private var day = LocalDay(.now)
+    @State private var model: TimelineModel
     @State private var picksDate = false
-    @State private var daySubject = UsageSubject.house
-    @State private var periodSubject = UsageSubject.solar
+    @Environment(\.scenePhase) private var scenePhase
+
+    init(history: HistoryModel, span: StatisticsSpan = .day) {
+        _model = State(initialValue: TimelineModel(history: history, span: span))
+    }
 
     var body: some View {
-        let period = StatisticsPeriod(span, around: day, available: history.available)
-        let statistics = history.statistics(for: period)
+        let history = model.history
+        let statistics = history.statistics(for: model.period)
         VStack(alignment: .leading, spacing: 16) {
             Text("Statistics").font(.title2.bold())
             VStack(spacing: 10) {
-                Picker("Period", selection: $span) {
-                    ForEach(StatisticsSpan.allCases, id: \.self) { Text($0.name).tag($0) }
+                Picker("Period", selection: Binding { model.span } set: { if let span = $0 { model.show(span) } }) {
+                    ForEach(StatisticsSpan.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
                 }
                 .pickerStyle(.segmented)
-                navigation(period)
+                navigation
             }
             .card()
-
-            if span == .day {
-                dayCard(statistics)
-            } else {
-                periodCard(statistics)
-                if statistics.completeDays > 1 {
-                    HighlightsView(statistics: statistics) { day in
-                        span = .day
-                        self.day = day
-                    }
-                    .card()
-                    TypicalDayView(statistics: statistics).card()
-                }
+            UsageCard(model: model, statistics: statistics)
+            // A shorter page would jump, so a single day shows the whole history's highlights instead of none.
+            let longer = statistics.completeDays > 1 ? statistics : history.wholeStatistics
+            if longer.completeDays > 1 {
+                HighlightsView(statistics: longer, isWhole: statistics.completeDays <= 1) { model.show($0) }.card()
+                TypicalDayView(statistics: longer).card()
             }
             loadingNote
         }
-        .task(id: span == .day ? period.days.lowerBound : nil) {
-            if span == .day { await history.follow(period.days.lowerBound) }
-        }
+        .onAppear { model.refresh() }
+        .onChange(of: history.revision) { model.refresh() }
+        .onChange(of: scenePhase) { if scenePhase == .active { model.wake() } }
+        .task(id: scenePhase) { if scenePhase == .active { await history.followToday() } }
     }
 
-    /// Keeps its height while a day loads. A shorter page would make the scroll view jump up.
-    private func dayCard(_ statistics: Statistics) -> some View {
-        let day = statistics.period.days.lowerBound
-        let rows = history.rows.flatMap { $0.day == day ? $0.rows : nil }
-        return UsageCard(statistics: statistics, subject: $daySubject, isMissing: rows?.isEmpty != false) {
-            DayChart(points: DayCurve.points(rows ?? [])).id(day)
-                .overlay {
-                    if rows == nil {
-                        ProgressView("Reading the inverter's log…")
-                    } else if rows?.isEmpty == true {
-                        Text("The inverter has no log for this day").foregroundStyle(.secondary)
-                    }
-                }
-        }
-    }
-
-    private func periodCard(_ statistics: Statistics) -> some View {
-        UsageCard(statistics: statistics, subject: $periodSubject, isMissing: statistics.bars.isEmpty) {
-            PeriodChart(slots: slots(statistics), subject: periodSubject) { span, day in
-                self.span = span
-                self.day = day
-            }
-            .id(statistics.period.days)
-            .overlay {
-                if statistics.bars.isEmpty { Text("No values for this period yet").foregroundStyle(.secondary) }
-            }
-        }
-    }
-
-    private func navigation(_ period: StatisticsPeriod) -> some View {
+    private var navigation: some View {
         HStack {
-            step(-1, "Earlier", "chevron.left", period)
+            step(-1, "Earlier", "chevron.left")
             Spacer()
-            Button { picksDate = true } label: { Text(period.title).font(.headline) }
-                .buttonStyle(.plain).disabled(span == .all)
-                .popover(isPresented: $picksDate) { datePicker }
+            Button { picksDate = true } label: {
+                Text(title).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $picksDate) { datePicker }
             Spacer()
-            step(1, "Later", "chevron.right", period)
+            step(1, "Later", "chevron.right")
         }
     }
 
-    private func step(_ steps: Int, _ name: String, _ icon: String, _ period: StatisticsPeriod) -> some View {
-        let target = period.shifted(by: steps, available: history.available)
-        return Button {
-            if let target { day = target.days.lowerBound }
-        } label: {
+    private var title: String {
+        if let span = model.span {
+            let middle = LocalDay(Date(timeIntervalSince1970: model.shown.middle))
+            let period = StatisticsPeriod(span, around: middle, available: model.history.available)
+            if Viewport(period.days) == model.shown { return period.title }
+        }
+        return model.shown.title
+    }
+
+    private func step(_ direction: Int, _ name: String, _ icon: String) -> some View {
+        Button { model.step(direction) } label: {
             Image(systemName: icon).font(.headline).frame(width: 44, height: 36)
         }
-        .disabled(target == nil)
+        .disabled(!model.canStep(direction))
         .accessibilityLabel(name)
     }
 
     private var datePicker: some View {
-        let available = history.available
+        let available = model.history.available
+        let middle = LocalDay(Date(timeIntervalSince1970: model.settled.middle))
         return DatePicker(
             "Day",
-            selection: Binding(get: { day.date }, set: { day = LocalDay($0); picksDate = false }),
+            selection: Binding {
+                min(max(middle, available.lowerBound), available.upperBound).date
+            } set: {
+                model.show(LocalDay($0))
+                picksDate = false
+            },
             in: available.lowerBound.date...available.upperBound.date.addingTimeInterval(12 * 3600 - 1),
             displayedComponents: .date
         )
@@ -113,6 +93,7 @@ struct StatisticsView: View {
 
     @ViewBuilder
     private var loadingNote: some View {
+        let history = model.history
         if history.isLoading {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -123,47 +104,10 @@ struct StatisticsView: View {
             Label("Couldn't load older days. \(error)", systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.secondary)
         }
     }
-
-    /// Days without values keep their place, so that a gap looks like one.
-    private func slots(_ statistics: Statistics) -> [ChartSlot] {
-        let known = Dictionary(statistics.bars.map { ($0.start, $0.amounts) }) { $1 }
-        let period = statistics.period
-        let byMonth = period.span == .year || period.span == .all
-        var starts: [LocalDay] = []
-        var next = byMonth ? LocalDay(year: period.days.lowerBound.year, month: period.days.lowerBound.month, day: 1) : period.days.lowerBound
-        while next <= period.days.upperBound {
-            starts.append(next)
-            next = byMonth ? next.adding(1, .month) : next.adding(1)
-        }
-        return starts.map { start in
-            let label: String? = switch period.span {
-            case .day: nil
-            case .week: start.text(.dateTime.weekday(.abbreviated))
-            case .month: start.day == 1 || start.day % 5 == 0 ? "\(start.day)" : nil
-            case .year: start.text(.dateTime.month(.narrow))
-            case .all: start.month % 3 == 1 ? "\(start.text(.dateTime.month(.abbreviated))) ’\(start.year % 100)" : nil
-            }
-            return ChartSlot(
-                id: start.description, label: label,
-                title: start.text(byMonth ? .dateTime.month(.wide).year() : .dateTime.weekday().day().month()),
-                amounts: known[start] ?? EnergyAmounts(),
-                target: known[start] == nil ? nil : (byMonth ? .month : .day, start)
-            )
-        }
-    }
-}
-
-struct ChartSlot: Identifiable {
-    let id: String
-    /// Only some slots are labelled, so that the labels don't collide.
-    let label: String?
-    let title: String
-    let amounts: EnergyAmounts
-    let target: (StatisticsSpan, LocalDay)?
 }
 
 /// What a chart and the numbers above it are about.
-private enum UsageSubject: CaseIterable {
+enum UsageSubject: CaseIterable {
     case house, solar
 
     var title: String { self == .house ? "House consumption" : "Solar production" }
@@ -183,9 +127,11 @@ private enum UsageSubject: CaseIterable {
         ]
         }
     }
+
+    func total(_ amounts: EnergyAmounts) -> Double { parts.reduce(0) { $0 + $1.value(amounts) } }
 }
 
-private struct UsagePart: Identifiable {
+struct UsagePart: Identifiable {
     let name: String
     let color: Color
     let value: (EnergyAmounts) -> Double
@@ -193,59 +139,64 @@ private struct UsagePart: Identifiable {
 }
 
 /// The total, its split, a chart and the key figures of one period.
-private struct UsageCard<ChartContent: View>: View {
+private struct UsageCard: View {
+    let model: TimelineModel
+    /// Of the days where the timeline came to rest.
     let statistics: Statistics
-    @Binding var subject: UsageSubject
-    var isMissing = false
-    @ViewBuilder let chart: ChartContent
 
     var body: some View {
-        let amounts = statistics.amounts
-        let total = isKnown ? subject.parts.map { $0.value(amounts) }.reduce(0, +) : nil
+        // Not the frame's own viewport: the text would then be laid out up to 120 times a second.
+        let visible = model.history.flows.hours.sum(from: model.shown.start, to: model.shown.end)
+        let amounts = visible.hours > 0 ? visible.amounts : nil
+        let total = amounts.map(model.subject.total)
         VStack(spacing: 20) {
-            Picker("Show", selection: $subject) {
+            Picker("Show", selection: Bindable(model).subject) {
                 Text("House").tag(UsageSubject.house)
                 Text("Solar").tag(UsageSubject.solar)
             }
             .pickerStyle(.segmented)
             VStack(spacing: 6) {
-                Text(subject.title).font(.headline)
+                Text(model.subject.title).font(.headline)
                 Text(Format.energy(total)).font(.title.bold()).monospacedDigit()
             }
             HStack(spacing: 0) {
-                ForEach(Array(subject.parts.enumerated()), id: \.element.id) { index, part in
+                ForEach(Array(model.subject.parts.enumerated()), id: \.element.id) { index, part in
                     if index > 0 { Divider() }
                     split(part, amounts, total)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            chart
-            figures
-            if let comparison = statistics.comparison { ComparisonView(span: statistics.period.span, comparison: comparison) }
+            TimelineSection(model: model)
+            figures(amounts)
+            ComparisonView(span: statistics.period.span, comparison: statistics.comparison)
         }
         .card()
     }
 
-    /// Totals of finished days are known before their chart is loaded.
-    private var isKnown: Bool { !isMissing || statistics.amounts != EnergyAmounts() }
-
-    private func split(_ part: UsagePart, _ amounts: EnergyAmounts, _ total: Double?) -> some View {
+    private func split(_ part: UsagePart, _ amounts: EnergyAmounts?, _ total: Double?) -> some View {
         VStack(spacing: 5) {
             Text(part.name).font(.subheadline).foregroundStyle(.secondary)
-            Text(Format.energy(total == nil ? nil : part.value(amounts))).font(.headline)
-            Text(Format.percent(total.flatMap { $0 > 0 ? part.value(amounts) / $0 * 100 : nil })).font(.subheadline)
+            Text(Format.energy(amounts.map(part.value))).font(.headline)
+            Text(Format.percent(share(amounts.map(part.value), of: total))).font(.subheadline)
         }
         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 4).frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
 
-    private var figures: some View {
-        HStack(alignment: .top, spacing: 8) {
-            figure("Self-sufficient", "house", Format.percent(statistics.amounts.selfSufficiency))
-            figure("Solar kept", "sun.max", Format.percent(statistics.amounts.ownUse))
-            figure("Bought", "powerplug", Format.energy(isKnown ? statistics.amounts.bought : nil))
-            figure("Car (est.)", "car", Format.energy(isKnown ? statistics.car : nil))
+    private func share(_ value: Double?, of total: Double?) -> Double? {
+        guard let value, let total, total > 0 else { return nil }
+        return value / total * 100
+    }
+
+    private func figures(_ amounts: EnergyAmounts?) -> some View {
+        // The estimate for the car only exists for whole nights.
+        let car = model.settled.span > 0.9 * 86400 && amounts != nil ? statistics.car : nil
+        return HStack(alignment: .top, spacing: 8) {
+            figure("Self-sufficient", "house", Format.percent(amounts?.selfSufficiency))
+            figure("Solar kept", "sun.max", Format.percent(amounts?.ownUse))
+            figure("Bought", "powerplug", Format.energy(amounts?.bought))
+            figure("Car (est.)", "car", Format.energy(car))
         }
     }
 
@@ -260,23 +211,26 @@ private struct UsageCard<ChartContent: View>: View {
     }
 }
 
+/// Always as high, whether there is something to compare with or not, so that the page doesn't jump.
 private struct ComparisonView: View {
-    let span: StatisticsSpan
-    let comparison: Statistics.Comparison
+    let span: StatisticsSpan?
+    let comparison: Statistics.Comparison?
 
     var body: some View {
         VStack(spacing: 6) {
             Divider()
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
             HStack(spacing: 14) {
-                change("Solar", comparison.solar)
-                change("House", comparison.house)
-                change("Bought", comparison.bought)
+                change("Solar", comparison?.solar)
+                change("House", comparison?.house)
+                change("Bought", comparison?.bought)
             }
+            .frame(minHeight: 22)
         }
     }
 
     private var title: String {
+        guard let comparison else { return span == .week ? "No week before to compare with" : "No values from a year earlier to compare with" }
         let days = comparison.days == 1 ? "1 day" : "\(comparison.days) days"
         return span == .week ? "Compared with the week before (\(days))" : "Compared with a year earlier (\(days))"
     }
@@ -332,177 +286,89 @@ private func hourMarks(every hours: Int) -> some AxisContent {
     }
 }
 
-/// The day as filled areas. The lower three add up to the house line; charging and feed-in lie on top of it.
-private struct DayChart: View {
-    let points: [DayPoint]
+/// The timeline with its legend and the values at the selected place.
+private struct TimelineSection: View {
+    let model: TimelineModel
     @AppStorage("showsBatteryLevel") private var showsBattery = true
-    @State private var selectedHour: Double?
 
-    private struct Flow {
-        let name: String
-        let color: Color
-        let watts: (DayPoint) -> Double
+    private struct Selected {
+        var title: String
+        var point: PowerPoint?
+        var bar: FlowBar?
     }
-
-    private static let flows = [
-        Flow(name: "Direct use", color: .direct) { $0.directW },
-        Flow(name: "Battery discharging", color: .discharging) { $0.dischargingW },
-        Flow(name: "From the grid", color: .grid) { $0.gridW },
-        Flow(name: "Battery charging", color: .charging) { $0.chargingW },
-        Flow(name: "Fed into the grid", color: .fedIn) { $0.fedInW },
-    ]
 
     var body: some View {
-        let scale = DayCurve.scale(for: (points.map(\.stackedW).max() ?? 4000) / 1000)
-        let selected = selectedHour.flatMap { hour in points.min { abs($0.hour - hour) < abs($1.hour - hour) } }
+        let detail = Detail(span: model.shown.span)
+        let selected = selected(detail)
         VStack(spacing: 12) {
-            Toggle("Show battery level", isOn: $showsBattery).font(.subheadline)
-            Text(selected.map { "At \(clock($0.hour))" } ?? "Tap the chart for values").font(.caption).foregroundStyle(.secondary)
-            ChartLegend(items: legend(selected))
-            chart(top: scale.top, step: scale.step, selected: selected)
+            Toggle("Show battery level", isOn: $showsBattery).font(.subheadline).disabled(!detail.isPower)
+            HStack {
+                Text(selected?.title ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if let bar = selected?.bar {
+                    Button("Open") { model.open(bar) }.buttonStyle(.bordered).controlSize(.small)
+                }
+            }
+            .frame(height: 30)
+            // As high as the longest legend, because the page would jump while zooming otherwise.
+            ZStack(alignment: .top) {
+                ChartLegend(items: powerItems(nil)).hidden()
+                ChartLegend(items: detail.isPower ? powerItems(selected) : barItems(selected))
+            }
+            TimelineChart(model: model, showsBattery: showsBattery)
+                .accessibilityElement()
+                .accessibilityLabel("Energy timeline, \(model.shown.title)")
+                .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
         }
+        .sensoryFeedback(.selection, trigger: model.selection)
     }
 
-    private func legend(_ selected: DayPoint?) -> [LegendItem] {
-        var items = Self.flows.map { flow in LegendItem(name: flow.name, color: flow.color, value: selected.map { Format.power(flow.watts($0)) }) }
-        items.append(LegendItem(name: "House", color: .primary, value: selected.map { Format.power($0.houseW) }))
-        if showsBattery { items.append(LegendItem(name: "Battery level", color: .level, value: selected.map { Format.percent($0.batteryPercent) })) }
+    private func selected(_ detail: Detail) -> Selected? {
+        guard let time = model.selection, time >= model.shown.start, time <= model.shown.end else { return nil }
+        let flows = model.history.flows
+        guard detail.isPower else {
+            return flows.bars(detail, in: model.shown).first { ($0.start..<$0.end).contains(time) }
+                .map { Selected(title: $0.title(detail), bar: $0) }
+        }
+        let moment = Viewport(start: time, end: time + Viewport.shortest)
+        guard let point = flows.power(detail, in: moment, fine: model.history.fine).min(by: { abs($0.time - time) < abs($1.time - time) })
+        else { return nil }
+        return Selected(title: Date(timeIntervalSince1970: point.time).text(.dateTime.weekday().day().month().hour().minute()), point: point)
+    }
+
+    private func powerItems(_ selected: Selected?) -> [LegendItem] {
+        let watts = selected?.point?.watts
+        var items = PowerFlow.all.enumerated().map { index, flow in
+            LegendItem(name: flow.name, color: flow.color, value: watts.map { Format.power(Double($0[index])) })
+        }
+        items.append(LegendItem(name: "House", color: .primary, value: watts.map { Format.power(Double($0[0] + $0[1] + $0[2])) }))
+        if showsBattery {
+            items.append(LegendItem(name: "Battery level", color: .level, value: selected?.point.map { Format.percent($0.batteryPercent) }))
+        }
         return items
     }
 
-    private func clock(_ hour: Double) -> String {
-        let minutes = Int((hour * 60).rounded())
-        return String(format: "%d:%02d", minutes / 60, minutes % 60)
-    }
-
-    private func chart(top: Double, step: Double, selected: DayPoint?) -> some View {
-        Chart {
-            ForEach(Self.flows, id: \.name) { flow in
-                ForEach(points) { point in
-                    AreaMark(x: .value("Hour", point.hour), y: .value("kW", flow.watts(point) / 1000), stacking: .standard)
-                        .foregroundStyle(by: .value("Flow", flow.name))
-                }
-            }
-            ForEach(points) { point in
-                LineMark(x: .value("Hour", point.hour), y: .value("kW", point.houseW / 1000), series: .value("Line", "House"))
-                    .foregroundStyle(Color.primary).lineStyle(StrokeStyle(lineWidth: 1.5))
-            }
-            if showsBattery {
-                ForEach(points.filter { $0.batteryPercent != nil }) { point in
-                    // Drawn on the kW axis, with 100 % at its top; the right axis has the matching labels.
-                    LineMark(
-                        x: .value("Hour", point.hour), y: .value("Level", (point.batteryPercent ?? 0) / 100 * top),
-                        series: .value("Line", "Battery level")
-                    )
-                    .foregroundStyle(Color.level).lineStyle(StrokeStyle(lineWidth: 1.5))
-                }
-            }
-            if let selected {
-                RuleMark(x: .value("Hour", selected.hour)).foregroundStyle(Color.primary.opacity(0.6)).lineStyle(StrokeStyle(lineWidth: 1))
-            }
+    private func barItems(_ selected: Selected?) -> [LegendItem] {
+        model.subject.parts.map { part in
+            LegendItem(name: part.name, color: part.color, value: selected?.bar.map { Format.energy(part.value($0.sum.amounts)) })
         }
-        .chartForegroundStyleScale(domain: Self.flows.map(\.name), range: Self.flows.map(\.color))
-        .chartLegend(.hidden)
-        .chartXScale(domain: 0...24)
-        .chartYScale(domain: 0...top)
-        .chartXAxis { hourMarks(every: 3) }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: Array(stride(from: 0, through: top, by: step))) {
-                AxisGridLine()
-                // By default 2.5 is rounded to 2.
-                AxisValueLabel(format: FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2)))
-            }
-            if showsBattery {
-                AxisMarks(position: .trailing, values: [0, 0.25, 0.5, 0.75, 1].map { $0 * top }) { value in
-                    AxisValueLabel { Text("\(value.index * 25) %") }
-                }
-            }
-        }
-        .chartYAxisLabel("kW", position: .topLeading)
-        .chartXSelection(value: $selectedHour)
-        // The chart's own gesture forgets the place as soon as the finger lifts.
-        .chartGesture { chart in
-            SpatialTapGesture().onEnded { chart.selectXValue(at: $0.location.x) }
-        }
-        .frame(height: 220)
-        .sensoryFeedback(.selection, trigger: selected?.hour)
-    }
-}
-
-/// One stacked bar for each day or month.
-private struct PeriodChart: View {
-    let slots: [ChartSlot]
-    let subject: UsageSubject
-    let open: (StatisticsSpan, LocalDay) -> Void
-    @State private var selectedId: String?
-
-    var body: some View {
-        let selected = slots.first { $0.id == selectedId }
-        VStack(spacing: 12) {
-            HStack {
-                Text(selected?.title ?? "Tap a bar for values").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                if let target = selected?.target {
-                    Button("Open") { open(target.0, target.1) }.buttonStyle(.bordered).controlSize(.small)
-                }
-            }
-            .frame(minHeight: 30)
-            ChartLegend(items: subject.parts.map { part in
-                LegendItem(name: part.name, color: part.color, value: selected.map { Format.energy(part.value($0.amounts)) })
-            })
-            chart
-        }
-    }
-
-    private var chart: some View {
-        Chart {
-            ForEach(slots) { slot in
-                ForEach(subject.parts) { part in
-                    BarMark(x: .value("Time", slot.id), y: .value("kWh", part.value(slot.amounts) / 1000), width: .ratio(0.6))
-                        .foregroundStyle(part.color)
-                        .opacity(selectedId == nil || selectedId == slot.id ? 1 : 0.35)
-                }
-            }
-        }
-        .chartXScale(domain: slots.map(\.id))
-        .chartXSelection(value: Binding(get: { selectedId }, set: { selectedId = $0 == selectedId ? nil : $0 }))
-        // The chart's own gesture forgets the bar as soon as the finger lifts, before "Open" can be pressed.
-        .chartGesture { chart in
-            SpatialTapGesture().onEnded { chart.selectXValue(at: $0.location.x) }
-        }
-        .chartXAxis {
-            AxisMarks(values: slots.filter { $0.label != nil }.map(\.id)) { value in
-                AxisValueLabel {
-                    if let id = value.as(String.self), let label = slots.first(where: { $0.id == id })?.label {
-                        Text(label).fixedSize()
-                    }
-                }
-            }
-        }
-        .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 5)) {
-                AxisGridLine()
-                AxisValueLabel()
-            }
-        }
-        .chartYAxisLabel("kWh", position: .topLeading)
-        .frame(height: 220)
-        .sensoryFeedback(.selection, trigger: selectedId)
     }
 }
 
 private struct HighlightsView: View {
     let statistics: Statistics
+    let isWhole: Bool
     let open: (LocalDay) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Highlights").font(.headline)
+            Text(isWhole ? "Whole history" : "Of the \(statistics.completeDays) visible days").font(.caption).foregroundStyle(.secondary)
             record("Most solar", statistics.bestSolar)
             record("Highest use", statistics.highestUse)
             record("Lowest use", statistics.lowestUse)
             row("Days at least 95 % self-sufficient", "\(statistics.independentDays) of \(statistics.completeDays)")
-            if statistics.longestIndependentRun > 1 { row("Longest run of such days", "\(statistics.longestIndependentRun) days") }
+            row("Longest run of such days", "\(statistics.longestIndependentRun)")
             if let average = statistics.averagePerDay {
                 row("Average use per day", Format.energy(average.house))
                 row("Average solar per day", Format.energy(average.solar))
@@ -599,28 +465,35 @@ private extension StatisticsPeriod {
 }
 
 private extension LocalDay {
+    func text(_ style: Date.FormatStyle) -> String { date.text(style) }
+}
+
+private extension Date {
     func text(_ style: Date.FormatStyle) -> String {
         var style = style
-        style.timeZone = Self.calendar.timeZone
-        return date.formatted(style)
+        style.timeZone = LocalDay.calendar.timeZone
+        return formatted(style)
     }
 }
 
-/// The colors of the inverter maker's app, shifted until neighbors also differ for colorblind people, in both modes.
-private extension Color {
-    static let direct = adaptive(light: 0x86AB24, dark: 0x8AAD2F)
-    static let discharging = adaptive(light: 0x1F5C9E, dark: 0x2F74BD)
-    static let grid = adaptive(light: 0x868C8F, dark: 0xB4BABD)
-    static let charging = adaptive(light: 0x5BBCF2, dark: 0x3F9FD6)
-    static let fedIn = adaptive(light: 0xEBA523, dark: 0xD9982A)
-    static let level = adaptive(light: 0xD6246B, dark: 0xEF5A94)
+private extension FlowBar {
+    func title(_ detail: Detail) -> String {
+        switch detail {
+        case .months: day.text(.dateTime.month(.wide).year())
+        case .weeks: "Week from \(day.text(.dateTime.day().month().year()))"
+        default: day.text(.dateTime.weekday().day().month().year())
+        }
+    }
+}
 
-    private static func adaptive(light: Int, dark: Int) -> Color {
-        Color(UIColor { traits in
-            let hex = traits.userInterfaceStyle == .dark ? dark : light
-            return UIColor(
-                red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255, alpha: 1
-            )
-        })
+private extension Viewport {
+    var title: String {
+        let first = Date(timeIntervalSince1970: start), last = Date(timeIntervalSince1970: end)
+        let time = Date.FormatStyle.dateTime.hour().minute()
+        if span < 86400 * 1.5 {
+            return "\(first.text(.dateTime.weekday().day().month())), \(first.text(time)) – \(last.text(time))"
+        }
+        // Ending at midnight, a stretch doesn't include the next day.
+        return "\(first.text(.dateTime.day().month().year())) – \(last.addingTimeInterval(-60).text(.dateTime.day().month().year()))"
     }
 }

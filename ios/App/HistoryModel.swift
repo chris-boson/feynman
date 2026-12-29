@@ -8,11 +8,15 @@ final class HistoryModel {
     private(set) var firstDay: LocalDay?
     private(set) var isLoading = false
     private(set) var error: String?
-    /// The log of the day being looked at.
-    private(set) var rows: (day: LocalDay, rows: [LogRow])?
+    private(set) var flows = FlowHistory()
+    private(set) var fine = FineSeries()
+    /// Counts up whenever there is something new to draw.
+    private(set) var revision = 0
 
     @ObservationIgnored private let history: EnergyHistory?
     @ObservationIgnored private var cached: Statistics?
+    @ObservationIgnored private var whole: Statistics?
+    @ObservationIgnored private var requested: Set<LocalDay> = []
 
     init(fetch: @escaping EnergyHistory.Fetch) {
         history = try? EnergyHistory(directory: .applicationSupportDirectory.appending(path: "energy-days"), fetch: fetch)
@@ -21,6 +25,15 @@ final class HistoryModel {
     var available: ClosedRange<LocalDay> {
         let today = LocalDay(.now)
         return min(firstDay ?? days.keys.min() ?? today, today)...today
+    }
+
+    /// Of all days.
+    var wholeStatistics: Statistics {
+        let days = days
+        if let whole { return whole }
+        let result = Statistics(StatisticsPeriod(days: available), from: days)
+        whole = result
+        return result
     }
 
     func statistics(for period: StatisticsPeriod) -> Statistics {
@@ -36,7 +49,6 @@ final class HistoryModel {
         guard let history else { return }
         await importBundledDays(history)
         await refresh()
-        _ = try? await history.rows(of: LocalDay(.now))
         while !Task.isCancelled {
             var pause = Duration.seconds(2)
             do {
@@ -55,18 +67,32 @@ final class HistoryModel {
         }
     }
 
-    /// Loads one day's log, and keeps today's up to date, until its task is cancelled.
-    func follow(_ day: LocalDay) async {
+    /// Keeps today's values up to date until its task is cancelled.
+    func followToday() async {
         guard let history else { return }
         while !Task.isCancelled {
-            if let loaded = try? await history.rows(of: day), !Task.isCancelled {
-                rows = (day, loaded)
+            let today = LocalDay(.now)
+            let rows = try? await history.rows(of: today)
+            if let rows, !Task.isCancelled {
+                fine.set(today, rows)
                 await refresh()
             }
-            let isLoaded = rows?.day == day
-            if isLoaded, day != LocalDay(.now) { return }
             // The inverter logs every five minutes.
-            try? await Task.sleep(for: .seconds(isLoaded ? 300 : 15))
+            try? await Task.sleep(for: .seconds(rows == nil ? 15 : 300))
+        }
+    }
+
+    /// Loads the ten-minute values of stored days in the background, so that the timeline never waits for them.
+    func loadClosely(_ wanted: ClosedRange<LocalDay>) {
+        guard let history else { return }
+        let today = LocalDay(.now)
+        for day in days.keys where wanted.contains(day) && day != today && requested.insert(day).inserted {
+            Task {
+                if let rows = await history.storedRows(of: day) {
+                    fine.set(day, rows)
+                    revision += 1
+                }
+            }
         }
     }
 
@@ -75,8 +101,11 @@ final class HistoryModel {
         let days = await history.days
         guard days != self.days else { return }
         cached = nil
+        whole = nil
         self.days = days
         firstDay = await history.firstDay
+        if let flows = try? await history.timeline() { self.flows = flows }
+        revision += 1
     }
 
     /// A build can bring the days that the web version already downloaded (see ios/bundle-history.mjs).

@@ -11,7 +11,7 @@ struct AirView: View {
             Group {
                 if let reading = model.reading {
                     ScrollView { AirValues(reading: reading, error: model.error).padding() }
-                } else if model.isSearching {
+                } else if model.isSearching || !model.hasLooked {
                     ProgressView("Looking for your Awair…")
                 } else {
                     missing

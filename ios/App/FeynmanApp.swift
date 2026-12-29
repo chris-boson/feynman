@@ -40,11 +40,11 @@ struct FeynmanApp: App {
     private var home: some View {
         TabView(selection: $tab) {
             HomeView(model: model).tabItem { Label("Energy", systemImage: "bolt.fill") }.tag(Tab.energy)
+            AirView(home: model).tabItem { Label("Air", systemImage: "aqi.medium") }.tag(Tab.air)
             if !model.hosts.blinds.isEmpty {
                 BlindsView(host: model.hosts.blinds)
                     .tabItem { Label("Blinds", systemImage: "blinds.horizontal.closed") }.tag(Tab.blinds)
             }
-            AirView(home: model).tabItem { Label("Air", systemImage: "aqi.medium") }.tag(Tab.air)
         }
             // Polling stops in the background; the widget refreshes on its own.
             .task(id: scenePhase) {

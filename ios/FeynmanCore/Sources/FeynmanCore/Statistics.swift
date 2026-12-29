@@ -4,7 +4,8 @@ public enum StatisticsSpan: CaseIterable, Sendable { case day, week, month, year
 
 /// The stretch of time that the statistics show.
 public struct StatisticsPeriod: Equatable, Sendable {
-    public let span: StatisticsSpan
+    /// Nil for a stretch that isn't a calendar period.
+    public let span: StatisticsSpan?
     public let days: ClosedRange<LocalDay>
 
     /// - Parameter available: the first day in the inverter's log up to today.
@@ -19,12 +20,26 @@ public struct StatisticsPeriod: Equatable, Sendable {
         }
     }
 
+    public init(days: ClosedRange<LocalDay>) {
+        span = nil
+        self.days = days
+    }
+
+    /// The days of which at least half is visible.
+    public init(_ viewport: Viewport) {
+        let first = LocalDay(Date(timeIntervalSince1970: viewport.start + 43200))
+        let last = LocalDay(Date(timeIntervalSince1970: viewport.end - 43200))
+        let middle = LocalDay(Date(timeIntervalSince1970: viewport.middle))
+        self.init(days: first <= last ? first...last : middle...middle)
+    }
+
     private static func whole(_ component: Calendar.Component, around day: LocalDay) -> ClosedRange<LocalDay> {
         let interval = LocalDay.calendar.dateInterval(of: component, for: day.date)!
         return LocalDay(interval.start)...LocalDay(interval.end.addingTimeInterval(-3600))
     }
 
     public func shifted(by steps: Int, available: ClosedRange<LocalDay>) -> StatisticsPeriod? {
+        guard let span else { return nil }
         let day: LocalDay
         switch span {
         case .day: day = days.lowerBound.adding(steps)
@@ -41,16 +56,10 @@ public struct StatisticsPeriod: Equatable, Sendable {
     func counterpart(of day: LocalDay) -> LocalDay? {
         switch span {
         case .week: day.adding(-7)
-        case .month, .year: day.adding(-1, .year)
-        case .day, .all: nil
+        case .day, .month, .year, nil: day.adding(-1, .year)
+        case .all: nil
         }
     }
-}
-
-public struct StatisticsBar: Equatable, Sendable, Identifiable {
-    public let start: LocalDay
-    public let amounts: EnergyAmounts
-    public var id: LocalDay { start }
 }
 
 /// Everything the statistics show for one period, worked out from the finished days and today.
@@ -73,7 +82,6 @@ public struct Statistics: Equatable, Sendable {
     public let car: Double
     /// Days with a complete log.
     public let completeDays: Int
-    public let bars: [StatisticsBar]
     public let bestSolar: Record?
     public let highestUse: Record?
     public let lowestUse: Record?
@@ -103,19 +111,7 @@ public struct Statistics: Equatable, Sendable {
         averagePerDay = complete.isEmpty ? nil : complete.map(\.amounts).reduce(EnergyAmounts(), +).divided(by: complete.count)
         typicalHouse = Self.meanHours(complete.map(\.houseByHour))
         typicalSolar = Self.meanHours(complete.map(\.solarByHour))
-        bars = Self.bars(period, days)
         comparison = Self.compare(period, complete, history)
-    }
-
-    private static func bars(_ period: StatisticsPeriod, _ days: [EnergyDay]) -> [StatisticsBar] {
-        switch period.span {
-        case .day: return []
-        case .week, .month: return days.map { StatisticsBar(start: $0.day, amounts: $0.amounts) }
-        case .year, .all:
-            return Dictionary(grouping: days) { LocalDay(year: $0.day.year, month: $0.day.month, day: 1) }
-                .map { StatisticsBar(start: $0, amounts: $1.map(\.amounts).reduce(EnergyAmounts(), +)) }
-                .sorted { $0.start < $1.start }
-        }
     }
 
     /// Compares only days that have a counterpart, so that half a month isn't held against a whole one.

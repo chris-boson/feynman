@@ -47,6 +47,9 @@ public struct LocalDay: Hashable, Comparable, Codable, Sendable, CustomStringCon
     /// Noon, so that adding days never lands on a clock change.
     public var date: Date { Self.calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12))! }
 
+    /// Midnight, in seconds since 1970.
+    public var start: Double { Self.calendar.startOfDay(for: date).timeIntervalSince1970 }
+
     public func adding(_ value: Int, _ component: Calendar.Component = .day) -> LocalDay {
         LocalDay(Self.calendar.date(byAdding: component, value: value, to: date)!)
     }

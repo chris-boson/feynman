@@ -119,7 +119,6 @@ final class StatisticsTests: XCTestCase {
         XCTAssertEqual(result.lowestUse?.day, day("2026-06-03"))
         XCTAssertEqual(result.independentDays, 3)
         XCTAssertEqual(result.longestIndependentRun, 2)
-        XCTAssertEqual(result.bars.count, 4)
         XCTAssertEqual(result.averagePerDay!.house, 27000, accuracy: 1)
         XCTAssertEqual(result.typicalHouse[3], 1125, accuracy: 1)
     }
@@ -133,11 +132,16 @@ final class StatisticsTests: XCTestCase {
         XCTAssertNil(Statistics(StatisticsPeriod(.month, around: day("2025-06-01"), available: available), from: days).comparison)
     }
 
-    func testYearsAreShownByMonth() {
-        let days = history([("2026-05-31", 1000, 0), ("2026-06-01", 1000, 0), ("2026-06-02", 1000, 0)])
-        let year = Statistics(StatisticsPeriod(.year, around: day("2026-06-01"), available: available), from: days)
-        XCTAssertEqual(year.bars.map(\.start), [day("2026-05-01"), day("2026-06-01")])
-        XCTAssertEqual(year.bars[1].amounts.house, 48000, accuracy: 1)
+    func testAnyStretchIsComparedWithAYearEarlier() {
+        let days = history([("2025-06-01", 1000, 0), ("2026-06-01", 1500, 0)])
+        let period = StatisticsPeriod(Viewport(start: day("2026-06-01").start - 3600, end: day("2026-06-02").start + 7200))
+        XCTAssertEqual(period.days, day("2026-06-01")...day("2026-06-01"))
+        XCTAssertEqual(Statistics(period, from: days).comparison!.house!, 50, accuracy: 0.1)
+    }
+
+    func testAFewHoursBelongToTheirDay() {
+        let noon = day("2026-06-01").start + 12 * 3600
+        XCTAssertEqual(StatisticsPeriod(Viewport(start: noon, end: noon + 4 * 3600)).days, day("2026-06-01")...day("2026-06-01"))
     }
 }
 
@@ -183,6 +187,17 @@ final class EnergyHistoryTests: XCTestCase {
         let rows = try await again.rows(of: day("2026-05-25"))
         XCTAssertEqual(rows.count, 288)
         XCTAssertEqual(log.downloads.count, count)
+    }
+
+    func testTheTimelineIsRebuiltFromStoredDays() async throws {
+        let log = Log(first: "2026-05-20")
+        let history = try makeHistory(log)
+        _ = try await history.loadMore()
+        let before = try await history.timeline()
+        XCTAssertEqual(before.days.count, 7)
+        try FileManager.default.removeItem(at: directory.appending(path: "hours-1.bin"))
+        let after = try await makeHistory(log).timeline()
+        XCTAssertEqual(after, before)
     }
 
     func testTodayIsNeverKept() async throws {
