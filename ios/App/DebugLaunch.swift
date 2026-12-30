@@ -12,6 +12,8 @@ enum DebugLaunch {
 
     static var showsAir: Bool { environment["FEYNMAN_SHOW_AIR"] != nil }
 
+    static var showsHeating: Bool { environment["FEYNMAN_SHOW_HEATING"] != nil }
+
     static var statisticsSpan: StatisticsSpan? { span("FEYNMAN_SHOW_STATISTICS") }
 
     static var airSpan: StatisticsSpan? { span("FEYNMAN_SHOW_AIR") }
@@ -50,6 +52,20 @@ enum DebugLaunch {
     /// Stands in for Porsche: any e-mail works, "wrong" is a wrong password, and the picture says "abc".
     static let porsche: PorscheSend? = environment["FEYNMAN_PORSCHE"] == nil ? nil : { @Sendable request in
         try await PorscheSimulator.shared.answer(request)
+    }
+
+    /// Three winters of a made-up house.
+    static var oilLog: OilLog? {
+        guard showsHeating, environment["FEYNMAN_DEVICE_HOST"] != nil else { return nil }
+        let first = LocalDay(.now).adding(-1100)
+        var meter = 1000.0
+        var entries = [OilEntry(id: "level", day: first.adding(700), kind: .level, litres: 3000)]
+        for week in 0..<157 {
+            let day = first.adding(week * 7)
+            entries.append(OilEntry(id: "\(week)", day: day, kind: .reading, litres: meter.rounded()))
+            meter += 20 + 18 * cos(Double(day.month) / 6 * .pi)
+        }
+        return OilLog(entries: entries)
     }
 
     static func seedHosts() {

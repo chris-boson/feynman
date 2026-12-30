@@ -8,6 +8,7 @@ extension Color {
     static let charging = adaptive(light: 0x5BBCF2, dark: 0x3F9FD6)
     static let fedIn = adaptive(light: 0xEBA523, dark: 0xD9982A)
     static let level = adaptive(light: 0xD6246B, dark: 0xEF5A94)
+    static let oil = adaptive(light: 0xC2571A, dark: 0xE07B39)
 
     private static func adaptive(light: Int, dark: Int) -> Color {
         Color(UIColor { traits in

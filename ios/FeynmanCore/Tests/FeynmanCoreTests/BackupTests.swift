@@ -89,4 +89,28 @@ final class BackupTests: XCTestCase {
         } catch { XCTAssertEqual(error as? BackupError, .invalidAddress) }
         XCTAssertTrue(script.bodies.isEmpty)
     }
+
+    func testSendsTheWholeOilLogAfterEachChange() async throws {
+        let script = Script()
+        let backup = try Backup(directory: directory, send: { script.send($0) })
+        var log = OilLog(install: "phone", revision: 3, entries: [OilEntry(id: "a", day: LocalDay("2026-01-01")!, kind: .reading, litres: 12.5, note: "x")])
+        try await backup.run(OilLog(), to: target)
+        try await backup.run(log, to: target)
+        try await backup.run(log, to: target)
+        XCTAssertEqual(script.bodies.count, 1)
+        XCTAssertEqual(script.bodies[0]["revision"] as? Int, 3)
+        XCTAssertEqual(script.bodies[0]["install"] as? String, "phone")
+        let row = script.rows("oil")[0]
+        XCTAssertEqual(row[0] as? String, "a")
+        XCTAssertEqual(row[1] as? String, "2026-01-01")
+        XCTAssertEqual(row[2] as? String, "reading")
+        XCTAssertEqual(row[3] as? Double, 12.5)
+        XCTAssertEqual(row[4] as? String, "x")
+        log.save(OilEntry(day: LocalDay("2026-02-01")!, kind: .delivery, litres: 1000))
+        try await backup.run(log, to: target)
+        XCTAssertEqual(script.rows("oil").count, 3)
+        // The energy days are counted on their own.
+        try await backup.run(days(1), to: target, rows: rows)
+        XCTAssertNil(script.bodies.last!["revision"])
+    }
 }

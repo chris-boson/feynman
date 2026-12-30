@@ -32,6 +32,8 @@ public actor Backup {
         var address = ""
         var sent: Set<LocalDay> = []
         var last: Date?
+        /// The oil log's revision that has arrived.
+        var oil: Int?
     }
 
     // The script takes about a month at a time.
@@ -53,19 +55,49 @@ public actor Backup {
 
     /// - Parameter rows: a day's log, or nil if only its totals are known.
     public func run(_ days: [EnergyDay], to target: BackupTarget, rows: @Sendable (LocalDay) async -> [LogRow]?) async throws {
-        guard let url = URL(string: target.address), url.scheme == "https", url.host != nil else { throw BackupError.invalidAddress }
-        if state.address != target.address { state = State(address: target.address) }
+        let url = try open(target)
         let missing = days.filter { !state.sent.contains($0.day) }.sorted { $0.day < $1.day }
         for start in stride(from: 0, to: missing.count, by: Self.batch) {
             try Task.checkCancellation()
             let batch = missing[start..<min(start + Self.batch, missing.count)]
             var log: [[Double?]] = []
             for day in batch { log += (await rows(day.day) ?? []).map(\.packed) }
-            if !log.isEmpty { try await post(log, "energy", url, target.key) }
-            try await post(batch.map(DayRow.init), "days", url, target.key)
+            if !log.isEmpty { try await post(Body(key: target.key, kind: "energy", rows: log), url) }
+            try await post(Body(key: target.key, kind: "days", rows: batch.map(DayRow.init)), url)
             state.sent.formUnion(batch.map(\.day))
             state.last = .now
-            try JSONEncoder().encode(state).write(to: file, options: .atomic)
+            try save()
+        }
+    }
+
+    /// Entries can change, so the whole log goes each time. The script refuses one that is older than its own.
+    public func run(_ log: OilLog, to target: BackupTarget) async throws {
+        let url = try open(target)
+        guard state.oil != log.revision, !log.entries.isEmpty else { return }
+        try await post(Body(key: target.key, kind: "oil", install: log.install, revision: log.revision, rows: log.entries.map(OilRow.init)), url)
+        state.oil = log.revision
+        state.last = .now
+        try save()
+    }
+
+    private func open(_ target: BackupTarget) throws -> URL {
+        guard let url = URL(string: target.address), url.scheme == "https", url.host != nil else { throw BackupError.invalidAddress }
+        if state.address != target.address { state = State(address: target.address) }
+        return url
+    }
+
+    private func save() throws { try JSONEncoder().encode(state).write(to: file, options: .atomic) }
+
+    private struct OilRow: Encodable {
+        let entry: OilEntry
+
+        func encode(to encoder: Encoder) throws {
+            var row = encoder.unkeyedContainer()
+            try row.encode(entry.id)
+            try row.encode(entry.day)
+            try row.encode(entry.kind)
+            try row.encode(entry.litres)
+            try row.encode(entry.note)
         }
     }
 
@@ -92,6 +124,8 @@ public actor Backup {
     private struct Body<Row: Encodable>: Encodable {
         let key: String
         let kind: String
+        var install: String?
+        var revision: Int?
         let rows: [Row]
     }
 
@@ -100,12 +134,12 @@ public actor Backup {
         let error: String?
     }
 
-    private func post<Row: Encodable>(_ rows: [Row], _ kind: String, _ url: URL, _ key: String) async throws {
+    private func post<Row: Encodable>(_ body: Body<Row>, _ url: URL) async throws {
         // Google's script needs a while to merge a month.
         var request = URLRequest(url: url, timeoutInterval: 90)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(Body(key: key, kind: kind, rows: rows))
+        request.httpBody = try JSONEncoder().encode(body)
         let answer: Answer
         do {
             answer = try HTTP.decode(Answer.self, from: await HTTP.load(request, using: send))
