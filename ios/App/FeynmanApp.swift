@@ -44,7 +44,7 @@ struct FeynmanApp: App {
     private var home: some View {
         TabView(selection: $tab) {
             HomeView(model: model).tabItem { Label("Energy", systemImage: "bolt.fill") }.tag(Tab.energy)
-            HeatingView(oil: model.oil).tabItem { Label("Heating", systemImage: "flame") }.tag(Tab.heating)
+            HeatingView(oil: model.oil, rod: model.rodHistory).tabItem { Label("Heating", systemImage: "flame") }.tag(Tab.heating)
             AirView(home: model).tabItem { Label("Air", systemImage: "aqi.medium") }.tag(Tab.air)
             if !model.hosts.blinds.isEmpty {
                 BlindsView(host: model.hosts.blinds)

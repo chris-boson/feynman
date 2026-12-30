@@ -4,7 +4,9 @@ import SwiftUI
 
 struct HeatingView: View {
     let oil: OilModel
+    let rod: RodModel
     @State private var edited: OilEntry?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -27,6 +29,8 @@ struct HeatingView: View {
             .withoutTitleBar()
             .sheet(item: $edited) { OilEntryView(oil: oil, entry: $0) }
         }
+        // Only while this tab is on the screen.
+        .task(id: scenePhase) { if scenePhase == .active { await rod.run() } }
     }
 
     private func add(_ kind: OilEntry.Kind) { edited = OilEntry(day: LocalDay(.now), kind: kind, litres: 0) }
@@ -35,7 +39,7 @@ struct HeatingView: View {
         VStack(alignment: .leading, spacing: 16) {
             if let error = oil.error { Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
             OilSummary(history: oil.history, add: add)
-            OilTimelineView(oil: oil)
+            HeatingTimelineView(oil: oil, rod: rod)
             HeatingYearsView(years: oil.history.years).card()
             NavigationLink {
                 OilEntriesView(oil: oil)
@@ -98,71 +102,6 @@ private struct OilSummary: View {
     }
 }
 
-private struct OilTimelineView: View {
-    let oil: OilModel
-    @State private var content: OilTimeline
-    @State private var model: TimelineModel
-
-    init(oil: OilModel) {
-        self.oil = oil
-        let content = OilTimeline(oil)
-        _content = State(initialValue: content)
-        _model = State(initialValue: TimelineModel(content, span: .year))
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Oil used").font(.title2.bold())
-            TimelineNavigation(model: model).card()
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(selected ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    Text(Format.litres(oil.history.used(from: model.shown.start, to: model.shown.end))).font(.title3.bold())
-                }
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-                TimelineChart(model: model) { viewport, range in
-                    OilDrawing(
-                        bars: oil.history.bars(OilTimeline.detail(viewport), in: viewport),
-                        step: ChartScale.fitting(range.upperBound * 0.999).step, selection: model.selection
-                    )
-                }
-                .accessibilityElement()
-                .accessibilityLabel("Oil timeline, \(model.shown.title)")
-                .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
-                Text("Spread evenly between two readings, so single days are only an average.").font(.caption).foregroundStyle(.secondary)
-            }
-            .card()
-            .sensoryFeedback(.selection, trigger: model.selection)
-        }
-        .onAppear { model.refresh() }
-        .background { TimelineRefresher(model: model, revision: { oil.revision }) }
-    }
-
-    private var selected: String? {
-        guard let time = model.selection, time >= model.shown.start, time <= model.shown.end, let bar = content.bar(at: time, in: model.shown) else { return nil }
-        return "\(OilTimeline.detail(model.shown).title(bar.day)): \(bar.litres < 9.95 ? String(format: "%.1f l", bar.litres) : Format.litres(bar.litres))"
-    }
-}
-
-private struct OilDrawing: TimelineDrawing {
-    let bars: [OilBar]
-    let step: Double
-    let selection: Double?
-
-    var unit: String { "litres" }
-    var trailingLabels: [String] { [] }
-
-    func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
-        for bar in bars {
-            let left = plot.x(bar.start), width = plot.x(bar.end) - left, top = plot.y(bar.litres)
-            let isFaded = selection.map { !(bar.start..<bar.end).contains($0) } ?? false
-            let rect = CGRect(x: left + width * 0.15, y: top, width: width * 0.7, height: plot.area.maxY - top)
-            context.fill(Path(rect), with: .color(.oil.opacity(isFaded ? 0.35 : 1)))
-        }
-    }
-}
-
 private struct HeatingYearsView: View {
     let years: [HeatingYear]
     @State private var selected: String?
@@ -173,15 +112,28 @@ private struct HeatingYearsView: View {
         return years.indices.filter { $0 > 0 && ($0 - years.count + 2) % 4 == 0 }.map { years[$0].name }
     }
 
+    private var title: some View { Text("Heating years").font(.headline) }
+
+    private func value(_ year: HeatingYear) -> some View {
+        Text("\(year.name): \(Format.litres(year.litres))\(year.isComplete ? "" : ", not complete")").font(.subheadline).monospacedDigit()
+    }
+
     var body: some View {
         let shown = years.first { $0.name == selected } ?? years.last
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Heating years").font(.headline)
-                Spacer()
-                if let shown { Text("\(shown.name): \(Format.litres(shown.litres))\(shown.isComplete ? "" : ", not complete")").font(.subheadline).monospacedDigit() }
+            // Large text doesn't fit beside the title.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    title
+                    Spacer()
+                    if let shown { value(shown) }
+                }
+                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    if let shown { value(shown) }
+                }
             }
-            .lineLimit(1).minimumScaleFactor(0.7)
             Chart(years) { year in
                 BarMark(x: .value("Year", year.name), y: .value("Litres", year.litres))
                     .foregroundStyle(Color.oil.opacity(year.isComplete ? 1 : 0.45))

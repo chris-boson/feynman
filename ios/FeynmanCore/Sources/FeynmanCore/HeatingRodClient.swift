@@ -30,7 +30,7 @@ public struct HeatingRodClient: Sendable {
     // The device sends null and the string "null" for missing values.
     private static func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
 
-    private func get(_ path: String) async throws -> [String: Any] {
+    func get(_ path: String) async throws -> [String: Any] {
         do {
             return try await getOnce(path)
         } catch is DeviceError where attempts > 1 {

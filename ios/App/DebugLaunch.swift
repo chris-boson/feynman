@@ -54,6 +54,19 @@ enum DebugLaunch {
         try await PorscheSimulator.shared.answer(request)
     }
 
+    /// Stands in for my-PV's cloud: the rod heats at noon, more so in summer. Any token works.
+    static let rodCloud: HTTPSend? = environment["FEYNMAN_ROD_CLOUD"] == nil ? nil : { @Sendable request in
+        let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func day(_ name: String) -> LocalDay { LocalDay(query.first { $0.name == name }!.value!)! }
+        let first = max(day("beginDate").start, Date.now.timeIntervalSince1970 - 500 * 86400), last = min(day("endDate").adding(1).start, Date.now.timeIntervalSince1970)
+        let entries = stride(from: (first / 3600).rounded(.up) * 3600, to: last, by: 3600).map { time in
+            let hour = Int(time / 3600) % 24, summer = 0.5 - 0.5 * cos((time / 86400 / 365.25 + 0.03) * 2 * .pi)
+            let energy = (9..<15).contains(hour) ? Int(1500 * summer) : 0, water = 420 + Int(150 * summer) + (hour > 12 ? 60 : 0)
+            return #""\#(Date(timeIntervalSince1970: time).ISO8601Format())":{"i_power":{"sum":\#(energy)},"i_temp1":{"mean":\#(water)}}"#
+        }
+        return (Data("{\(entries.joined(separator: ","))}".utf8), 200)
+    }
+
     /// Three winters of a made-up house.
     static var oilLog: OilLog? {
         guard showsHeating, environment["FEYNMAN_DEVICE_HOST"] != nil else { return nil }
@@ -73,6 +86,10 @@ enum DebugLaunch {
         SharedStore.shared.save(
             DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: environment["FEYNMAN_ROD_HOST"] ?? host, blinds: host)
         )
+        if rodCloud != nil {
+            SharedStore.shared.saveRodToken("simulated")
+            SharedStore.shared.rodSerial = "0000000000000000"
+        }
         // Made up, with a change last month.
         SharedStore.shared.prices = EnergyPrices(
             tariffs: [
