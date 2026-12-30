@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { PorscheSession, buildPkcePair } from '@/lib/integrations/adapters/porsche/auth'
+import { PorscheSession, buildPkcePair, type PorscheSessionOptions } from '@/lib/integrations/adapters/porsche/auth'
 import { ErrorCode } from '@/lib/integrations/types'
 import {
   ACCESS_TOKEN,
   AUTH_CODE,
+  CAPTCHA_IMAGE,
   LOGIN_STATE,
   REFRESHED_ACCESS_TOKEN,
   REFRESH_TOKEN,
@@ -18,7 +19,11 @@ import {
 
 const ID = 'identity.porsche.com'
 
-function setup(opts: FakePorscheOptions = {}, now = () => 1_800_000_000_000) {
+function setup(
+  opts: FakePorscheOptions = {},
+  now = () => 1_800_000_000_000,
+  owner: Pick<PorscheSessionOptions, 'solveCaptcha' | 'confirmSkipPasskey'> = {}
+) {
   const fake = fakePorsche(opts)
   const sleep = vi.fn(noSleep)
   const session = new PorscheSession({
@@ -27,6 +32,7 @@ function setup(opts: FakePorscheOptions = {}, now = () => 1_800_000_000_000) {
     fetch: fake.fetchMock as unknown as typeof fetch,
     sleep,
     now,
+    ...owner,
   })
   return { ...fake, session, sleep }
 }
@@ -132,7 +138,10 @@ describe('PorscheSession login', () => {
     const { session } = setup()
     expect(session.tokenInfo()).toBeNull()
     await session.getAccessToken()
-    expect(session.tokenInfo()).toEqual({ expiresInSeconds: 3600, hasRefreshToken: true })
+    expect(session.tokenInfo()).toEqual({
+      expiresInSeconds: 3600,
+      hasRefreshToken: true,
+    })
   })
 })
 
@@ -147,7 +156,11 @@ describe('PorscheSession stops on login obstacles', () => {
   ] as const)('%s', async (_label, opts, reason, passwordSent) => {
     const { session, requests, count } = setup(opts)
     const err = await session.getAccessToken().catch((e) => e)
-    expect(err).toMatchObject({ code: ErrorCode.UNAUTHORIZED, recoverable: false, details: { reason } })
+    expect(err).toMatchObject({
+      code: ErrorCode.UNAUTHORIZED,
+      recoverable: false,
+      details: { reason },
+    })
     expect(count('POST', ID, '/u/login/password')).toBe(passwordSent ? 1 : 0)
     expect(count('POST', ID, '/u/passkey-enrollment')).toBe(0)
     expect(count('POST', ID, '/oauth/token')).toBe(0)
@@ -168,7 +181,9 @@ describe('PorscheSession stops on login obstacles', () => {
     }
     const messages: string[] = []
     for (const opts of [{ identifierStatus: 400 }, { passwordStatus: 400 }, { passkeyEnrollment: true }]) {
-      const err = await setup(opts).session.getAccessToken().catch((e) => e)
+      const err = await setup(opts)
+        .session.getAccessToken()
+        .catch((e) => e)
       messages.push(err.message, JSON.stringify(err.toJSON()))
     }
     const ok = setup()
@@ -181,6 +196,51 @@ describe('PorscheSession stops on login obstacles', () => {
       }
     }
     vi.restoreAllMocks()
+  })
+})
+
+describe('PorscheSession with the owner at the keyboard', () => {
+  it('shows the captcha to the owner and continues with their answer', async () => {
+    const solveCaptcha = vi.fn(async () => ' abc12 ')
+    const { session, count } = setup({ captchaAnswer: 'abc12' }, undefined, {
+      solveCaptcha,
+    })
+    await expect(session.getAccessToken()).resolves.toBe(ACCESS_TOKEN)
+    expect(solveCaptcha.mock.calls).toEqual([[CAPTCHA_IMAGE]])
+    expect(count('POST', ID, '/u/login/identifier')).toBe(2)
+  })
+
+  it('stops after one wrong captcha answer without sending the password', async () => {
+    const solveCaptcha = vi.fn(async () => 'wrong')
+    const { session, count } = setup({ captchaAnswer: 'abc12' }, undefined, {
+      solveCaptcha,
+    })
+    await expect(session.getAccessToken()).rejects.toMatchObject({
+      details: { reason: 'captcha_required' },
+    })
+    expect(solveCaptcha).toHaveBeenCalledTimes(1)
+    expect(count('POST', ID, '/u/login/password')).toBe(0)
+  })
+
+  it('skips the passkey screen only when the owner agrees', async () => {
+    const yes = setup({ passkeyEnrollment: true }, undefined, {
+      confirmSkipPasskey: async () => true,
+    })
+    await expect(yes.session.getAccessToken()).resolves.toBe(ACCESS_TOKEN)
+    const skip = yes.requests.find((r) => r.method === 'POST' && r.url.pathname === '/u/passkey-enrollment')
+    expect(Object.fromEntries(skip!.body!)).toMatchObject({
+      kept: '1',
+      state: 'passkey-state',
+      action: 'abort-passkey-enrollment',
+    })
+
+    const no = setup({ passkeyEnrollment: true }, undefined, {
+      confirmSkipPasskey: async () => false,
+    })
+    await expect(no.session.getAccessToken()).rejects.toMatchObject({
+      details: { reason: 'passkey_enrollment' },
+    })
+    expect(no.count('POST', ID, '/u/passkey-enrollment')).toBe(0)
   })
 })
 

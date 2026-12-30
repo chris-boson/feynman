@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest'
-import {
-  CHARGING_COMMAND_KEYS,
-  OVERVIEW_MEASUREMENTS,
-  PorscheClient,
-} from '@/lib/integrations/adapters/porsche/client'
+import { CHARGING_COMMAND_KEYS, OVERVIEW_MEASUREMENTS, PorscheClient } from '@/lib/integrations/adapters/porsche/client'
 import { ErrorCode } from '@/lib/integrations/types'
-import { OVERVIEW_DIRECT_CHARGING, PLACEHOLDER_VIN, VEHICLE_LIST, fakePorsche, type FakePorscheOptions } from './fixtures'
+import {
+  OVERVIEW_DIRECT_CHARGING,
+  PLACEHOLDER_VIN,
+  VEHICLE_LIST,
+  fakePorsche,
+  type FakePorscheOptions,
+} from './fixtures'
 
 function setup(opts: FakePorscheOptions = {}) {
   const fake = fakePorsche(opts)
@@ -47,7 +49,9 @@ describe('PorscheClient', () => {
 
   it('can ask which charging commands the car exposes, still as a plain GET', async () => {
     const { client, requests } = setup()
-    await client.getStoredOverview(PLACEHOLDER_VIN, { commands: CHARGING_COMMAND_KEYS })
+    await client.getStoredOverview(PLACEHOLDER_VIN, {
+      commands: CHARGING_COMMAND_KEYS,
+    })
     const req = requests[0]
     expect(req.method).toBe('GET')
     expect(req.url.pathname).not.toContain('/commands')
@@ -55,7 +59,9 @@ describe('PorscheClient', () => {
   })
 
   it('invalidates the token and retries once on 401', async () => {
-    const { client, requests, session } = setup({ apiStatus: (_r, i) => (i === 0 ? 401 : undefined) })
+    const { client, requests, session } = setup({
+      apiStatus: (_r, i) => (i === 0 ? 401 : undefined),
+    })
     await client.listVehicles()
     expect(session.invalidate).toHaveBeenCalledTimes(1)
     expect(requests.map((r) => r.headers.get('authorization'))).toEqual(['Bearer token-0', 'Bearer token-1'])
@@ -63,7 +69,9 @@ describe('PorscheClient', () => {
 
   it('gives up after a second 401', async () => {
     const { client, requests } = setup({ apiStatus: () => 401 })
-    await expect(client.listVehicles()).rejects.toMatchObject({ code: ErrorCode.UNAUTHORIZED })
+    await expect(client.listVehicles()).rejects.toMatchObject({
+      code: ErrorCode.UNAUTHORIZED,
+    })
     expect(requests).toHaveLength(2)
   })
 
@@ -89,7 +97,10 @@ describe('PorscheClient', () => {
       fetchMock as unknown as typeof fetch
     )
     const err = await client.getStoredOverview(PLACEHOLDER_VIN).catch((e) => e)
-    expect(err).toMatchObject({ code: ErrorCode.NETWORK_ERROR, recoverable: true })
+    expect(err).toMatchObject({
+      code: ErrorCode.NETWORK_ERROR,
+      recoverable: true,
+    })
     expect(err.message).not.toContain(PLACEHOLDER_VIN)
   })
 })

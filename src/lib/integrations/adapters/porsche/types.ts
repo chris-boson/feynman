@@ -78,11 +78,7 @@ export interface PorscheCredentials {
 }
 
 export type PorscheLoginBlockReason =
-  | 'captcha_required'
-  | 'wrong_credentials'
-  | 'account_locked'
-  | 'passkey_enrollment'
-  | 'login_flow_changed'
+  'captcha_required' | 'wrong_credentials' | 'account_locked' | 'passkey_enrollment' | 'login_flow_changed'
 
 export interface PorscheTokenInfo {
   expiresInSeconds: number

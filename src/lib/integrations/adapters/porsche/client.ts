@@ -41,6 +41,7 @@ function apiError(status: number): IntegrationError {
   if (status === 401 || status === 403) {
     return new IntegrationError(ErrorCode.UNAUTHORIZED, `Porsche API rejected the token (HTTP ${status})`, {
       recoverable: true,
+      details: { status },
     })
   }
   const reason =
@@ -51,14 +52,14 @@ function apiError(status: number): IntegrationError {
         : status === 405
           ? 'Mobile access is disabled for this vehicle (HTTP 405)'
           : `Porsche API returned HTTP ${status}`
-  return new IntegrationError(ErrorCode.NETWORK_ERROR, reason, { recoverable: true, details: { status } })
+  return new IntegrationError(ErrorCode.NETWORK_ERROR, reason, {
+    recoverable: true,
+    details: { status },
+  })
 }
 
-/**
- * Read-only client for the Porsche Connect app API. It only issues GET requests and never sends wakeUpJob,
- * so every read comes from Porsche's stored copy and does not wake the car.
- */
-export class PorscheClient {
+/** Bearer-token transport shared by the read-only client and the target-level control. */
+export class PorscheApi {
   private readonly fetchFn: typeof fetch
 
   constructor(
@@ -68,27 +69,11 @@ export class PorscheClient {
     this.fetchFn = fetchFn ?? ((...args) => fetch(...args))
   }
 
-  async listVehicles(): Promise<PorscheVehicleSummary[]> {
-    const body = await this.get('/connect/v1/vehicles')
-    return Array.isArray(body) ? (body as PorscheVehicleSummary[]) : []
-  }
-
-  async getStoredOverview(
-    vin: string,
-    options: { measurements?: readonly string[]; commands?: readonly string[] } = {}
-  ): Promise<PorscheOverview> {
-    const query = new URLSearchParams()
-    for (const key of options.measurements ?? OVERVIEW_MEASUREMENTS) query.append('mf', key)
-    for (const key of options.commands ?? []) query.append('cf', key)
-    const body = await this.get(`/connect/v1/vehicles/${encodeURIComponent(vin)}?${query}`)
-    return (body && typeof body === 'object' ? body : {}) as PorscheOverview
-  }
-
-  private async get(path: string): Promise<unknown> {
-    let response = await this.send(path)
+  async request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
+    let response = await this.send(method, path, body)
     if (response.status === 401) {
       this.tokens.invalidate()
-      response = await this.send(path)
+      response = await this.send(method, path, body)
     }
     if (!response.ok) throw apiError(response.status)
     try {
@@ -101,17 +86,54 @@ export class PorscheClient {
     }
   }
 
-  private async send(path: string): Promise<Response> {
+  private async send(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
     const token = await this.tokens.getAccessToken()
+    const headers: Record<string, string> = {
+      ...PORSCHE_BASE_HEADERS,
+      Authorization: `Bearer ${token}`,
+    }
+    if (body !== undefined) headers['Content-Type'] = 'application/json'
     try {
       return await this.fetchFn(`${PORSCHE_API_BASE_URL}${path}`, {
-        method: 'GET',
-        headers: { ...PORSCHE_BASE_HEADERS, Authorization: `Bearer ${token}` },
+        method,
+        headers,
+        body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
     } catch {
       // The cause carries the URL, which contains the VIN; keep it out of the message.
       throw new IntegrationError(ErrorCode.NETWORK_ERROR, 'Could not reach the Porsche API', { recoverable: true })
     }
+  }
+}
+
+/**
+ * Read-only client for the Porsche Connect app API. It only issues GET requests and never sends wakeUpJob,
+ * so every read comes from Porsche's stored copy and does not wake the car.
+ */
+export class PorscheClient {
+  private readonly api: PorscheApi
+
+  constructor(tokens: TokenSource, fetchFn?: typeof fetch) {
+    this.api = new PorscheApi(tokens, fetchFn)
+  }
+
+  async listVehicles(): Promise<PorscheVehicleSummary[]> {
+    const body = await this.api.request('GET', '/connect/v1/vehicles')
+    return Array.isArray(body) ? (body as PorscheVehicleSummary[]) : []
+  }
+
+  async getStoredOverview(
+    vin: string,
+    options: {
+      measurements?: readonly string[]
+      commands?: readonly string[]
+    } = {}
+  ): Promise<PorscheOverview> {
+    const query = new URLSearchParams()
+    for (const key of options.measurements ?? OVERVIEW_MEASUREMENTS) query.append('mf', key)
+    for (const key of options.commands ?? []) query.append('cf', key)
+    const body = await this.api.request('GET', `/connect/v1/vehicles/${encodeURIComponent(vin)}?${query}`)
+    return (body && typeof body === 'object' ? body : {}) as PorscheOverview
   }
 }

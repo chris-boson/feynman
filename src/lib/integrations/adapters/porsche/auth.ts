@@ -55,7 +55,10 @@ function loginBlocked(reason: PorscheLoginBlockReason): IntegrationError {
 }
 
 function networkError(message: string, cause?: unknown): IntegrationError {
-  return new IntegrationError(ErrorCode.NETWORK_ERROR, message, { recoverable: true, cause })
+  return new IntegrationError(ErrorCode.NETWORK_ERROR, message, {
+    recoverable: true,
+    cause,
+  })
 }
 
 // Node's fetch has no cookie jar, and Auth0 ties the identifier, password and resume steps to its session cookies.
@@ -94,6 +97,33 @@ export interface PorscheSessionOptions extends PorscheCredentials {
   fetch?: typeof fetch
   sleep?: (ms: number) => Promise<void>
   now?: () => number
+  /** Shows Porsche's captcha image (a data URI) to the account owner and returns what they typed. */
+  solveCaptcha?: (image: string) => Promise<string | null>
+  /** Asks the account owner whether to skip Porsche's optional passkey set-up screen. */
+  confirmSkipPasskey?: () => Promise<boolean>
+}
+
+interface UniversalLoginContext {
+  screen?: { captcha?: { image?: unknown } }
+  transaction?: { state?: unknown }
+  untrustedData?: { submittedFormData?: Record<string, unknown> | null }
+}
+
+// Auth0 embeds the login page's data as base64 JSON in an inline script.
+function universalLoginContext(html: string): UniversalLoginContext | null {
+  const encoded = /atob\("([A-Za-z0-9+/=]+)"/.exec(html)?.[1]
+  if (!encoded) return null
+  try {
+    return JSON.parse(Buffer.from(encoded, 'base64').toString('utf8')) as UniversalLoginContext
+  } catch {
+    return null
+  }
+}
+
+export function captchaImage(html: string): string | null {
+  const image = universalLoginContext(html)?.screen?.captcha?.image
+  if (typeof image === 'string' && image.startsWith('data:image/')) return image
+  return /data:image\/svg[^"'\s>]+/.exec(html)?.[0] ?? null
 }
 
 /**
@@ -104,6 +134,8 @@ export class PorscheSession {
   private readonly fetchFn: typeof fetch
   private readonly sleep: (ms: number) => Promise<void>
   private readonly now: () => number
+  private readonly solveCaptcha: PorscheSessionOptions['solveCaptcha']
+  private readonly confirmSkipPasskey: PorscheSessionOptions['confirmSkipPasskey']
   private token: StoredToken | null = null
   private forceRefresh = false
   private inFlight: Promise<string> | null = null
@@ -114,6 +146,8 @@ export class PorscheSession {
     this.fetchFn = options.fetch ?? ((...args) => fetch(...args))
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
     this.now = options.now ?? Date.now
+    this.solveCaptcha = options.solveCaptcha
+    this.confirmSkipPasskey = options.confirmSkipPasskey
   }
 
   get blockedReason(): PorscheLoginBlockReason | null {
@@ -122,7 +156,10 @@ export class PorscheSession {
 
   tokenInfo(): PorscheTokenInfo | null {
     if (!this.token) return null
-    return { expiresInSeconds: this.token.expiresInSeconds, hasRefreshToken: this.token.refreshToken !== null }
+    return {
+      expiresInSeconds: this.token.expiresInSeconds,
+      hasRefreshToken: this.token.refreshToken !== null,
+    }
   }
 
   /** Call after the API answered 401 so the next getAccessToken() refreshes instead of reusing the token. */
@@ -167,7 +204,12 @@ export class PorscheSession {
     if (!accessToken) throw loginBlocked('login_flow_changed')
     const expiresIn = typeof response.expires_in === 'number' && response.expires_in > 0 ? response.expires_in : 0
     const refreshToken = typeof response.refresh_token === 'string' ? response.refresh_token : previousRefreshToken
-    this.token = { accessToken, refreshToken, expiresAt: this.now() + expiresIn * 1000, expiresInSeconds: expiresIn }
+    this.token = {
+      accessToken,
+      refreshToken,
+      expiresAt: this.now() + expiresIn * 1000,
+      expiresInSeconds: expiresIn,
+    }
     return accessToken
   }
 
@@ -199,7 +241,10 @@ export class PorscheSession {
     return response
   }
 
-  private async fetchAuthorizationCode(): Promise<{ code: string; verifier: string }> {
+  private async fetchAuthorizationCode(): Promise<{
+    code: string
+    verifier: string
+  }> {
     const jar = new CookieJar()
     const { verifier, challenge } = buildPkcePair()
     const authorize = new URL(PORSCHE_AUTHORIZE_URL)
@@ -230,24 +275,32 @@ export class PorscheSession {
 
   private async loginWithIdentifier(state: string, jar: CookieJar): Promise<URL> {
     const query = `?${new URLSearchParams({ state })}`
-    const identifier = await this.request(
-      `https://${PORSCHE_AUTH_HOST}/u/login/identifier${query}`,
-      {
-        method: 'POST',
-        form: {
-          state,
-          username: this.credentials.email,
-          'js-available': 'true',
-          'webauthn-available': 'false',
-          'is-brave': 'false',
-          'webauthn-platform-available': 'false',
-          action: 'default',
+    const submitIdentifier = (captcha?: string) =>
+      this.request(
+        `https://${PORSCHE_AUTH_HOST}/u/login/identifier${query}`,
+        {
+          method: 'POST',
+          form: {
+            state,
+            username: this.credentials.email,
+            'js-available': 'true',
+            'webauthn-available': 'false',
+            'is-brave': 'false',
+            'webauthn-platform-available': 'false',
+            action: 'default',
+            ...(captcha ? { captcha } : {}),
+          },
         },
-      },
-      jar
-    )
+        jar
+      )
+    let identifier = await submitIdentifier()
+    if (identifier.status === 400 && this.solveCaptcha) {
+      const image = captchaImage(await identifier.text())
+      const answer = image ? (await this.solveCaptcha(image))?.trim() : null
+      if (answer) identifier = await submitIdentifier(answer)
+    }
     if (identifier.status === 401) throw loginBlocked('wrong_credentials')
-    // Auth0 answers 400 with a captcha page here. Solving it is the owner's job, not ours.
+    // Auth0 answers 400 with a captcha page. Only the owner solves it, and only one attempt per login.
     if (identifier.status === 400) throw loginBlocked('captcha_required')
     if (identifier.status >= 400) throw loginBlocked('login_flow_changed')
 
@@ -255,7 +308,12 @@ export class PorscheSession {
       `https://${PORSCHE_AUTH_HOST}/u/login/password${query}`,
       {
         method: 'POST',
-        form: { state, username: this.credentials.email, password: this.credentials.password, action: 'default' },
+        form: {
+          state,
+          username: this.credentials.email,
+          password: this.credentials.password,
+          action: 'default',
+        },
       },
       jar
     )
@@ -279,13 +337,37 @@ export class PorscheSession {
         current = next
         continue
       }
-      // pyporscheconnectapi POSTs "abort-passkey-enrollment" here. That submits a choice on the account, so we stop.
       if (response.status === 200 && current.pathname.startsWith(PASSKEY_ENROLLMENT_PATH)) {
-        throw loginBlocked('passkey_enrollment')
+        current = await this.skipPasskeyEnrollment(current, await response.text(), jar)
+        continue
       }
       throw loginBlocked('login_flow_changed')
     }
     throw loginBlocked('login_flow_changed')
+  }
+
+  // Skipping submits a choice on the account, so it only happens when the owner says so.
+  private async skipPasskeyEnrollment(url: URL, html: string, jar: CookieJar): Promise<URL> {
+    const context = universalLoginContext(html)
+    const state = context?.transaction?.state
+    if (typeof state !== 'string' || !(await this.confirmSkipPasskey?.())) throw loginBlocked('passkey_enrollment')
+    const submitted = Object.entries(context?.untrustedData?.submittedFormData ?? {}).map(([k, v]) => [k, String(v)])
+    const response = await this.request(
+      url.toString(),
+      {
+        method: 'POST',
+        form: {
+          ...Object.fromEntries(submitted),
+          state,
+          action: 'abort-passkey-enrollment',
+          'acul-sdk': '@auth0/auth0-acul-js@1.2.0',
+        },
+      },
+      jar
+    )
+    const next = redirectTarget(response)
+    if (!next) throw loginBlocked('passkey_enrollment')
+    return next
   }
 
   private async exchangeCode(code: string, verifier: string): Promise<TokenResponse> {
@@ -307,7 +389,11 @@ export class PorscheSession {
   private async refresh(refreshToken: string): Promise<TokenResponse | null> {
     const response = await this.request(PORSCHE_TOKEN_URL, {
       method: 'POST',
-      form: { client_id: PORSCHE_CLIENT_ID, grant_type: 'refresh_token', refresh_token: refreshToken },
+      form: {
+        client_id: PORSCHE_CLIENT_ID,
+        grant_type: 'refresh_token',
+        refresh_token: refreshToken,
+      },
     })
     if (response.status === 400 || response.status === 401 || response.status === 403) return null
     if (!response.ok) throw networkError(`Porsche token refresh returned HTTP ${response.status}`)

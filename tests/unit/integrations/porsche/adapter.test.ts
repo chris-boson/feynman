@@ -22,9 +22,12 @@ const MIN = 60_000
 
 function make(opts: FakePorscheOptions = {}, env: Record<string, string | undefined> = ENV) {
   const fake = fakePorsche(opts)
-  const adapter = new PorscheAdapter({ fetch: fake.fetchMock as unknown as typeof fetch, sleep: noSleep, env })
-  const overviewCalls = () =>
-    fake.requests.filter((r) => r.url.pathname.startsWith('/app/connect/v1/vehicles/')).length
+  const adapter = new PorscheAdapter({
+    fetch: fake.fetchMock as unknown as typeof fetch,
+    sleep: noSleep,
+    env,
+  })
+  const overviewCalls = () => fake.requests.filter((r) => r.url.pathname.startsWith('/app/connect/v1/vehicles/')).length
   return { ...fake, adapter, overviewCalls }
 }
 
@@ -33,7 +36,11 @@ describe('PorscheAdapter metadata', () => {
     const adapter = new PorscheAdapter()
     expect(adapter.id).toBe('porsche')
     expect(adapter.category).toBe('vehicle')
-    expect(adapter.capabilities).toMatchObject({ canFetchState: true, canSendCommands: false, canSubscribe: false })
+    expect(adapter.capabilities).toMatchObject({
+      canFetchState: true,
+      canSendCommands: false,
+      canSubscribe: false,
+    })
     expect(adapter.capabilities.pollInterval).toBe(32 * MIN)
     expect(adapter.sendCommand).toBeUndefined()
   })
@@ -61,7 +68,10 @@ describe('PorscheAdapter config', () => {
 
 describe('porscheCredentialsFromEnv', () => {
   it('reads PORSCHE_EMAIL and PORSCHE_PASSWORD', () => {
-    expect(porscheCredentialsFromEnv(ENV)).toEqual({ email: TEST_EMAIL, password: TEST_PASSWORD })
+    expect(porscheCredentialsFromEnv(ENV)).toEqual({
+      email: TEST_EMAIL,
+      password: TEST_PASSWORD,
+    })
   })
 
   it('returns null when either is missing or blank', () => {
@@ -99,7 +109,10 @@ describe('PorscheAdapter connect', () => {
 
   it('prefers config credentials over the environment', async () => {
     const { adapter, requests } = make({}, {})
-    await adapter.connect({ email: 'config@example.invalid', password: 'config-placeholder' })
+    await adapter.connect({
+      email: 'config@example.invalid',
+      password: 'config-placeholder',
+    })
     expect(requests.find((r) => r.url.pathname === '/u/login/identifier')?.body?.get('username')).toBe(
       'config@example.invalid'
     )
@@ -148,13 +161,18 @@ describe('PorscheAdapter connect', () => {
 
   it('fails when the configured VIN is not on the account', async () => {
     const { adapter } = make()
-    await expect(adapter.connect({ vin: OTHER_VIN })).rejects.toMatchObject({ code: ErrorCode.INVALID_CONFIG })
+    await expect(adapter.connect({ vin: OTHER_VIN })).rejects.toMatchObject({
+      code: ErrorCode.INVALID_CONFIG,
+    })
   })
 
   it('stops at a captcha and does not retry the login on later ticks', async () => {
     const { adapter, requests } = make({ identifierStatus: 400 })
     const err = await adapter.connect({}).catch((e) => e)
-    expect(err).toMatchObject({ code: ErrorCode.UNAUTHORIZED, details: { reason: 'captcha_required' } })
+    expect(err).toMatchObject({
+      code: ErrorCode.UNAUTHORIZED,
+      details: { reason: 'captcha_required' },
+    })
     const before = requests.length
     await vi.advanceTimersByTimeAsync(5 * 32 * MIN)
     expect(requests.length).toBe(before)
@@ -179,11 +197,31 @@ describe('PorscheAdapter connect', () => {
   })
 
   it('throws from fetchState when not connected', async () => {
-    await expect(new PorscheAdapter().fetchState()).rejects.toMatchObject({ code: ErrorCode.CONNECTION_FAILED })
+    await expect(new PorscheAdapter().fetchState()).rejects.toMatchObject({
+      code: ErrorCode.CONNECTION_FAILED,
+    })
   })
 })
 
 describe('mapPorscheOverview', () => {
+  it('prefers chargingPowerkW, because newer payloads leave chargingPower at 0', () => {
+    const state = mapPorscheOverview({
+      measurements: [
+        {
+          key: 'CHARGING_SUMMARY',
+          status: { isEnabled: true },
+          value: { status: 'CHARGING' },
+        },
+        {
+          key: 'CHARGING_RATE',
+          status: { isEnabled: true },
+          value: { chargingPowerkW: 3.9, chargingPower: 0 },
+        },
+      ],
+    })
+    expect(state.chargingPowerKw).toBe(3.9)
+  })
+
   it('maps the newer payload (direct charging, CHARGING_RATE in kW)', () => {
     const s = mapPorscheOverview(OVERVIEW_DIRECT_CHARGING)
     expect(s).toMatchObject({
@@ -236,34 +274,75 @@ describe('mapPorscheOverview', () => {
   it('takes the target SoC from CHARGING_SETTINGS when departures are used', () => {
     const s = mapPorscheOverview({
       measurements: [
-        { key: 'CHARGING_SUMMARY', status: { isEnabled: true }, value: { status: 'NOT_CHARGING', mode: 'CYCLIC_DEPARTURE' } },
-        { key: 'CHARGING_SETTINGS', status: { isEnabled: true }, value: { targetSoc: 85 } },
+        {
+          key: 'CHARGING_SUMMARY',
+          status: { isEnabled: true },
+          value: { status: 'NOT_CHARGING', mode: 'CYCLIC_DEPARTURE' },
+        },
+        {
+          key: 'CHARGING_SETTINGS',
+          status: { isEnabled: true },
+          value: { targetSoc: 85 },
+        },
         { key: 'DEPARTURES', status: { isEnabled: true }, value: { list: [] } },
       ],
     })
-    expect(s).toMatchObject({ targetSocPercent: 85, pluggedIn: true, charging: false, directChargingActive: false })
+    expect(s).toMatchObject({
+      targetSocPercent: 85,
+      pluggedIn: true,
+      charging: false,
+      directChargingActive: false,
+    })
   })
 
   it('reports zero power when CHARGING_RATE is present but the car is not charging', () => {
     const s = mapPorscheOverview({
       measurements: [
-        { key: 'CHARGING_SUMMARY', status: { isEnabled: true }, value: { status: 'CHARGING_COMPLETED' } },
-        { key: 'CHARGING_RATE', status: { isEnabled: true }, value: { lastModified: '2026-11-15T00:00:00Z' } },
+        {
+          key: 'CHARGING_SUMMARY',
+          status: { isEnabled: true },
+          value: { status: 'CHARGING_COMPLETED' },
+        },
+        {
+          key: 'CHARGING_RATE',
+          status: { isEnabled: true },
+          value: { lastModified: '2026-11-15T00:00:00Z' },
+        },
       ],
     })
-    expect(s).toMatchObject({ pluggedIn: true, charging: false, chargingPowerKw: 0 })
+    expect(s).toMatchObject({
+      pluggedIn: true,
+      charging: false,
+      chargingPowerKw: 0,
+    })
   })
 
   it('leaves plug and charging state null for an unknown status', () => {
     const s = mapPorscheOverview({
-      measurements: [{ key: 'CHARGING_SUMMARY', status: { isEnabled: true }, value: { status: 'SOMETHING_NEW' } }],
+      measurements: [
+        {
+          key: 'CHARGING_SUMMARY',
+          status: { isEnabled: true },
+          value: { status: 'SOMETHING_NEW' },
+        },
+      ],
     })
-    expect(s).toMatchObject({ chargingStatus: 'SOMETHING_NEW', pluggedIn: null, charging: null })
+    expect(s).toMatchObject({
+      chargingStatus: 'SOMETHING_NEW',
+      pluggedIn: null,
+      charging: null,
+    })
   })
 
   it('ignores disabled measurements and survives an empty payload', () => {
     const s = mapPorscheOverview({
-      measurements: [{ key: 'BATTERY_LEVEL', status: { isEnabled: false }, value: { percent: 99 } }],
+      measurements: [
+        {
+          key: 'BATTERY_LEVEL',
+          status: { isEnabled: false },
+          value: { percent: 99 },
+        },
+      ],
     })
     expect(s.socPercent).toBeNull()
     expect(mapPorscheOverview({}).unavailableFields).toContain('socPercent')

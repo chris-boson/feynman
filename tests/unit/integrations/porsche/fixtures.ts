@@ -21,7 +21,11 @@ export const VEHICLE_LIST = [
   },
 ]
 
-const m = (key: string, value: Record<string, unknown>) => ({ key, status: { isEnabled: true }, value })
+const m = (key: string, value: Record<string, unknown>) => ({
+  key,
+  status: { isEnabled: true },
+  value,
+})
 
 // Newer payload generation: active target SoC in CHARGING_SUMMARY.targetSoC, power in CHARGING_RATE (kW).
 export const OVERVIEW_DIRECT_CHARGING = {
@@ -39,7 +43,11 @@ export const OVERVIEW_DIRECT_CHARGING = {
       targetSoC: 80,
       targetDateTimeWithOffset: '2026-11-15T18:30:00.000+01:00',
     }),
-    m('CHARGING_RATE', { lastModified: '2026-11-15T12:58:00Z', chargingPower: 10.8, chargingRate: 0.9 }),
+    m('CHARGING_RATE', {
+      lastModified: '2026-11-15T12:58:00Z',
+      chargingPower: 10.8,
+      chargingRate: 0.9,
+    }),
     m('HVAC_SUMMARY', { status: 'OFF', targetTemperature: 293.15 }),
     m('GLOBAL_TIMESTAMP', { timestamp: '2026-11-15T13:02:11Z' }),
     m('REMOTE_ACCESS_AUTHORIZATION', { isEnabled: true }),
@@ -56,7 +64,11 @@ export const OVERVIEW_PROFILE_UNPLUGGED = {
   measurements: [
     m('BATTERY_LEVEL', { percent: 41 }),
     m('E_RANGE', { kilometers: 160 }),
-    m('CHARGING_SUMMARY', { status: 'NOT_PLUGGED', mode: 'PROFILE', chargingProfile: { minSoC: 30 } }),
+    m('CHARGING_SUMMARY', {
+      status: 'NOT_PLUGGED',
+      mode: 'PROFILE',
+      chargingProfile: { minSoC: 30 },
+    }),
     m('CHARGING_PROFILES', {
       list: [
         { id: 4, isEnabled: false, minSoc: 25 },
@@ -74,12 +86,18 @@ export interface RecordedRequest {
   body: URLSearchParams | null
 }
 
+export const CAPTCHA_IMAGE = 'data:image/svg+xml;base64,PHN2Zy8+'
+
+const loginPage = (context: unknown) =>
+  `<html><script>JSON.parse(atob("${Buffer.from(JSON.stringify(context)).toString('base64')}"))</script></html>`
+
 export interface FakePorscheOptions {
   identifierStatus?: number
   passwordStatus?: number
   authorizeStatus?: number
   existingSession?: boolean
   passkeyEnrollment?: boolean
+  captchaAnswer?: string
   refreshStatus?: number
   refreshOmitsRefreshToken?: boolean
   apiStatus?: (req: RecordedRequest, callIndex: number) => number | undefined
@@ -95,7 +113,10 @@ function redirect(location: string, cookies: string[] = []): Response {
 }
 
 function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
 }
 
 /** A fake identity.porsche.com + api.ppa.porsche.com that records every request. */
@@ -113,19 +134,32 @@ export function fakePorsche(opts: FakePorscheOptions = {}) {
 
     if (url.host === 'identity.porsche.com') {
       if (method === 'GET' && url.pathname === '/authorize') {
-        if (opts.authorizeStatus) return new Response('<html>error</html>', { status: opts.authorizeStatus })
-        if (opts.existingSession) return redirect(`https://security.porsche.com/auth/en-GB/app/callback?code=${AUTH_CODE}`)
+        if (opts.authorizeStatus)
+          return new Response('<html>error</html>', {
+            status: opts.authorizeStatus,
+          })
+        if (opts.existingSession)
+          return redirect(`https://security.porsche.com/auth/en-GB/app/callback?code=${AUTH_CODE}`)
         return redirect(`/u/login/identifier?state=${LOGIN_STATE}`, [
           'auth0=session-cookie; Path=/; Secure; HttpOnly',
           'did=device-cookie; Path=/; Secure',
         ])
       }
       if (method === 'POST' && url.pathname === '/u/login/identifier') {
-        if (opts.identifierStatus) return new Response('<html>captcha</html>', { status: opts.identifierStatus })
+        if (opts.captchaAnswer && body?.get('captcha') !== opts.captchaAnswer) {
+          return new Response(loginPage({ screen: { captcha: { image: CAPTCHA_IMAGE } } }), { status: 400 })
+        }
+        if (opts.identifierStatus)
+          return new Response('<html>captcha</html>', {
+            status: opts.identifierStatus,
+          })
         return redirect(`/u/login/password?state=${LOGIN_STATE}`)
       }
       if (method === 'POST' && url.pathname === '/u/login/password') {
-        if (opts.passwordStatus) return new Response('<html>nope</html>', { status: opts.passwordStatus })
+        if (opts.passwordStatus)
+          return new Response('<html>nope</html>', {
+            status: opts.passwordStatus,
+          })
         return redirect(`/authorize/resume?state=${LOGIN_STATE}`, ['auth0=session-cookie-2; Path=/; Secure'])
       }
       if (method === 'GET' && url.pathname === '/authorize/resume') {
@@ -133,7 +167,16 @@ export function fakePorsche(opts: FakePorscheOptions = {}) {
         return redirect(`https://security.porsche.com/auth/en-GB/app/callback?code=${AUTH_CODE}&state=x`)
       }
       if (method === 'GET' && url.pathname === '/u/passkey-enrollment') {
-        return new Response('<html>passkey</html>', { status: 200 })
+        return new Response(
+          loginPage({
+            transaction: { state: 'passkey-state' },
+            untrustedData: { submittedFormData: { kept: 1 } },
+          }),
+          { status: 200 }
+        )
+      }
+      if (method === 'POST' && url.pathname === '/u/passkey-enrollment') {
+        return redirect(`https://security.porsche.com/auth/en-GB/app/callback?code=${AUTH_CODE}&state=x`)
       }
       if (method === 'POST' && url.pathname === '/oauth/token') {
         const grant = body?.get('grant_type')

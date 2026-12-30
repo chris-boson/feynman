@@ -24,6 +24,17 @@ Sources:
 | How fragile? | Very. The API is unofficial and impersonates the My Porsche Android app. Login broke from 2026-11-05 to 2026-11-14 (ha#466). There was a full API change in 2024-06 (lib#46), payload changes in 2025-05 (ha#313), and captcha waves (ha#330). Expect a break several times a year. |
 | Next step for the owner | Run the check script once (see [Owner: run the check](#owner-run-the-check)). |
 
+## Update 2026-12-30
+
+Rechecked against the library and issue tracker; still nothing run against the real car.
+
+- 0.2.11 is still the latest library release and our login constants match it [lib].
+- Porsche often asks for a captcha on a fresh login, so the check script now lets the owner answer it.
+- One open report of `401` on the vehicle list after a successful login, on a 2022 Cayenne E-Hybrid (ha#485, 2026-12-27) [reports].
+- Target changes: on a Cayenne S Electric the command was accepted and then failed (ha#484, 2026-12-25). On a Taycan, one owner's changes were ignored until "instant charging" was turned off (ha#319) [reports].
+- Newer payloads carry the power in `chargingPowerkW` and leave `chargingPower` at 0 (ha#472) [reports]; the adapter reads both.
+- The owner already charges at a fixed 4 kW and switches charging by moving the target in the Porsche app. That removes the "wallbox current" objection below, so what remains open is whether the API's target change works on this car.
+
 ## Auth flow (Porsche ID)
 
 Porsche ID is Auth0 at `identity.porsche.com`. The app uses an OAuth 2 authorization-code flow with PKCE (S256), driven like a browser through Auth0's "identifier first" Universal Login [lib `oauth2.py`]:
@@ -92,7 +103,7 @@ From the stored overview. `measurements[]` entries are `{key, status: {isEnabled
 
 The library replaces a missing target SoC with 100 during direct charging. Users report that this is wrong on newer Taycans (ha#313), so we leave it null. GPS, locks, doors, tyres and mileage are not requested. The VIN and the car's custom name never enter adapter state.
 
-## Commands (not implemented, documented for later)
+## Commands (only the target level is implemented, in `target-control.ts`, for the check script)
 
 All commands are `POST /connect/v1/vehicles/{vin}/commands` with `{"key": …, "payload": {…}}`. Accepted commands return a status id, which the library polls at `GET …/commands/{id}` for up to 240 s until `PERFORMED` or `ERROR` [lib `remote_services.py`]. Commands go to the car, so they wake it [inference].
 
@@ -118,6 +129,7 @@ All commands are `POST /connect/v1/vehicles/{vin}/commands` with `{"key": …, "
 
 - `types.ts`: Zod config, app identity constants, `PorscheState`.
 - `auth.ts`: `PorscheSession`: PKCE login, in-memory cookie jar and token, single-flight refresh, login latch. Error messages never contain the e-mail, password, tokens, response bodies or URLs.
+- `target-control.ts`, `target-test.ts`: the target-level command and the test that restores it. The adapter does not use them.
 - `client.ts`: `PorscheClient`: GET-only, stored overview only, fixed measurement list, `Accept-Encoding: gzip, deflate` (the API has sent invalid zstd, ha#453), no VIN in error messages.
 - `adapter.ts`: `PorscheAdapter` (id `porsche`, category `vehicle`, `canSendCommands: false`) on `createPoller`, plus the pure `mapPorscheOverview`.
 - `index.ts`: exports, plus `porscheCredentialsFromEnv`.
@@ -130,24 +142,14 @@ Tests (`tests/unit/integrations/porsche/`, Node environment, fake `fetch`) cover
 
 ## Owner: run the check
 
-Each run is one full Porsche ID login, one vehicle list and one stored-overview read. It sends no commands and does not wake the car. Don't run it in a loop: repeated logins invite a captcha.
+`npx vite-node scripts/porsche-check.ts` asks for the Porsche ID in the terminal (the password is not shown), keeps it in memory only, and stays open so that one login covers everything:
 
-In your own terminal (zsh), in the repo, enter the credentials without echoing them or writing them to shell history:
+1. It logs in. If Porsche shows a captcha, the picture opens in the browser and the owner types the answer, once. If Porsche offers a passkey, it asks before skipping it.
+2. It prints a report: field names, charging profiles, offered commands and mapped values. No VIN, name, token or credentials, so it can be shared. Nothing is sent to the car.
+3. At the menu, `r` reads again and `t <percent>` runs the target test after typing `go`.
 
-```bash
-read -r "PORSCHE_EMAIL?Porsche ID e-mail: "; read -rs "PORSCHE_PASSWORD?Porsche ID password: "; echo; export PORSCHE_EMAIL PORSCHE_PASSWORD
-```
+The target test needs the car charging and a test target below its battery level (25 % is the minimum). It lowers the target, reads every 30 s for up to 5 minutes until charging stops, restores the old target, and watches for charging to resume. It restores after errors and after Ctrl-C too. If it cannot confirm the restore, it says which value to set in the Porsche app. Closing the window or the Mac going to sleep during the test skips the restore.
 
-```bash
-npx vite-node scripts/porsche-check.ts
-```
+If it stops with `login_flow_changed`, check the library's issue tracker before trying again.
 
-```bash
-unset PORSCHE_PASSWORD PORSCHE_EMAIL
-```
-
-With several cars on the account, also `export PORSCHE_VIN=…` before the second command. The script prints the token lifetime and whether a refresh token came back (never the values), the model and year, the measurement keys and field names it got (no values), which charging commands the car exposes, and the mapped state. It prints no VIN, name or token.
-
-If it reports `captcha_required`, `passkey_enrollment` or `login_flow_changed`, sign in once at porsche.com or in the My Porsche app, wait a while, and try again once. If it fails again, the library's issue tracker is the place to look.
-
-After a successful run, update this document: tag the confirmed rows as verified against the real car, note the real `expires_in`, and set `fieldMappingVerified` once the mapped values match the app.
+After a successful run, tag the confirmed rows above as verified against the real car, note the real `expires_in`, and set `fieldMappingVerified` once the mapped values match the app.

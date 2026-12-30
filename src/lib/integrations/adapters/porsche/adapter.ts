@@ -21,8 +21,7 @@ import {
   type PorscheState,
 } from './types'
 
-const asNumber = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null
+const asNumber = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null)
 
 const asString = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
 
@@ -93,7 +92,8 @@ export function mapPorscheOverview(overview: PorscheOverview): PorscheState {
     asNumber(asRecord(summary.chargingProfile)?.minSoC) ??
     asNumber(m.get('CHARGING_SETTINGS')?.targetSoc)
 
-  let chargingPowerKw = rate ? asNumber(rate.chargingPower) : null
+  // Newer payloads carry chargingPowerkW next to a chargingPower that stays 0 (ha-porscheconnect#472).
+  let chargingPowerKw = rate ? (asNumber(rate.chargingPowerkW) ?? asNumber(rate.chargingPower)) : null
   if (rate && chargingPowerKw === null && charging === false) chargingPowerKw = 0
 
   const directCharging = asBoolean(m.get('DIRECT_CHARGING')?.isActive)
@@ -186,7 +186,11 @@ export class PorscheAdapter extends BaseAdapter<PorscheConfig> {
       )
     }
 
-    const session = new PorscheSession({ ...credentials, fetch: this.deps.fetch, sleep: this.deps.sleep })
+    const session = new PorscheSession({
+      ...credentials,
+      fetch: this.deps.fetch,
+      sleep: this.deps.sleep,
+    })
     const client = new PorscheClient(session, this.deps.fetch)
     const vin = await this.selectVehicle(client, validated.vin)
 
