@@ -49,23 +49,6 @@ public struct EnergyNow: Sendable {
             batteryKWhLeft = nil
         }
     }
-
-    public var sentence: String {
-        if inverter.solarW == nil && inverter.houseW == nil && inverter.gridW == nil { return "No live values" }
-        let solarOn = (inverter.solarW ?? 0) >= Self.activeW
-        var parts: [String]
-        switch grid {
-        case .exporting: parts = ["Exporting \(Format.power(inverter.gridW))"]
-        case .importing: parts = ["Buying \(Format.power(inverter.gridW)) from the grid"]
-        case .idle where battery == .discharging:
-            parts = [solarOn ? "Solar and battery cover the house" : "Running on the battery"]
-        case .idle: parts = [solarOn ? "Running on solar" : "Almost no power flowing"]
-        }
-        if car.charging { parts.append("car charging") }
-        if battery == .charging { parts.append("battery charging \(Format.power(inverter.batteryW))") }
-        if let rodW, rodW >= Self.activeW { parts.append("heating rod \(Format.power(rodW))") }
-        return parts.joined(separator: ", ")
-    }
 }
 
 public enum Format {
