@@ -21,7 +21,7 @@ import {
   PorscheClient,
 } from '../src/lib/integrations/adapters/porsche/client'
 import { PorscheTargetControl } from '../src/lib/integrations/adapters/porsche/target-control'
-import { describeState, runTargetTest } from '../src/lib/integrations/adapters/porsche/target-test'
+import { describeState, runLevelTest, runTargetTest } from '../src/lib/integrations/adapters/porsche/target-test'
 import type { PorscheOverview, PorscheVehicleSummary } from '../src/lib/integrations/adapters/porsche/types'
 import { IntegrationError } from '../src/lib/integrations/types'
 
@@ -122,11 +122,12 @@ async function targetTest(
   read: () => Promise<PorscheOverview>,
   control: PorscheTargetControl,
   vin: string,
+  run: typeof runLevelTest | typeof runTargetTest,
   targetPercent: number,
   profileId: string | undefined
 ): Promise<void> {
   const confirmation = await ask(
-    `This lowers the car's charging target to ${targetPercent} % for a few minutes. Type go to start: `
+    `This sets the car's charging target to ${targetPercent} % for a few minutes. Type go to start: `
   )
   if (confirmation.trim().toLowerCase() !== 'go') {
     console.log('Not started.')
@@ -139,7 +140,7 @@ async function targetTest(
   }
   process.on('SIGINT', onInterrupt)
   try {
-    const result = await runTargetTest(
+    const result = await run(
       {
         read,
         send: (command, isAborted) => control.send(vin, command, isAborted),
@@ -212,15 +213,21 @@ async function main(): Promise<number> {
 
   console.log('\nNothing has been changed. Leave this window open to avoid a second login.')
   for (;;) {
-    const input = (await ask('\n[r] read again  [t <percent> [profile id]] target test  [q] quit > '))
+    const input = (
+      await ask(
+        '\n[r] read again  [l <percent>] change the level and put it back  [t <percent>] stop-charging test  [q] quit > '
+      )
+    )
       .trim()
       .toLowerCase()
     const [action, percent, profileId] = input.split(/\s+/)
     if (action === 'q') return 0
     try {
       if (action === 'r') console.log(describeState(mapPorscheOverview(await read())))
-      else if (action === 't' && percent) await targetTest(read, control, vin, Number(percent), profileId)
-      else console.log('Please type r, t with a percentage, or q.')
+      else if (action === 'l' && percent) await targetTest(read, control, vin, runLevelTest, Number(percent), profileId)
+      else if (action === 't' && percent)
+        await targetTest(read, control, vin, runTargetTest, Number(percent), profileId)
+      else console.log('Please type r, l or t with a percentage, or q.')
     } catch (err) {
       console.log(`Failed: ${describeFailure(err)}`)
     }

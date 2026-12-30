@@ -146,7 +146,7 @@ Tests (`tests/unit/integrations/porsche/`, Node environment, fake `fetch`) cover
 
 1. It logs in. If Porsche shows a captcha, the picture opens in the browser and the owner types the answer, once. If Porsche offers a passkey, it asks before skipping it.
 2. It prints a report: field names, charging profiles, offered commands and mapped values. No VIN, name, token or credentials, so it can be shared. Nothing is sent to the car.
-3. At the menu, `r` reads again and `t <percent>` runs the target test after typing `go`.
+3. At the menu, `r` reads again `l <percent>` changes the target, checks that Porsche reports it and puts the old one back (the car need not charge), and `t <percent>` runs the target test. Both start only after typing `go`.
 
 The target test needs the car charging and a test target below its battery level (25 % is the minimum). It lowers the target, reads every 30 s for up to 5 minutes until charging stops, restores the old target, and watches for charging to resume. It restores after errors and after Ctrl-C too. If it cannot confirm the restore, it says which value to set in the Porsche app. Closing the window or the Mac going to sleep during the test skips the restore.
 

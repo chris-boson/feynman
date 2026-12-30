@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
 import { PorscheTargetControl, planTargetChange } from '@/lib/integrations/adapters/porsche/target-control'
-import { runTargetTest, type TargetTestDeps } from '@/lib/integrations/adapters/porsche/target-test'
+import { runLevelTest, runTargetTest, type TargetTestDeps } from '@/lib/integrations/adapters/porsche/target-test'
 import { ErrorCode, IntegrationError } from '@/lib/integrations/types'
 import type { PorscheOverview } from '@/lib/integrations/adapters/porsche/types'
 import { PLACEHOLDER_VIN, noSleep } from './fixtures'
@@ -202,5 +202,61 @@ describe('runTargetTest', () => {
     const result = await runTargetTest(deps, { targetPercent: 50 })
     expect(result.restoreOutcome).toBe('FAILED')
     expect(send).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('runLevelTest', () => {
+  function setup(applies = true) {
+    let target = 50
+    let clock = 0
+    const sent: unknown[] = []
+    const deps: TargetTestDeps = {
+      read: async () => ({
+        measurements: [
+          m('BATTERY_LEVEL', { percent: 50 }),
+          m('CHARGING_SUMMARY', { status: 'CHARGING_COMPLETED', targetSoC: target }),
+          m('CHARGING_SETTINGS', { targetSoc: target }),
+          m('DEPARTURES', { list: [] }),
+        ],
+      }),
+      send: async (command) => {
+        sent.push(command.payload.targetSoc)
+        if (applies) target = command.payload.targetSoc as number
+        return 'PERFORMED'
+      },
+      sleep: async (ms) => {
+        clock += ms
+      },
+      now: () => clock,
+      log: () => {},
+      isAborted: () => false,
+    }
+    return { deps, sent }
+  }
+
+  it('works while the car is not charging and restores the old target', async () => {
+    const { deps, sent } = setup()
+    await expect(runLevelTest(deps, { targetPercent: 55 })).resolves.toEqual({
+      previousPercent: 50,
+      changeOutcome: 'PERFORMED',
+      restoreOutcome: 'PERFORMED',
+      changeSeenAfterSeconds: 10,
+      restoreSeenAfterSeconds: 10,
+      finalTargetPercent: 50,
+    })
+    expect(sent).toEqual([55, 50])
+  })
+
+  it('says so when the car ignores the change, and still restores', async () => {
+    const { deps, sent } = setup(false)
+    const result = await runLevelTest(deps, { targetPercent: 55 })
+    expect(result).toMatchObject({ changeSeenAfterSeconds: null, finalTargetPercent: 50 })
+    expect(sent).toEqual([55, 50])
+  })
+
+  it('sends nothing when the target would not change', async () => {
+    const { deps, sent } = setup()
+    await expect(runLevelTest(deps, { targetPercent: 50 })).rejects.toThrow(/already/)
+    expect(sent).toEqual([])
   })
 })
