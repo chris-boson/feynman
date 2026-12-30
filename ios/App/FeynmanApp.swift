@@ -60,10 +60,14 @@ struct FeynmanApp: App {
                 if scenePhase == .active, model.hosts.isConfigured { await model.history.run() }
             }
             .task(id: scenePhase) {
-                if scenePhase == .active { await model.backup.run(model.history, model.oil) }
+                if scenePhase == .active { await model.backup.run(model.history, model.oil, model.boiler) }
             }
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.car.run() }
+            }
+            // Whatever tab is open, because the burner's hours are kept nowhere else.
+            .task(id: scenePhase) {
+                if scenePhase == .active { await model.boiler.run() }
             }
     }
 }

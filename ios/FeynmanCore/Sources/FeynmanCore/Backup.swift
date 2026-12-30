@@ -34,10 +34,13 @@ public actor Backup {
         var last: Date?
         /// The oil log's revision that has arrived.
         var oil: Int?
+        /// The time of the boiler's last row that has arrived.
+        var boiler: Double?
     }
 
     // The script takes about a month at a time.
     private static let batch = 28
+    private static let boilerBatch = 1000
 
     private let file: URL
     private let send: HTTPSend
@@ -78,6 +81,20 @@ public actor Backup {
         state.oil = log.revision
         state.last = .now
         try save()
+    }
+
+    public func run(_ log: BoilerLog, to target: BackupTarget) async throws {
+        let url = try open(target)
+        let missing = log.rows.filter { $0.time > state.boiler ?? 0 }
+        for start in stride(from: 0, to: missing.count, by: Self.boilerBatch) {
+            try Task.checkCancellation()
+            let batch = missing[start..<min(start + Self.boilerBatch, missing.count)]
+            let rows: [[Double?]] = batch.map { [$0.time * 1000, $0.hours, $0.starts, $0.temperatureC] }
+            try await post(Body(key: target.key, kind: "boiler", rows: rows), url)
+            state.boiler = batch.last?.time
+            state.last = .now
+            try save()
+        }
     }
 
     private func open(_ target: BackupTarget) throws -> URL {

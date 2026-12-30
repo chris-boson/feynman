@@ -28,7 +28,8 @@ private let command = "https://api.viessmann-climatesolutions.com/iot/v2/feature
 
 private func features(_ mode: String, uri: String = command, executable: Bool = true) -> (Int, String) {
     (200, """
-    {"data":[{"feature":"heating.boiler.sensors.temperature.main","properties":{"value":{"type":"number","value":61.5}}},
+    {"data":[{"feature":"heating.burners.0.statistics","properties":{"hours":{"value":1234.5},"starts":{"value":678}}},
+    {"feature":"heating.boiler.sensors.temperature.main","properties":{"value":{"type":"number","value":61.5}}},
     {"feature":"heating.circuits.0.operating.modes.active","properties":{"value":{"type":"string","value":"\(mode)"}},
      "commands":{"setMode":{"uri":"\(uri)","isExecutable":\(executable),"params":{"mode":{"constraints":{"enum":["forcedNormal","forcedReduced","heating","standby"]}}}}}}]}
     """)
@@ -55,6 +56,8 @@ final class ViessmannTests: XCTestCase {
         let state = try await client.boiler()
         XCTAssertEqual(state.mode, .normal)
         XCTAssertEqual(state.temperatureC, 61.5)
+        XCTAssertEqual(state.burnerHours, 1234.5)
+        XCTAssertEqual(state.burnerStarts, 678)
         XCTAssertEqual(state.choices, [.normal, .standby])
         let other = try await client.boiler()
         XCTAssertNil(other.mode)
