@@ -58,9 +58,9 @@ extension SharedStore {
 
     func record(_ rod: HeatingRodState, at date: Date, by writer: String) {
         guard rod.powerW != nil || rod.waterTempC != nil else { return }
-        var rows = rodRows(writer)
         let time = date.timeIntervalSince1970.rounded()
-        if let last = rows.last?.first ?? nil, abs(time - last) < Self.interval { return }
+        guard abs(time - lastRodRow(writer)) >= Self.interval else { return }
+        var rows = rodRows(writer)
         rows.append([time, rod.powerW, rod.waterTempC])
         saveRodRows(Array(rows.suffix(Self.kept)), writer)
     }

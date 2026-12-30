@@ -178,7 +178,13 @@ public struct SharedStore {
         defaults.data(forKey: "rodReadings.\(writer)").flatMap { try? JSONDecoder().decode([[Double?]].self, from: $0) } ?? []
     }
 
-    func saveRodRows(_ rows: [[Double?]], _ writer: String) { defaults.set(try? JSONEncoder().encode(rows), forKey: "rodReadings.\(writer)") }
+    func saveRodRows(_ rows: [[Double?]], _ writer: String) {
+        defaults.set(try? JSONEncoder().encode(rows), forKey: "rodReadings.\(writer)")
+        defaults.set(rows.last?.first ?? nil, forKey: "lastRodRow.\(writer)")
+    }
+
+    /// On its own, because the app asks every few seconds and the list is long.
+    func lastRodRow(_ writer: String) -> Double { defaults.double(forKey: "lastRodRow.\(writer)") }
 
     public func forgetRod() { defaults.removeObject(forKey: "lastRod") }
 
