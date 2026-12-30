@@ -67,6 +67,8 @@ public enum Format {
         return kWh.formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "en_US"))) + " kWh"
     }
 
+    public static func hours(_ value: Double) -> String { value < 9.95 ? String(format: "%.1f h", value) : "\(Int(value.rounded())) h" }
+
     public static func litres(_ value: Double?) -> String {
         guard let value else { return "–" }
         return (value.rounded() + 0).formatted(.number.precision(.fractionLength(0)).locale(Locale(identifier: "en_US"))) + " l"

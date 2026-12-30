@@ -64,10 +64,19 @@ enum DebugLaunch {
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func day(_ name: String) -> LocalDay { LocalDay(query.first { $0.name == name }!.value!)! }
         let first = max(day("beginDate").start, Date.now.timeIntervalSince1970 - 500 * 86400), last = min(day("endDate").adding(1).start, Date.now.timeIntervalSince1970)
-        let entries = stride(from: (first / 3600).rounded(.up) * 3600, to: last, by: 3600).map { time in
-            let hour = Int(time / 3600) % 24, summer = 0.5 - 0.5 * cos((time / 86400 / 365.25 + 0.03) * 2 * .pi)
-            let energy = (9..<15).contains(hour) ? Int(1500 * summer) : 0, water = 420 + Int(150 * summer) + (hour > 12 ? 60 : 0)
-            return #""\#(Date(timeIntervalSince1970: time).ISO8601Format())":{"i_power":{"sum":\#(energy)},"i_temp1":{"mean":\#(water)}}"#
+        let entries = stride(from: (first / 900).rounded(.up) * 900, to: last, by: 900).map { time in
+            let hour = Int(time / 900) % 96, summer = 0.5 - 0.5 * cos((time / 86400 / 365.25 + 0.03) * 2 * .pi), isWinter = summer < 0.35
+            // The burner at four in winter, the rod before noon and the panels after it in summer.
+            let power = !isWinter && (36..<48).contains(hour) ? Int(3000 * summer) : 0
+            let water: Double = switch hour {
+            case ..<16: 25
+            case ..<22: isWinter ? 25 + 6 * Double(hour - 15) : 25
+            case ..<36: isWinter ? 58 - 2.2 * Double(hour - 22) : 25
+            case ..<48: isWinter ? 26 : 25 + 2 * Double(hour - 35)
+            case ..<64: isWinter ? 26 : 49 + 0.8 * Double(hour - 47)
+            default: (isWinter ? 26 : 62) - (isWinter ? 0 : 1.1 * Double(hour - 63))
+            }
+            return #""\#(Date(timeIntervalSince1970: time).ISO8601Format())":{"i_power":{"sum":\#(power / 4)},"i_temp1":{"mean":\#(Int(water * 10))}}"#
         }
         return (Data("{\(entries.joined(separator: ","))}".utf8), 200)
     }

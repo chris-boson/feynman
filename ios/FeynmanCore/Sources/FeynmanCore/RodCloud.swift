@@ -15,8 +15,8 @@ public enum RodCloudError: Error, Equatable, LocalizedError {
     }
 }
 
-/// What the heating rod did in one hour.
-public struct RodHour: Equatable, Sendable {
+/// What happened in a quarter of an hour. Shorter than an hour, because the burner needs only a few to heat the water.
+public struct RodSample: Equatable, Sendable {
     public var wattHours: Double?
     public var waterC: Double?
 
@@ -28,8 +28,8 @@ public struct RodHour: Equatable, Sendable {
 
 /// Past values from my-PV's cloud. The token could also control the rod, so this only ever reads.
 public struct RodCloud: Sendable {
-    /// my-PV answers with at most 3000 hours at a time, and 50 times a day.
-    static let longest = 120
+    /// my-PV answers with at most 3000 values at a time, and 50 times a day.
+    static let longest = 30
 
     private let serial: String
     private let token: String
@@ -41,12 +41,12 @@ public struct RodCloud: Sendable {
         self.send = send
     }
 
-    /// Hours since 1970 and what happened in them, both days included.
-    public func hours(_ first: LocalDay, _ last: LocalDay) async throws -> [Int: RodHour] {
+    /// Quarter hours since 1970 and what happened in them, both days included.
+    public func samples(_ first: LocalDay, _ last: LocalDay) async throws -> [Int: RodSample] {
         guard serial.count == 16, serial.allSatisfy(\.isASCII), serial.allSatisfy(\.isNumber) else { throw RodCloudError.wrongSerial }
         let url = URL(string: "https://api.my-pv.com/api/v1/device/\(serial)/logdata")!.appending(queryItems: [
             URLQueryItem(name: "beginDate", value: first.description), URLQueryItem(name: "endDate", value: last.description),
-            URLQueryItem(name: "timezone", value: "Europe/Berlin"), URLQueryItem(name: "interval", value: "1h"),
+            URLQueryItem(name: "timezone", value: "Europe/Berlin"), URLQueryItem(name: "interval", value: "15m"),
         ])
         var request = URLRequest(url: url, timeoutInterval: 60)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -65,21 +65,21 @@ public struct RodCloud: Sendable {
         return try Self.parse(data)
     }
 
-    static func parse(_ data: Data) throws -> [Int: RodHour] {
+    static func parse(_ data: Data) throws -> [Int: RodSample] {
         guard let object = try? JSONSerialization.jsonObject(with: data) else { throw RodCloudError.unexpected(200) }
         // An empty stretch may come as an empty list.
         if let list = object as? [Any], list.isEmpty { return [:] }
         guard let entries = object as? [String: Any] else { throw RodCloudError.unexpected(200) }
         let style = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
-        var hours: [Int: RodHour] = [:]
+        var samples: [Int: RodSample] = [:]
         for (name, value) in entries {
             guard let time = (try? Date(name, strategy: style)) ?? (try? Date(name, strategy: .iso8601)) else { throw RodCloudError.unexpected(200) }
             let fields = value as? [String: Any]
             func number(_ field: String, _ part: String) -> Double? { ((fields?[field] as? [String: Any])?[part] as? NSNumber)?.doubleValue }
-            let hour = RodHour(wattHours: number("i_power", "sum"), waterC: number("i_temp1", "mean").map { $0 / 10 })
-            if hour != RodHour() { hours[Int((time.timeIntervalSince1970 / 3600).rounded(.down))] = hour }
+            let sample = RodSample(wattHours: number("i_power", "sum"), waterC: number("i_temp1", "mean").map { $0 / 10 })
+            if sample != RodSample() { samples[Int((time.timeIntervalSince1970 / RodSeries.length).rounded(.down))] = sample }
         }
-        return hours
+        return samples
     }
 }
 
