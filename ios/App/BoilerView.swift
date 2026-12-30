@@ -6,6 +6,8 @@ struct BoilerView: View {
     let model: BoilerModel
     @State private var asked: BoilerMode?
 
+    private var canSwitch: Bool { BoilerMode.allCases.allSatisfy { model.reading?.state.choices.contains($0) == true } }
+
     var body: some View {
         let boiler = model.reading?.state
         VStack(alignment: .leading, spacing: 14) {
@@ -29,7 +31,7 @@ struct BoilerView: View {
                 ForEach(BoilerMode.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
             }
             .pickerStyle(.segmented)
-            .disabled(model.sending != nil || !BoilerMode.allCases.allSatisfy { boiler?.choices.contains($0) == true })
+            .disabled(model.sending != nil || !canSwitch)
             .confirmationDialog(
                 asked.map { "Switch the heating to \($0.name.lowercased())?" } ?? "",
                 isPresented: Binding(get: { asked != nil }, set: { if !$0 { asked = nil } }), titleVisibility: .visible, presenting: asked
@@ -42,6 +44,8 @@ struct BoilerView: View {
                 Text("Sent. Waiting until the boiler reports \(sending.name.lowercased())…").font(.caption).foregroundStyle(.secondary)
             } else if let error = model.error {
                 Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+            } else if let reading = model.reading, !canSwitch {
+                Text("The boiler doesn't offer both modes at the moment. Checked \(reading.at.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary)
             } else if let reading = model.reading {
                 Text("Checked \(reading.at.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(.secondary)
             }

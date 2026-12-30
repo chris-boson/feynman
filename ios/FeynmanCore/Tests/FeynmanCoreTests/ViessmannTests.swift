@@ -73,6 +73,13 @@ final class ViessmannTests: XCTestCase {
         XCTAssertEqual(posts, [#"/iot/v2/features/installations/12/gateways/34/devices/0/features/heating.circuits.0.operating.modes.active/commands/setMode {"mode":"standby"}"#])
     }
 
+    func testSendsTheTokenOnlyToViessmann() async throws {
+        let fake = FakeViessmann([token, homes, features("heating", uri: "https://example.invalid/setMode"), (200, "{}"), features("standby")])
+        _ = try await client(fake).setMode(.standby)
+        let hosts = await Set(fake.requests.map { $0.url!.host! })
+        XCTAssertEqual(hosts, ["iam.viessmann-climatesolutions.com", "api.viessmann-climatesolutions.com"])
+    }
+
     func testSendsNothingWhenItIsAlreadyThere() async throws {
         let fake = FakeViessmann([token, homes, features("standby")])
         let state = try await client(fake).setMode(.standby)
@@ -83,7 +90,6 @@ final class ViessmannTests: XCTestCase {
 
     func testSwitchFailures() async {
         await assertSwitchFails([token, homes, features("heating", executable: false)], .cannotSwitch, posts: 0)
-        await assertSwitchFails([token, homes, features("heating", uri: "https://example.invalid/setMode")], .cannotSwitch, posts: 0)
         await assertSwitchFails([token, homes, features("heating"), (400, "{}")], .refused, posts: 1)
         // It may have arrived, so it isn't sent again.
         await assertSwitchFails([token, homes, features("heating"), nil], .unconfirmed, posts: 1)
