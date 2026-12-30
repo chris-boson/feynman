@@ -30,7 +30,6 @@ function world() {
   const files: DriveFile[] = []
   const properties = new Map<string, string>()
   const triggers: string[] = []
-  const rodRequests: string[] = []
   const awairRequests: { from: number; to: number }[] = []
   const state = {
     now: start,
@@ -43,11 +42,6 @@ function world() {
       { deviceType: 'awair-element', deviceId: 7, name: 'Büro (oben)' },
     ],
     uploadStatus: 200,
-    rodStatus: 200,
-    rodValues: (_day: string): unknown => ({
-      i_power: { sum: 384 },
-      i_temp1: { mean: 523 },
-    }),
   }
 
   const answer = (status: number, body: unknown) => ({
@@ -85,26 +79,6 @@ function world() {
           ],
         })
     return answer(200, { data })
-  }
-
-  /** Two values a day are enough here. */
-  function myPv(url: URL, options: { headers?: Record<string, string> }) {
-    if (state.rodStatus !== 200) return answer(state.rodStatus, {})
-    expect(options.headers!.Authorization).toBe('Bearer rod-secret')
-    const first = url.searchParams.get('beginDate')!
-    const last = url.searchParams.get('endDate')!
-    rodRequests.push(`${first} ${last}`)
-    expect(Date.parse(last) - Date.parse(first)).toBeLessThan(30 * DAY)
-    const values: Record<string, unknown> = {}
-    for (let t = Date.parse(first); t <= Date.parse(last); t += DAY) {
-      const day = new Date(t).toISOString().slice(0, 10)
-      const value = state.rodValues(day)
-      if (value && t <= state.now) {
-        values[`${day}T00:00:00.000+01:00`] = value
-        values[`${day}T12:00:00.000+01:00`] = value
-      }
-    }
-    return answer(200, Object.keys(values).length ? values : [])
   }
 
   function drive(url: URL, { method = 'get', payload = '' }: Request) {
@@ -155,12 +129,7 @@ function world() {
     LockService: {
       getScriptLock: () => ({ waitLock() {}, releaseLock() {} }),
     },
-    Utilities: {
-      getUuid: () => 'a1b2-c3d4',
-      // Winter time, as in all of these tests.
-      formatDate: (date: Date) =>
-        new Date(date.getTime() + 3_600_000).toISOString().slice(0, 10),
-    },
+    Utilities: { getUuid: () => 'a1b2-c3d4' },
     ScriptApp: {
       getOAuthToken: () => 'token',
       getProjectTriggers: () =>
@@ -182,8 +151,6 @@ function world() {
     UrlFetchApp: {
       fetch: (text: string, options: Omit<Request, 'url'> = {}) => {
         const url = new URL(text)
-        if (url.hostname === 'api.my-pv.com')
-          return myPv(url, options as object)
         return url.hostname === 'developer-apis.awair.is'
           ? awair(url)
           : drive(url, { ...options, url: text })
@@ -199,7 +166,6 @@ function world() {
     properties,
     triggers,
     awairRequests,
-    rodRequests,
     setup: () => script.setup(),
     daily: () => script.runDaily(),
     post: (body: unknown) =>
@@ -316,7 +282,7 @@ describe('air values', () => {
     w.setup()
     w.state.awairUntil = w.state.now
     w.state.now += 15 * DAY
-    expect(() => w.daily()).toThrow(/No new values/)
+    expect(() => w.daily()).toThrow(/No new air values/)
   })
 
   it('takes a refusal of older values as their end', () => {
@@ -563,107 +529,34 @@ describe('oil readings from the app', () => {
   })
 })
 
-describe('heating rod', () => {
-  const SERIAL = '1234567890123456'
-  const rodRows = () =>
-    w.files
-      .filter((f) => f.name.startsWith('rod-') && !f.trashed)
-      .flatMap((f) => f.text.trim().split('\n').slice(1))
+describe('heating values from the app', () => {
+  const at = Date.UTC(2026, 11, 28, 12)
+  const send = (kind: string, rows: unknown[]) =>
+    w.post({ key: w.properties.get('KEY'), kind, rows })
 
-  beforeEach(() => {
-    w.properties.set('MYPV_TOKEN', 'rod-secret')
-    w.properties.set('MYPV_SERIAL', SERIAL)
-  })
+  beforeEach(() => w.setup())
 
-  it('is left out until it is set up', () => {
-    w.properties.delete('MYPV_TOKEN')
-    w.properties.delete('MYPV_SERIAL')
-    w.setup()
-    expect(w.rodRequests).toHaveLength(0)
-  })
-
-  it('says what is missing, and still saves the air', () => {
-    w.properties.delete('MYPV_SERIAL')
-    expect(() => w.setup()).toThrow(/Heating rod: .*MYPV_SERIAL/)
-    expect(airRows()).toBe(40 * 96)
-  })
-
-  it('stores energy and water temperature by month, in UTC', () => {
-    w.setup()
-    expect(w.lines('rod-2026-12.csv').slice(0, 2)).toEqual([
+  it('stores the heating rod by month', () => {
+    const rows = [
+      [at, 384, 52.3],
+      [at + QUARTER, 0, null],
+      [Date.UTC(2022, 6, 18), 750, 48],
+    ]
+    expect(send('rod', rows)).toEqual({ ok: true, stored: 3 })
+    expect(w.lines('rod-2026-12.csv')).toEqual([
       'time_utc,rod_wh,water_c',
-      '2026-12-01T11:00:00Z,384,52.3',
+      '2026-12-28T12:00:00Z,384,52.3',
+      '2026-12-28T12:15:00Z,0,',
     ])
-    expect(w.lines('rod-2026-11.csv').at(-1)).toBe(
-      '2026-11-30T23:00:00Z,384,52.3'
-    )
-    expect(w.rodRequests[0]).toBe('2026-11-30 2026-12-29')
+    expect(w.lines('rod-2022-07.csv')).toHaveLength(2)
   })
 
-  it('goes back over a gap of seven months, a part each night', () => {
-    const isKnown = (day: string) =>
-      day >= '2022-07-18' && !(day >= '2025-01-01' && day < '2025-08-01')
-    w.state.rodValues = (day) => (isKnown(day) ? { i_power: { sum: 0 } } : null)
-    w.setup()
-    expect(w.rodRequests).toHaveLength(20)
-    for (let night = 0; night < 4; night++) {
-      w.state.now += DAY
-      w.daily()
-    }
-    const days = rodRows()
-      .map((line) => line.slice(0, 10))
-      .sort()
-    expect(days[0]).toBe('2022-07-17')
-    // Two values on each of 1628 days without the gap's 212, minus tomorrow's.
-    expect(rodRows()).toHaveLength(2 * (1630 - 212))
-    w.rodRequests.length = 0
-    w.state.now += DAY
-    w.daily()
-    expect(w.rodRequests).toEqual(['2027-01-01 2027-01-03'])
-  })
-
-  it('leaves out what is unknown', () => {
-    w.state.rodValues = (day) =>
-      day === '2026-12-28' ? { i_temp1: { mean: 500 } } : {}
-    w.setup()
-    expect(rodRows()).toEqual([
-      '2026-12-27T23:00:00Z,,50',
-      '2026-12-28T11:00:00Z,,50',
-    ])
-  })
-
-  it('reports trouble by name, and waits when the limit is used up', () => {
-    w.setup()
-    w.state.rodStatus = 401
-    expect(() => w.daily()).toThrow(/Heating rod: my-PV .*MYPV_TOKEN/)
-    w.state.rodStatus = 404
-    expect(() => w.daily()).toThrow(/404/)
-    w.state.rodStatus = 429
-    expect(() => w.daily()).not.toThrow()
-  })
-
-  it('does not take a wrong serial number for an empty history', () => {
-    w.state.rodStatus = 404
-    expect(() => w.setup()).toThrow(/404/)
-    w.state.rodStatus = 200
-    w.daily()
-    expect(rodRows().length).toBeGreaterThan(0)
-  })
-})
-
-describe('boiler values from the app', () => {
-  it('stores running totals by year', () => {
-    w.setup()
-    const at = Date.UTC(2026, 11, 28, 12)
+  it('stores the running totals of the boiler by year', () => {
     const rows = [
       [at, 21034.5, 48211, 62.5],
       [at + 3_600_000, 21035, null, 60],
     ]
-    const key = w.properties.get('KEY')
-    expect(w.post({ key, kind: 'boiler', rows })).toEqual({
-      ok: true,
-      stored: 2,
-    })
+    expect(send('boiler', rows)).toEqual({ ok: true, stored: 2 })
     expect(w.lines('boiler-2026.csv')).toEqual([
       'time_utc,burner_hours,burner_starts,boiler_c',
       '2026-12-28T12:00:00Z,21034.5,48211,62.5',
