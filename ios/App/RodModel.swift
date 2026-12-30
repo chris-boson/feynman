@@ -48,8 +48,17 @@ final class RodModel {
             }
             error = nil
         } catch {
-            if Task.isCancelled || error as? RodCloudError == .noSerial { nextLoad = .distantPast }
+            if Task.isCancelled { nextLoad = .distantPast } else if let pause = Self.pause(after: error) { nextLoad = .now.addingTimeInterval(pause) }
             if !Task.isCancelled { self.error = error.localizedDescription }
+        }
+    }
+
+    /// Nil keeps the usual hour, for example once the daily limit is reached.
+    private static func pause(after error: Error) -> TimeInterval? {
+        switch error as? RodCloudError {
+        case .noSerial, .unreachable: 60
+        case .wrongToken: 10 * 60
+        default: nil
         }
     }
 
