@@ -167,6 +167,12 @@ private struct HeatingYearsView: View {
     let years: [HeatingYear]
     @State private var selected: String?
 
+    /// Only some of many fit, and at the edges they would be cut off.
+    private var labels: [String] {
+        guard years.count > 6 else { return years.map(\.name) }
+        return years.indices.filter { $0 > 0 && ($0 - years.count + 2) % 3 == 0 }.map { years[$0].name }
+    }
+
     var body: some View {
         let shown = years.first { $0.name == selected } ?? years.last
         VStack(alignment: .leading, spacing: 12) {
@@ -181,9 +187,10 @@ private struct HeatingYearsView: View {
                     .foregroundStyle(Color.oil.opacity(year.isComplete ? 1 : 0.45))
             }
             .chartXSelection(value: $selected)
+            // By itself, the selection only follows a long press inside a scroll view.
+            .chartGesture { chart in SpatialTapGesture().onEnded { chart.selectXValue(at: $0.location.x) } }
             .chartXAxis {
-                // Every label would only fit if turned.
-                AxisMarks(values: years.enumerated().filter { ($0.offset - years.count + 1) % 3 == 0 }.map(\.element.name)) { AxisValueLabel() }
+                AxisMarks(values: labels) { AxisValueLabel() }
             }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
             .frame(height: 180)

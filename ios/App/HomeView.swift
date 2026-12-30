@@ -37,6 +37,8 @@ struct HomeView: View {
     private func content(_ now: EnergyNow, reading: Reading<InverterState>) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             FlowView(now: now, rod: model.rod?.state, rodError: model.rodError, showsRod: !model.hosts.heatingRod.isEmpty)
+                // Otherwise the lines beneath the boxes shine through.
+                .compositingGroup()
                 .opacity(model.inverterError == nil ? 1 : 0.5)
                 .card()
             if let error = model.inverterError {
