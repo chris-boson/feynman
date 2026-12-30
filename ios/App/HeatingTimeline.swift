@@ -118,7 +118,7 @@ struct HeatingTimelineView: View {
                 chart
                 if content.subject == .water { sources }
                 if content.subject == .heat { heatSources }
-                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2...)
             }
             .card()
             .sensoryFeedback(.selection, trigger: model.selection)
@@ -239,7 +239,7 @@ struct HeatingTimelineView: View {
 
     private var note: String {
         if content.subject == .oil {
-            return "Between two readings, single days are estimated: from the burner's hours where they're known, otherwise evenly."
+            return "Between readings, days are estimated from the burner's hours where known, otherwise evenly."
         }
         if content.subject == .heat {
             return "Burner: rooms and hot water, up to the last oil reading. Estimated with 10 kWh per litre and 85 % efficiency."
