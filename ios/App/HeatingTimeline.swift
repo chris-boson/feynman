@@ -250,7 +250,7 @@ struct HeatingTimelineView: View {
     }
 }
 
-private struct HeatingDrawing: TimelineDrawing {
+private struct HeatingDrawing: SteppedDrawing {
     struct Bar {
         let start: Double
         let end: Double

@@ -14,5 +14,13 @@ protocol TimelineContent: AnyObject {
 struct TimelineScale {
     /// The axis changes smoothly between scales of the same unit only.
     let unit: String
-    let range: ClosedRange<Double>
+    /// One for each chart, if several share the timeline.
+    let ranges: [ClosedRange<Double>]
+
+    init(unit: String, ranges: [ClosedRange<Double>]) {
+        self.unit = unit
+        self.ranges = ranges
+    }
+
+    init(unit: String, range: ClosedRange<Double>) { self.init(unit: unit, ranges: [range]) }
 }

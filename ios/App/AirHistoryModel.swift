@@ -2,10 +2,11 @@ import FeynmanCore
 import Foundation
 import Observation
 
-/// One air value over time, from the values that were loaded from Awair's cloud.
+/// The air values over time, from the values that were loaded from Awair's cloud.
 @MainActor @Observable
 final class AirHistoryModel: TimelineContent {
-    var metric = AirMetric.co2
+    /// Never empty.
+    private(set) var metrics = [AirMetric.temperature]
     private(set) var levels = AirLevels()
     private(set) var isLoading = false
     private(set) var error: String?
@@ -52,14 +53,23 @@ final class AirHistoryModel: TimelineContent {
     func prepare(_ viewport: Viewport) {}
 
     func scale(_ viewport: Viewport) -> TimelineScale {
-        let known = levels.points(metric, in: viewport).filter { $0.mean != nil }
-        let scale = metric.scale(known.map(\.low).min() ?? 0, known.map(\.high).max() ?? 0)
-        return TimelineScale(unit: "\(metric)", range: scale.range)
+        TimelineScale(unit: "\(metrics)", ranges: metrics.map { metric in
+            let known = levels.points(metric, in: viewport).filter { $0.mean != nil }
+            return metric.scale(known.map(\.low).min() ?? 0, known.map(\.high).max() ?? 0)
+        })
     }
 
-    func place(at time: Double, in viewport: Viewport) -> Double? { point(at: time, in: viewport)?.time }
+    /// All of them are measured at the same times.
+    func place(at time: Double, in viewport: Viewport) -> Double? { point(metrics[0], at: time, in: viewport)?.time }
 
-    func point(at time: Double, in viewport: Viewport) -> AirPoint? {
+    func show(only metric: AirMetric) { metrics = [metric] }
+
+    func show(_ metric: AirMetric, _ isShown: Bool) {
+        let chosen = AirMetric.allCases.filter { $0 == metric ? isShown : metrics.contains($0) }
+        if !chosen.isEmpty { metrics = chosen }
+    }
+
+    func point(_ metric: AirMetric, at time: Double, in viewport: Viewport) -> AirPoint? {
         levels.points(metric, in: viewport).min { abs($0.time - time) < abs($1.time - time) }
     }
 

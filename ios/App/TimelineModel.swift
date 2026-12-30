@@ -8,8 +8,8 @@ import UIKit
 final class TimelineModel {
     /// Changes with every frame, so only the chart itself should read it.
     private(set) var viewport: Viewport
-    /// The vertical axis from bottom to top.
-    private(set) var range = 0.0...1.0
+    /// The vertical axis from bottom to top, for each chart on this timeline.
+    private(set) var ranges = [0.0...1.0]
     /// Follows the viewport ten times a second, for the numbers around the chart.
     private(set) var shown: Viewport
     /// Where the timeline last came to rest, for everything that takes longer to work out.
@@ -191,20 +191,23 @@ final class TimelineModel {
     /// Lets the axis follow the visible values. Returns true once it fits them.
     private func adjustRange(_ seconds: Double) -> Bool {
         let scale = content.scale(viewport)
-        let target = scale.range
-        guard scale.unit == unit, !UIAccessibility.isReduceMotionEnabled else {
+        guard scale.unit == unit, scale.ranges.count == ranges.count, !UIAccessibility.isReduceMotionEnabled else {
             unit = scale.unit
-            range = target
+            ranges = scale.ranges
             return true
         }
-        let left = max(abs(target.lowerBound - range.lowerBound), abs(target.upperBound - range.upperBound))
-        if left <= (target.upperBound - target.lowerBound) * 0.002 {
-            if range != target { range = target }
+        let isFitting = zip(ranges, scale.ranges).allSatisfy { range, target in
+            max(abs(target.lowerBound - range.lowerBound), abs(target.upperBound - range.upperBound)) <= (target.upperBound - target.lowerBound) * 0.002
+        }
+        if isFitting {
+            if ranges != scale.ranges { ranges = scale.ranges }
             return true
         }
         let share = 1 - exp(-seconds / 0.1)
-        let low = range.lowerBound + (target.lowerBound - range.lowerBound) * share
-        range = low...max(low, range.upperBound + (target.upperBound - range.upperBound) * share)
+        ranges = zip(ranges, scale.ranges).map { range, target in
+            let low = range.lowerBound + (target.lowerBound - range.lowerBound) * share
+            return low...max(low, range.upperBound + (target.upperBound - range.upperBound) * share)
+        }
         return false
     }
 }

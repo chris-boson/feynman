@@ -1,3 +1,5 @@
+import Foundation
+
 /// The values of an air monitor, numbered as they are stored.
 public enum AirMetric: Int, CaseIterable, Sendable {
     case score, co2, temperature, humidity, voc, fineDust
@@ -49,18 +51,45 @@ public enum AirMetric: Int, CaseIterable, Sendable {
         }
     }
 
+    /// Chemicals range from a few dozen to tens of thousands, so their axis counts in powers of ten.
+    private var isLogarithmic: Bool { self == .voc }
+
+    /// Where a value belongs on the axis.
+    public func position(_ value: Double) -> Double { isLogarithmic ? log10(max(value, 10)) : value }
+
     /// The axis for values between these two. It never zooms in so far that noise looks like a change.
-    public func scale(_ low: Double, _ high: Double) -> (range: ClosedRange<Double>, step: Double) {
+    public func scale(_ low: Double, _ high: Double) -> ClosedRange<Double> {
         switch self {
-        case .score: return (0...100, 25)
-        case .voc, .fineDust:
-            let scale = ChartScale.fitting(max(high, self == .voc ? 400 : 20))
-            return (0...scale.top, scale.step)
+        case .score: return 0...100
+        case .fineDust: return 0...ChartScale.fitting(max(high, 20)).top
+        case .voc:
+            let bottom = Self.steps([1, 2, 5]).last { $0 <= low } ?? 10
+            let top = Self.steps([1, 2, 5]).first { $0 >= max(high, bottom * 10) } ?? high
+            return position(bottom)...position(top)
         case .co2, .temperature, .humidity:
-            let smallest = self == .co2 ? 400.0 : self == .humidity ? 20 : 4
-            let step = ChartScale.fitting(max(high - low, smallest)).step
-            let bottom = (low / step).rounded(.down) * step
-            return (bottom...max(bottom + 2 * step, (high / step).rounded(.up) * step), step)
+            let step = evenStep(low, high), bottom = (low / step).rounded(.down) * step
+            return bottom...max(bottom + 2 * step, (high / step).rounded(.up) * step)
         }
+    }
+
+    /// Round values for the axis between these two positions.
+    public func ticks(_ range: ClosedRange<Double>) -> [Double] {
+        if isLogarithmic {
+            // As many as fit into a low chart.
+            let choices = [[1.0, 2, 5], [1, 3], [1]].map { digits in
+                Self.steps(digits).filter { (range.lowerBound - 0.01...range.upperBound + 0.01).contains(position($0)) }
+            }
+            return choices.first { $0.count <= 6 } ?? choices[2]
+        }
+        return ChartScale.ticks(range, step: self == .score ? 25 : self == .fineDust ? ChartScale.fitting(range.upperBound).step : evenStep(range.lowerBound, range.upperBound))
+    }
+
+    private func evenStep(_ low: Double, _ high: Double) -> Double {
+        ChartScale.fitting(max(high - low, self == .co2 ? 400 : self == .humidity ? 20 : 4)).step
+    }
+
+    /// The given digits in each power of ten, from 10 to 900,000.
+    private static func steps(_ digits: [Double]) -> [Double] {
+        [10.0, 100, 1000, 10_000, 100_000].flatMap { power in digits.map { $0 * power } }
     }
 }

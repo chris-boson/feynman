@@ -188,3 +188,24 @@ final class AirHistoryTests: XCTestCase {
         XCTAssertEqual(levels.first!, noon - 21 * 86400, accuracy: 900)
     }
 }
+
+final class AirAxisTests: XCTestCase {
+    func testChemicalsCountInPowersOfTen() {
+        let calm = AirMetric.voc.scale(60, 180)
+        XCTAssertEqual(calm.lowerBound, log10(50), accuracy: 0.001)
+        XCTAssertEqual(calm.upperBound, log10(500), accuracy: 0.001)
+        XCTAssertEqual(AirMetric.voc.ticks(calm), [50, 100, 200, 500])
+        let wild = AirMetric.voc.scale(20, 45_000)
+        XCTAssertEqual(AirMetric.voc.ticks(wild), [100, 1000, 10_000])
+        XCTAssertEqual(AirMetric.voc.position(0), 1)
+        XCTAssertLessThan(AirMetric.voc.scale(0, 0).lowerBound, AirMetric.voc.scale(0, 0).upperBound)
+    }
+
+    func testOtherAxesAreEven() {
+        XCTAssertEqual(AirMetric.temperature.scale(18.2, 21.7), 18...22)
+        XCTAssertEqual(AirMetric.temperature.ticks(18...22), [18, 19, 20, 21, 22])
+        XCTAssertEqual(AirMetric.score.ticks(AirMetric.score.scale(70, 90)), [0, 25, 50, 75, 100])
+        XCTAssertEqual(AirMetric.fineDust.scale(1, 9), 0...20)
+        XCTAssertEqual(AirMetric.co2.position(800), 800)
+    }
+}

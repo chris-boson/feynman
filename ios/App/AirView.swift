@@ -17,7 +17,7 @@ struct AirView: View {
                         VStack(spacing: 24) {
                             // The past values are also there away from home.
                             if let reading {
-                                AirValues(reading: reading, error: history.isHome ? model.error : history.remoteError) { history.metric = $0 }
+                                AirValues(reading: reading, error: history.isHome ? model.error : history.remoteError, hasMenu: history.monitors.count > 1) { history.show(only: $0) }
                             } else if !history.isHome {
                                 if let error = history.remoteError { Text(error).foregroundStyle(.secondary) } else { ProgressView() }
                             }
@@ -96,8 +96,8 @@ private struct AirMonitorMenu: View {
             }
             .padding(.horizontal, 12).frame(height: 44)
             .background(.regularMaterial, in: .capsule)
-            // The score is in the middle of the same card.
-            .frame(maxWidth: 130, alignment: .leading)
+            // The summary is beside it on the same card.
+            .frame(maxWidth: FloatingControls.menuWidth, alignment: .leading)
         }
         .accessibilityHint("Switches between your Awair monitors")
     }
@@ -106,6 +106,8 @@ private struct AirMonitorMenu: View {
 private struct AirValues: View {
     let reading: Reading<AirReading>
     let error: String?
+    /// The monitors' menu floats over the card's corner.
+    let hasMenu: Bool
     let choose: (AirMetric) -> Void
 
     private struct Value: Identifiable {
@@ -117,18 +119,12 @@ private struct AirValues: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            VStack(spacing: 6) {
-                Text("Awair score").font(.subheadline).foregroundStyle(.secondary)
-                Text(reading.state.score.map { "\(Int($0))" } ?? "–").font(.system(size: 64, weight: .bold, design: .rounded)).monospacedDigit()
-                Text(summary).font(.headline).multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .card()
-            if let error {
-                Label("Values from \(reading.at.formatted(date: .abbreviated, time: .shortened)). \(error)", systemImage: "wifi.exclamationmark")
-                    .font(.footnote).foregroundStyle(.orange)
-            }
             VStack(spacing: 14) {
+                Text(summary).font(.subheadline.weight(.semibold)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity).frame(height: 44)
+                    .padding(.leading, hasMenu ? FloatingControls.menuWidth : 44).padding(.trailing, 44)
+                    // On one line with the floating controls.
+                    .padding(.top, -10)
                 ForEach(values) { value in
                     HStack {
                         Image(systemName: value.metric.icon).foregroundStyle(.secondary).frame(width: 28)
@@ -144,18 +140,22 @@ private struct AirValues: View {
                 }
             }
             .card()
+            if let error {
+                Label("Values from \(reading.at.formatted(date: .abbreviated, time: .shortened)). \(error)", systemImage: "wifi.exclamationmark")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
         }
         .opacity(error == nil ? 1 : 0.6)
     }
 
     private var values: [Value] {
-        AirMetric.allCases.filter { $0 != .score }.compactMap { metric in
+        AirMetric.allCases.compactMap { metric in
             metric.value(in: reading.state).map { Value(metric: metric, value: $0) }
         }
     }
 
     private var summary: String {
-        guard let worst = values.max(by: { $0.rating < $1.rating }), worst.rating > .good else { return "The air is good" }
+        guard let worst = values.filter({ $0.metric != .score }).max(by: { $0.rating < $1.rating }), worst.rating > .good else { return "The air is good" }
         if worst.metric == .co2 { return worst.rating == .poor ? "Time to open a window" : "Some fresh air would help" }
         return "\(worst.metric.name): \(worst.rating.name.lowercased())"
     }

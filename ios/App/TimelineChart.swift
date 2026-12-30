@@ -4,10 +4,27 @@ import SwiftUI
 /// Draws the part of a timeline between its axes.
 protocol TimelineDrawing {
     var unit: String { get }
-    var step: Double { get }
+    /// What the vertical axis names, and where.
+    func ticks(_ range: ClosedRange<Double>) -> [TimelineTickMark]
     /// Labels for a second axis, evenly spread from bottom to top.
     var trailingLabels: [String] { get }
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot)
+}
+
+struct TimelineTickMark {
+    let position: Double
+    let value: Double
+}
+
+/// One with an even axis.
+protocol SteppedDrawing: TimelineDrawing {
+    var step: Double { get }
+}
+
+extension SteppedDrawing {
+    func ticks(_ range: ClosedRange<Double>) -> [TimelineTickMark] {
+        ChartScale.ticks(range, step: step).map { TimelineTickMark(position: $0, value: $0) }
+    }
 }
 
 /// Turns times and values into places.
@@ -25,14 +42,20 @@ struct TimelinePlot {
 /// A history as one strip. Drawn directly, because Swift Charts needs more than a frame's time for this many values.
 struct TimelineChart<Drawing: TimelineDrawing>: View {
     let model: TimelineModel
+    /// Which of the timeline's axes it uses, if several charts share the timeline.
+    var lane = 0
+    var height: CGFloat = 240
+    /// Only the lowest of several charts names the times.
+    var showsTimes = true
     /// Runs for every frame.
     let drawing: (Viewport, ClosedRange<Double>) -> Drawing
 
-    private let left: CGFloat = 38, right: CGFloat = 36, above: CGFloat = 18, below: CGFloat = 22
+    private let left: CGFloat = 38, right: CGFloat = 36, above: CGFloat = 18
+    private var below: CGFloat { showsTimes ? 22 : 4 }
 
     var body: some View {
         // Read here, because what the canvas reads while drawing isn't observed.
-        let viewport = model.viewport, range = model.range
+        let viewport = model.viewport, range = model.ranges.indices.contains(lane) ? model.ranges[lane] : 0...1
         let drawing = self.drawing(viewport, range)
         Canvas { context, size in
             let area = CGRect(x: left, y: above, width: size.width - left - right, height: size.height - above - below)
@@ -47,7 +70,7 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
                 TimelineGestures(model: model, plot: left...max(left + 1, geometry.size.width - right))
             }
         }
-        .frame(height: 240)
+        .frame(height: height)
     }
 
     private func label(_ text: String, strong: Bool = false) -> Text {
@@ -57,15 +80,13 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
     private func drawValueAxis(_ context: GraphicsContext, _ plot: TimelinePlot, _ drawing: Drawing) {
         let area = plot.area
         context.draw(label(drawing.unit), at: CGPoint(x: area.minX - 6, y: 0), anchor: .topTrailing)
-        let slack = drawing.step * 0.01
-        let first = ((plot.range.lowerBound - slack) / drawing.step).rounded(.up) * drawing.step + 0 // Turns -0 into 0.
-        for value in stride(from: first, through: plot.range.upperBound + slack, by: drawing.step) {
-            let y = plot.y(value)
+        for tick in drawing.ticks(plot.range) {
+            let y = plot.y(tick.position)
             var line = Path()
             line.move(to: CGPoint(x: area.minX, y: y))
             line.addLine(to: CGPoint(x: area.maxX, y: y))
             context.stroke(line, with: .color(.primary.opacity(0.12)), lineWidth: 0.5)
-            context.draw(label(value.formatted(.number.precision(.fractionLength(0...2)))), at: CGPoint(x: area.minX - 6, y: y), anchor: .trailing)
+            context.draw(label(tick.value.formatted(.number.notation(tick.value < 10_000 ? .automatic : .compactName).precision(.fractionLength(0...2)))), at: CGPoint(x: area.minX - 6, y: y), anchor: .trailing)
         }
         for (index, text) in drawing.trailingLabels.enumerated() {
             let y = area.maxY - area.height * Double(index) / Double(drawing.trailingLabels.count - 1)
@@ -85,6 +106,7 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
             line.addLine(to: CGPoint(x: x, y: area.maxY + 4))
             context.stroke(line, with: .color(.primary.opacity(0.3)), lineWidth: 0.5)
             let text = context.resolve(label(tick.label, strong: tick.isMajor))
+            guard showsTimes else { continue }
             let width = text.measure(in: CGSize(width: 200, height: 20)).width
             // Beside its line. A label that no longer fits would run into the margin.
             guard x + width <= area.maxX + 30, !taken.contains(where: { $0.overlaps(x...x + width + 4) }) else { continue }
@@ -94,7 +116,7 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
     }
 }
 
-struct EnergyDrawing: TimelineDrawing {
+struct EnergyDrawing: SteppedDrawing {
     let detail: Detail
     let viewport: Viewport
     let step: Double
