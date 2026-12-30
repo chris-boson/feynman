@@ -85,7 +85,7 @@ describe('PorscheTargetControl', () => {
   const command = planTargetChange(settingsCar, 50).change
 
   function control(results: string[]) {
-    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) =>
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () =>
       Response.json({ status: { id: 'job-1', result: results.shift() } })
     )
     return {
