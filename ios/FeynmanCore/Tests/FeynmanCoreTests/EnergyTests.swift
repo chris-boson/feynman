@@ -9,8 +9,6 @@ final class EnergyTests: XCTestCase {
         XCTAssertEqual(now.grid, .exporting)
         XCTAssertEqual(now.battery, .charging)
         XCTAssertEqual(now.sentence, "Exporting 2.3 kW, battery charging 1.4 kW, heating rod 2.5 kW")
-        XCTAssertEqual(now.spareSolarW, 6200)
-        XCTAssertTrue(now.enoughForCar)
         XCTAssertEqual(now.batteryKWhLeft!, 5.6, accuracy: 0.01)
     }
 
@@ -18,7 +16,6 @@ final class EnergyTests: XCTestCase {
         let now = EnergyNow(inverter: InverterState(solarW: 0, houseW: 8650, gridW: 8650, batteryW: 0), rodW: 0)
         XCTAssertEqual(now.car, CarEstimate(charging: true, watts: 8400))
         XCTAssertEqual(now.sentence, "Buying 8.7 kW from the grid, car charging")
-        XCTAssertEqual(now.spareSolarW, 0)
     }
 
     func testSmallGridPowerIsIdle() {

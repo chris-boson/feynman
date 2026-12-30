@@ -1,0 +1,196 @@
+import FeynmanCore
+import SwiftUI
+
+/// Draws the part of a timeline between its axes.
+protocol TimelineDrawing {
+    var unit: String { get }
+    var step: Double { get }
+    /// Labels for a second axis, evenly spread from bottom to top.
+    var trailingLabels: [String] { get }
+    func draw(_ context: GraphicsContext, _ plot: TimelinePlot)
+}
+
+/// Turns times and values into places.
+struct TimelinePlot {
+    let area: CGRect
+    let viewport: Viewport
+    let range: ClosedRange<Double>
+
+    func x(_ time: Double) -> CGFloat { area.minX + area.width * viewport.share(of: time) }
+    func y(_ value: Double) -> CGFloat {
+        area.maxY - area.height * (value - range.lowerBound) / max(range.upperBound - range.lowerBound, .ulpOfOne)
+    }
+}
+
+/// A history as one strip. Drawn directly, because Swift Charts needs more than a frame's time for this many values.
+struct TimelineChart<Drawing: TimelineDrawing>: View {
+    let model: TimelineModel
+    /// Runs for every frame.
+    let drawing: (Viewport, ClosedRange<Double>) -> Drawing
+
+    private let left: CGFloat = 38, right: CGFloat = 36, above: CGFloat = 18, below: CGFloat = 22
+
+    var body: some View {
+        // Read here, because what the canvas reads while drawing isn't observed.
+        let viewport = model.viewport, range = model.range
+        let drawing = self.drawing(viewport, range)
+        Canvas { context, size in
+            let area = CGRect(x: left, y: above, width: size.width - left - right, height: size.height - above - below)
+            let plot = TimelinePlot(area: area, viewport: viewport, range: range)
+            drawValueAxis(context, plot, drawing)
+            drawTimeAxis(context, plot)
+            context.clip(to: Path(area))
+            drawing.draw(context, plot)
+        }
+        .overlay {
+            GeometryReader { geometry in
+                TimelineGestures(model: model, plot: left...max(left + 1, geometry.size.width - right))
+            }
+        }
+        .frame(height: 240)
+    }
+
+    private func label(_ text: String, strong: Bool = false) -> Text {
+        Text(text).font(.system(size: 10, weight: strong ? .semibold : .regular)).foregroundStyle(strong ? Color.primary : Color.secondary)
+    }
+
+    private func drawValueAxis(_ context: GraphicsContext, _ plot: TimelinePlot, _ drawing: Drawing) {
+        let area = plot.area
+        context.draw(label(drawing.unit), at: CGPoint(x: area.minX - 6, y: 0), anchor: .topTrailing)
+        let slack = drawing.step * 0.01
+        let first = ((plot.range.lowerBound - slack) / drawing.step).rounded(.up) * drawing.step + 0 // Turns -0 into 0.
+        for value in stride(from: first, through: plot.range.upperBound + slack, by: drawing.step) {
+            let y = plot.y(value)
+            var line = Path()
+            line.move(to: CGPoint(x: area.minX, y: y))
+            line.addLine(to: CGPoint(x: area.maxX, y: y))
+            context.stroke(line, with: .color(.primary.opacity(0.12)), lineWidth: 0.5)
+            context.draw(label(value.formatted(.number.precision(.fractionLength(0...2)))), at: CGPoint(x: area.minX - 6, y: y), anchor: .trailing)
+        }
+        for (index, text) in drawing.trailingLabels.enumerated() {
+            let y = area.maxY - area.height * Double(index) / Double(drawing.trailingLabels.count - 1)
+            context.draw(label(text), at: CGPoint(x: area.maxX + 5, y: y), anchor: .leading)
+        }
+    }
+
+    private func drawTimeAxis(_ context: GraphicsContext, _ plot: TimelinePlot) {
+        let area = plot.area
+        let ticks = TimelineTick.ticks(for: plot.viewport)
+        var taken: [ClosedRange<CGFloat>] = []
+        // The major ones first, because the others make way for them.
+        for tick in ticks.filter(\.isMajor) + ticks.filter({ !$0.isMajor }) {
+            let x = plot.x(tick.time)
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: tick.isMajor ? area.minY : area.maxY))
+            line.addLine(to: CGPoint(x: x, y: area.maxY + 4))
+            context.stroke(line, with: .color(.primary.opacity(0.3)), lineWidth: 0.5)
+            let text = context.resolve(label(tick.label, strong: tick.isMajor))
+            let width = text.measure(in: CGSize(width: 200, height: 20)).width
+            // Beside its line. A label that no longer fits would run into the margin.
+            guard x + width <= area.maxX + 30, !taken.contains(where: { $0.overlaps(x...x + width + 4) }) else { continue }
+            if tick.isMajor { taken.append(x...x + width + 4) }
+            context.draw(text, at: CGPoint(x: x + 2, y: area.maxY + 6), anchor: .topLeading)
+        }
+    }
+}
+
+struct EnergyDrawing: TimelineDrawing {
+    let detail: Detail
+    let viewport: Viewport
+    let step: Double
+    let flows: FlowHistory
+    let fine: FineSeries
+    let subject: UsageSubject
+    let selection: Double?
+
+    var unit: String { detail.isPower ? "kW" : "kWh" }
+    var trailingLabels: [String] { detail.isPower ? ["0 %", "25 %", "50 %", "75 %", "100 %"] : [] }
+
+    func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
+        if detail.isPower { drawPower(context, plot) } else { drawBars(context, plot) }
+    }
+
+    /// The lower three areas add up to the house line; charging and feed-in lie on top of it.
+    private func drawPower(_ context: GraphicsContext, _ plot: TimelinePlot) {
+        let points = flows.power(detail, in: viewport, fine: fine)
+        for run in points.split(whereSeparator: { $0.watts == nil }) {
+            let xs = run.map { plot.x($0.time) }
+            var levels: [[CGFloat]] = []
+            var sums = run.map { _ in 0.0 }
+            for part in 0..<5 {
+                for (index, point) in run.enumerated() { sums[index] += Double(point.watts![part]) / 1000 }
+                levels.append(sums.map { plot.y($0) })
+            }
+            // From the top down, each one down to the axis, so that no seams show between them.
+            for part in (0..<5).reversed() {
+                var area = line(xs, levels[part])
+                area.addLine(to: CGPoint(x: xs.last!, y: plot.area.maxY))
+                area.addLine(to: CGPoint(x: xs.first!, y: plot.area.maxY))
+                area.closeSubpath()
+                context.fill(area, with: .color(PowerFlow.all[part].color))
+            }
+            context.stroke(line(xs, levels[2]), with: .color(.primary), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+        }
+        for run in points.split(whereSeparator: { $0.batteryPercent == nil }) {
+            let path = line(run.map { plot.x($0.time) }, run.map { plot.area.maxY - plot.area.height * $0.batteryPercent! / 100 })
+            context.stroke(path, with: .color(.level), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+        }
+        if let end = flows.totalsEnd, viewport.start < end {
+            let right = min(plot.area.maxX, plot.x(end))
+            let day = LocalDay(seconds: end).text(.dateTime.day().month().year())
+            let note = Text("Only daily totals before \(day)").font(.caption).foregroundStyle(Color.secondary)
+            context.draw(note, in: CGRect(x: plot.area.minX + 8, y: plot.area.midY - 20, width: max(0, right - plot.area.minX - 16), height: 60))
+        }
+        if let selection {
+            var rule = Path()
+            rule.move(to: CGPoint(x: plot.x(selection), y: plot.area.minY))
+            rule.addLine(to: CGPoint(x: plot.x(selection), y: plot.area.maxY))
+            context.stroke(rule, with: .color(.primary.opacity(0.6)), lineWidth: 1)
+        }
+    }
+
+    private func line(_ xs: [CGFloat], _ ys: [CGFloat]) -> Path {
+        var path = Path()
+        path.addLines(zip(xs, ys).map { CGPoint(x: $0, y: $1) })
+        return path
+    }
+
+    private func drawBars(_ context: GraphicsContext, _ plot: TimelinePlot) {
+        for bar in flows.bars(detail, in: viewport) {
+            let left = plot.x(bar.start), width = plot.x(bar.end) - left
+            let amounts = bar.sum.amounts
+            let isFaded = selection.map { !(bar.start..<bar.end).contains($0) } ?? false
+            var base = 0.0
+            for part in subject.parts {
+                let value = part.value(amounts) / 1000
+                let rect = CGRect(x: left + width * 0.15, y: plot.y(base + value), width: width * 0.7, height: plot.y(base) - plot.y(base + value))
+                context.fill(Path(rect), with: .color(part.color.opacity(isFaded ? 0.35 : 1)))
+                base += value
+            }
+        }
+    }
+}
+
+/// One of the stacked areas of the power chart, in the order of `PowerPoint.watts`.
+struct PowerFlow {
+    let name: String
+    let color: Color
+
+    static let all = [
+        PowerFlow(name: "Direct use", color: .direct),
+        PowerFlow(name: "Battery discharging", color: .discharging),
+        PowerFlow(name: "From the grid", color: .grid),
+        PowerFlow(name: "Battery charging", color: .charging),
+        PowerFlow(name: "Fed into the grid", color: .fedIn),
+    ]
+}
+
+/// Passes news on to the timeline. A view of its own, so that a day loaded while dragging doesn't lay out the whole page again.
+struct TimelineRefresher: View {
+    let model: TimelineModel
+    let revision: () -> Int
+
+    var body: some View {
+        Color.clear.onChange(of: revision()) { model.refresh() }
+    }
+}

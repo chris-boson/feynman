@@ -76,14 +76,6 @@ final class EnergyDayTests: XCTestCase {
         XCTAssertEqual(amounts.batteryOut, wh(500), accuracy: 0.01)
     }
 
-    func testEstimatesTheCarOnlyAtNight() {
-        func block(_ hour: String) -> [LogRow] {
-            ["05", "10", "15", "20"].map { LogRow(time: berlin("2026-11-14 \(hour):\($0)"), houseFromGridW: 8650, houseW: 8650) }
-        }
-        XCTAssertEqual(EnergyDay(day: day("2026-11-14"), rows: block("01")).car, 4 * wh(8400), accuracy: 0.1)
-        XCTAssertEqual(EnergyDay(day: day("2026-11-14"), rows: block("13")).car, 0)
-    }
-
     func testFullDay() {
         let result = EnergyDay(day: day("2026-06-01"), rows: fullDay("2026-06-01"))
         XCTAssertTrue(result.isComplete)
@@ -119,7 +111,6 @@ final class StatisticsTests: XCTestCase {
         XCTAssertEqual(result.lowestUse?.day, day("2026-06-03"))
         XCTAssertEqual(result.independentDays, 3)
         XCTAssertEqual(result.longestIndependentRun, 2)
-        XCTAssertEqual(result.bars.count, 4)
         XCTAssertEqual(result.averagePerDay!.house, 27000, accuracy: 1)
         XCTAssertEqual(result.typicalHouse[3], 1125, accuracy: 1)
     }
@@ -133,11 +124,16 @@ final class StatisticsTests: XCTestCase {
         XCTAssertNil(Statistics(StatisticsPeriod(.month, around: day("2025-06-01"), available: available), from: days).comparison)
     }
 
-    func testYearsAreShownByMonth() {
-        let days = history([("2026-05-31", 1000, 0), ("2026-06-01", 1000, 0), ("2026-06-02", 1000, 0)])
-        let year = Statistics(StatisticsPeriod(.year, around: day("2026-06-01"), available: available), from: days)
-        XCTAssertEqual(year.bars.map(\.start), [day("2026-05-01"), day("2026-06-01")])
-        XCTAssertEqual(year.bars[1].amounts.house, 48000, accuracy: 1)
+    func testAnyStretchIsComparedWithAYearEarlier() {
+        let days = history([("2025-06-01", 1000, 0), ("2026-06-01", 1500, 0)])
+        let period = StatisticsPeriod(Viewport(start: day("2026-06-01").start - 3600, end: day("2026-06-02").start + 7200))
+        XCTAssertEqual(period.days, day("2026-06-01")...day("2026-06-01"))
+        XCTAssertEqual(Statistics(period, from: days).comparison!.house!, 50, accuracy: 0.1)
+    }
+
+    func testAFewHoursBelongToTheirDay() {
+        let noon = day("2026-06-01").start + 12 * 3600
+        XCTAssertEqual(StatisticsPeriod(Viewport(start: noon, end: noon + 4 * 3600)).days, day("2026-06-01")...day("2026-06-01"))
     }
 }
 
@@ -183,6 +179,42 @@ final class EnergyHistoryTests: XCTestCase {
         let rows = try await again.rows(of: day("2026-05-25"))
         XCTAssertEqual(rows.count, 288)
         XCTAssertEqual(log.downloads.count, count)
+    }
+
+    func testTheTimelineIsRebuiltFromStoredDays() async throws {
+        let log = Log(first: "2026-05-20")
+        let history = try makeHistory(log)
+        _ = try await history.loadMore()
+        let before = try await history.timeline()
+        XCTAssertEqual(before.days.count, 7)
+        try FileManager.default.removeItem(at: directory.appending(path: "hours-2.bin"))
+        let after = try await makeHistory(log).timeline()
+        XCTAssertEqual(after, before)
+    }
+
+    func testKeepsDailyTotalsFromBeforeTheLog() async throws {
+        let log = Log(first: "2026-05-20")
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var total = EnergyAmounts()
+        total.solar = 8000
+        total.houseFromGrid = 5000
+        try JSONEncoder().encode(["2024-06-01": total, "2026-06-09": total]).write(to: file)
+        try await makeHistory(log).importTotals(from: file)
+
+        let history = try makeHistory(log)
+        _ = try await history.loadMore()
+        let days = await history.days, first = await history.firstDay
+        XCTAssertEqual(first, day("2024-06-01"))
+        XCTAssertEqual(days[day("2024-06-01")]!.amounts.solar, 8000)
+        XCTAssertNotEqual(days[day("2026-06-09")]!.amounts.solar, 8000)
+        let timeline = try await history.timeline()
+        XCTAssertEqual(timeline.days.first?.day, day("2024-06-01"))
+        let statistics = Statistics(StatisticsPeriod(.month, around: day("2024-06-01"), available: day("2024-06-01")...day("2026-06-10")), from: days)
+        XCTAssertEqual(statistics.averagePerDay!.solar, 8000)
+        XCTAssertTrue(statistics.typicalHouse.isEmpty)
+        XCTAssertEqual(statistics.typicalDays, 0)
+        XCTAssertEqual(timeline.days[0].sum.car, 0)
     }
 
     func testTodayIsNeverKept() async throws {

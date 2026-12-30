@@ -10,7 +10,6 @@ public struct CarEstimate: Equatable, Sendable {
 
 /// Owner settings; defaults match src/lib/settings.ts.
 public struct HouseSettings: Sendable {
-    public var carMinChargeW = 4100.0
     public var carDetectAboveW = 3800.0
     public var baseLoadW = 250.0
     public init() {}
@@ -27,14 +26,10 @@ public struct EnergyNow: Sendable {
     public let battery: BatteryDirection
     public let car: CarEstimate
     public let batteryKWhLeft: Double?
-    /// Solar the house isn't using: export plus what the battery and heating rod absorb.
-    public let spareSolarW: Double?
-    public let carMinChargeW: Double
 
     public init(inverter i: InverterState, rodW: Double?, settings: HouseSettings = .init()) {
         inverter = i
         self.rodW = rodW
-        carMinChargeW = settings.carMinChargeW
 
         let gridW = i.gridW ?? 0
         grid = abs(gridW) < Self.activeW ? .idle : gridW > 0 ? .importing : .exporting
@@ -53,12 +48,7 @@ public struct EnergyNow: Sendable {
         } else {
             batteryKWhLeft = nil
         }
-
-        // Capped at production: a grid-charging battery isn't spare sun.
-        spareSolarW = i.solarW.map { min(max(0, $0), max(0, -gridW) + max(0, -batteryW) + max(0, rodW ?? 0)) }
     }
-
-    public var enoughForCar: Bool { (spareSolarW ?? 0) >= carMinChargeW }
 
     public var sentence: String {
         if inverter.solarW == nil && inverter.houseW == nil && inverter.gridW == nil { return "No live values" }
@@ -96,6 +86,13 @@ public enum Format {
 
     public static func temperature(_ celsius: Double?) -> String {
         celsius.map { "\(Int($0.rounded())) °C" } ?? "–"
+    }
+
+    public static func money(_ euros: Double?) -> String {
+        guard let euros else { return "–" }
+        let digits = abs(euros) < 999.995 ? 2 : 0
+        let size = abs(euros).formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "en_US")))
+        return (euros <= -0.005 ? "−€" : "€") + size
     }
 
     public static func percent(_ value: Double?) -> String {

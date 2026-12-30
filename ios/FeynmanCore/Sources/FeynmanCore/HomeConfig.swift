@@ -8,6 +8,8 @@ public struct HomeConfig: Decodable {
     }
 
     private let devices: [String: Device]
+    /// Only for the app; the web version has no use for them.
+    public let prices: EnergyPrices?
 
     public var hosts: DeviceHosts {
         DeviceHosts(

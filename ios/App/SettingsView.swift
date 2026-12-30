@@ -4,6 +4,10 @@ import SwiftUI
 struct SettingsView: View {
     let model: HomeModel
     @State private var hosts: DeviceHosts
+    @State private var airToken = SharedStore.shared.airToken
+    @State private var backup = SharedStore.shared.backup
+    @State private var prices = PricesDraft(SharedStore.shared.prices)
+    @State private var pricesFailed = false
     @State private var passwordFailed = false
     @Environment(\.dismiss) private var dismiss
 
@@ -24,6 +28,11 @@ struct SettingsView: View {
                     Text("The app only reads from the inverter and heating rod. The password stays in this iPhone's keychain.")
                 }
                 Section {
+                    NavigationLink("Electricity prices") { PricesView(draft: $prices) }
+                } footer: {
+                    Text("For the cost and savings in the Energy tab. They stay on this iPhone.")
+                }
+                Section {
                     address("Address", text: $hosts.heatingRod)
                 } header: {
                     Text("Heating rod (optional)")
@@ -37,6 +46,21 @@ struct SettingsView: View {
                 } footer: {
                     Text("Adds the Blinds tab. Blinds move only when you tap a button.")
                 }
+                Section {
+                    SecureField("Access token", text: $airToken)
+                } header: {
+                    Text("Awair cloud (optional)")
+                } footer: {
+                    Text("Loads the past values for the Air tab. The token stays in this iPhone's keychain and is only sent to Awair.")
+                }
+                Section {
+                    address("Address of your Google script", text: $backup.address)
+                    SecureField("Key", text: $backup.key)
+                } header: {
+                    Text("Backup to Google Drive (optional)")
+                } footer: {
+                    Text("Sends each finished day of your energy history while the app is open. \(backupState)")
+                }
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -44,12 +68,22 @@ struct SettingsView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        if model.save(hosts) { dismiss() } else { passwordFailed = true }
+                        guard let prices = prices.prices else { return pricesFailed = true }
+                        model.save(prices)
+                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
+                        if saved.allSatisfy({ $0 }) { dismiss() } else { passwordFailed = true }
                     }
                 }
             }
-            .alert("The password couldn't be saved", isPresented: $passwordFailed) {}
+            .alert("One of the electricity prices isn't a number", isPresented: $pricesFailed) {}
+            .alert("The password, token or key couldn't be saved", isPresented: $passwordFailed) {}
         }
+    }
+
+    private var backupState: String {
+        if let error = model.backup.error { return error }
+        guard let last = model.backup.last else { return "Nothing has been sent yet." }
+        return "Last backup: \(last.formatted(date: .abbreviated, time: .shortened))."
     }
 
     private func address(_ prompt: String, text: Binding<String>) -> some View {

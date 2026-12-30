@@ -11,6 +11,7 @@ final class HomeModel {
     private(set) var rod: Reading<HeatingRodState>?
     private(set) var rodError: String?
 
+    @ObservationIgnored let backup = BackupModel()
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private var kostal: KostalClient
     @ObservationIgnored private var heatingRod: HeatingRodClient?
@@ -18,7 +19,7 @@ final class HomeModel {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var isSearchingRod = false
 
-    @ObservationIgnored private(set) lazy var history = HistoryModel { [weak self] first, last in
+    @ObservationIgnored private(set) lazy var history = HistoryModel(prices: store.prices) { [weak self] first, last in
         guard let client = await self?.kostal else { throw CancellationError() }
         return try await client.fetchLog(from: first, to: last)
     }
@@ -68,6 +69,12 @@ final class HomeModel {
         heatingRod = Self.rodClient(self.hosts)
         WidgetCenter.shared.reloadAllTimelines()
         return saved
+    }
+
+    func save(_ prices: EnergyPrices) {
+        guard prices != store.prices else { return }
+        store.prices = prices
+        Task { await history.use(prices) }
     }
 
     private func refreshInverter() async {
