@@ -7,7 +7,7 @@ public enum RodCloudError: Error, Equatable, LocalizedError {
         switch self {
         case .wrongToken: "my-PV didn't accept the token. A new one only works after 10 minutes."
         case .wrongSerial: "my-PV doesn't know the heating rod's serial number. Check it in the settings."
-        case .noSerial: "The app doesn't know the heating rod's serial number yet. It finds it by itself at home, or you can enter it in the settings."
+        case .noSerial: "The app finds the rod's serial number at home. You can also enter it in the settings."
         case .dailyLimit: "my-PV allows only so many requests a day. The rest follows tomorrow."
         case .unreachable: "my-PV can't be reached. Are you online?"
         case .unexpected(let status): "my-PV answered with error \(status)."

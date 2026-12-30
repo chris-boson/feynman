@@ -90,11 +90,10 @@ public actor ViessmannClient {
         var result = Snapshot()
         result.state.modeName = value(Self.modeFeature) as? String
         result.state.temperatureC = (value("heating.boiler.sensors.temperature.main") as? NSNumber)?.doubleValue
-        if let command = (feature(Self.modeFeature)?["commands"] as? [String: Any])?["setMode"] as? [String: Any], command["isExecutable"] as? Bool == true,
-           // The token must not go anywhere else.
-           let address = command["uri"] as? String, address.hasPrefix(Viessmann.api + "/"), let url = URL(string: address) {
+        if let command = (feature(Self.modeFeature)?["commands"] as? [String: Any])?["setMode"] as? [String: Any], command["isExecutable"] as? Bool == true {
             let constraints = ((command["params"] as? [String: Any])?["mode"] as? [String: Any])?["constraints"] as? [String: Any]
-            result.command = url
+            // Not the address in the answer: it may name another host, and the token must not go there.
+            result.command = URL(string: "\(path)/\(Self.modeFeature)/commands/setMode")
             result.state.choices = (constraints?["enum"] as? [String] ?? []).compactMap(BoilerMode.init)
         }
         return result
