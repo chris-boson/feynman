@@ -87,7 +87,7 @@ public struct OilHistory: Equatable, Sendable {
     }
 
     private static func used(_ points: [Point], _ start: Double, _ end: Double) -> Double? {
-        guard let first = points.first, let last = points.last, end > first.time, start < last.time else { return nil }
+        guard points.count > 1, let first = points.first, let last = points.last, end > first.time, start < last.time else { return nil }
         return meter(points, end) - meter(points, start)
     }
 
