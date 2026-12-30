@@ -49,23 +49,6 @@ public struct EnergyNow: Sendable {
             batteryKWhLeft = nil
         }
     }
-
-    public var sentence: String {
-        if inverter.solarW == nil && inverter.houseW == nil && inverter.gridW == nil { return "No live values" }
-        let solarOn = (inverter.solarW ?? 0) >= Self.activeW
-        var parts: [String]
-        switch grid {
-        case .exporting: parts = ["Exporting \(Format.power(inverter.gridW))"]
-        case .importing: parts = ["Buying \(Format.power(inverter.gridW)) from the grid"]
-        case .idle where battery == .discharging:
-            parts = [solarOn ? "Solar and battery cover the house" : "Running on the battery"]
-        case .idle: parts = [solarOn ? "Running on solar" : "Almost no power flowing"]
-        }
-        if car.charging { parts.append("car charging") }
-        if battery == .charging { parts.append("battery charging \(Format.power(inverter.batteryW))") }
-        if let rodW, rodW >= Self.activeW { parts.append("heating rod \(Format.power(rodW))") }
-        return parts.joined(separator: ", ")
-    }
 }
 
 public enum Format {
@@ -82,6 +65,11 @@ public enum Format {
         // A decimal place says nothing next to hundreds.
         let digits = abs(kWh) < 99.95 ? 1 : 0
         return kWh.formatted(.number.precision(.fractionLength(digits)).locale(Locale(identifier: "en_US"))) + " kWh"
+    }
+
+    public static func litres(_ value: Double?) -> String {
+        guard let value else { return "–" }
+        return (value.rounded() + 0).formatted(.number.precision(.fractionLength(0)).locale(Locale(identifier: "en_US"))) + " l"
     }
 
     public static func temperature(_ celsius: Double?) -> String {

@@ -19,6 +19,7 @@ struct BlindsView: View {
                                 // A setting for one blind must not carry over to another.
                                 .id(selectedId)
                                 .card()
+                            copyLog
                         }
                         .padding()
                     }
@@ -26,24 +27,29 @@ struct BlindsView: View {
                 } else if model.isLoading {
                     ProgressView("Connecting…")
                 } else {
-                    ContentUnavailableView("No blinds", systemImage: "blinds.horizontal.closed", description: Text(model.error ?? ""))
+                    ContentUnavailableView {
+                        Label("No blinds", systemImage: "blinds.horizontal.closed")
+                    } description: {
+                        Text(model.error ?? "")
+                    } actions: {
+                        copyLog
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Blinds")
-            .toolbar {
-                Menu("More", systemImage: "ellipsis.circle") {
-                    Button("Copy hub log", systemImage: "doc.on.doc") {
-                        Task { UIPasteboard.general.string = await model.hubLog() }
-                    }
-                }
-            }
-            .navigationBarTitleDisplayMode(.inline)
+            .withoutTitleBar()
         }
         .task(id: RunKey(host: host, isActive: scenePhase == .active)) {
             if scenePhase == .active { await model.run(host: host) }
         }
+    }
+
+    private var copyLog: some View {
+        Button("Copy hub log", systemImage: "doc.on.doc") {
+            Task { UIPasteboard.general.string = await model.hubLog() }
+        }
+        .font(.footnote)
     }
 
     private var selected: [BlindsModel.Item] {

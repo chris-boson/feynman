@@ -13,6 +13,7 @@ final class HomeModel {
 
     @ObservationIgnored let backup = BackupModel()
     @ObservationIgnored let car: CarModel
+    @ObservationIgnored let oil = OilModel()
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private var kostal: KostalClient
     @ObservationIgnored private var heatingRod: HeatingRodClient?

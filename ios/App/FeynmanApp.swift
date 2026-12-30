@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 struct FeynmanApp: App {
-    private enum Tab { case energy, blinds, air }
+    private enum Tab { case energy, blinds, air, heating }
 
     @State private var model: HomeModel
     @State private var tab = Tab.energy
@@ -20,6 +20,7 @@ struct FeynmanApp: App {
         _model = State(initialValue: HomeModel(store: .shared))
         #if DEBUG
         if DebugLaunch.showsBlinds { _tab = State(initialValue: .blinds) }
+        if DebugLaunch.showsHeating { _tab = State(initialValue: .heating) }
         if DebugLaunch.showsAir { _tab = State(initialValue: .air) }
         #endif
     }
@@ -43,6 +44,7 @@ struct FeynmanApp: App {
     private var home: some View {
         TabView(selection: $tab) {
             HomeView(model: model).tabItem { Label("Energy", systemImage: "bolt.fill") }.tag(Tab.energy)
+            HeatingView(oil: model.oil).tabItem { Label("Heating", systemImage: "flame") }.tag(Tab.heating)
             AirView(home: model).tabItem { Label("Air", systemImage: "aqi.medium") }.tag(Tab.air)
             if !model.hosts.blinds.isEmpty {
                 BlindsView(host: model.hosts.blinds)
@@ -57,7 +59,7 @@ struct FeynmanApp: App {
                 if scenePhase == .active, model.hosts.isConfigured { await model.history.run() }
             }
             .task(id: scenePhase) {
-                if scenePhase == .active { await model.backup.run(model.history) }
+                if scenePhase == .active { await model.backup.run(model.history, model.oil) }
             }
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.car.run() }

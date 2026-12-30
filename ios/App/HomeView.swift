@@ -27,11 +27,8 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Energy")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                Button("Settings", systemImage: "gearshape") { showsSettings = true }
-            }
+            .withoutTitleBar()
+            .floatingSettings { showsSettings = true }
             .sheet(isPresented: $showsSettings) { SettingsView(model: model) }
         }
     }
@@ -39,16 +36,15 @@ struct HomeView: View {
     @ViewBuilder
     private func content(_ now: EnergyNow, reading: Reading<InverterState>) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(now.sentence).font(.title2.bold())
-                if let error = model.inverterError {
-                    Label("Values from \(reading.at.formatted(date: .abbreviated, time: .shortened)). \(error)", systemImage: "wifi.exclamationmark")
-                        .font(.footnote).foregroundStyle(.orange)
-                }
-            }
             FlowView(now: now, rod: model.rod?.state, rodError: model.rodError, showsRod: !model.hosts.heatingRod.isEmpty)
+                // Otherwise the lines beneath the boxes shine through.
+                .compositingGroup()
                 .opacity(model.inverterError == nil ? 1 : 0.5)
                 .card()
+            if let error = model.inverterError {
+                Label("Values from \(reading.at.formatted(date: .abbreviated, time: .shortened)). \(error)", systemImage: "wifi.exclamationmark")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
             if model.car.isSignedIn { CarView(model: model.car) }
             StatisticsView(history: model.history)
         }

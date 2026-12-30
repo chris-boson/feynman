@@ -284,7 +284,7 @@ private struct EnergyChart: View {
     private func selected(_ detail: Detail) -> Selected? {
         guard let time = model.selection, time >= model.shown.start, time <= model.shown.end else { return nil }
         guard detail.isPower else {
-            return energy.bar(at: time, in: model.shown).map { Selected(title: $0.title(detail), bar: $0) }
+            return energy.bar(at: time, in: model.shown).map { Selected(title: detail.title($0.day), bar: $0) }
         }
         guard let point = energy.point(at: time, detail) else { return nil }
         return Selected(title: Date(timeIntervalSince1970: point.time).text(.dateTime.weekday().day().month().hour().minute()), point: point)
@@ -389,9 +389,10 @@ private struct TypicalDayView: View {
     }
 }
 
-private extension FlowBar {
-    func title(_ detail: Detail) -> String {
-        switch detail {
+extension Detail {
+    /// Names the bar that begins on a day.
+    func title(_ day: LocalDay) -> String {
+        switch self {
         case .months: day.text(.dateTime.month(.wide).year())
         case .weeks: "Week from \(day.text(.dateTime.day().month().year()))"
         default: day.text(.dateTime.weekday().day().month().year())

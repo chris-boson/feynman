@@ -12,10 +12,11 @@ struct AirView: View {
         NavigationStack {
             Group {
                 if model.reading != nil || history.levels.first != nil || !history.isHome {
+                    let reading = history.isHome ? model.reading : history.remote
                     ScrollView {
                         VStack(spacing: 24) {
                             // The past values are also there away from home.
-                            if let reading = history.isHome ? model.reading : history.remote {
+                            if let reading {
                                 AirValues(reading: reading, error: history.isHome ? model.error : history.remoteError) { history.metric = $0 }
                             } else if !history.isHome {
                                 if let error = history.remoteError { Text(error).foregroundStyle(.secondary) } else { ProgressView() }
@@ -23,6 +24,7 @@ struct AirView: View {
                             AirHistoryView(history: history, span: Self.firstSpan) { showsSettings = true }
                         }
                         .padding()
+                        .padding(.top, reading == nil ? FloatingControls.height : 0)
                     }
                 } else if model.isSearching || !model.hasLooked {
                     ProgressView("Looking for your Awair…")
@@ -32,11 +34,10 @@ struct AirView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Air")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if history.monitors.count > 1 { ToolbarItem(placement: .principal) { AirMonitorMenu(history: history) } }
-                ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { showsSettings = true } }
+            .withoutTitleBar()
+            .floatingSettings { showsSettings = true }
+            .overlay(alignment: .topLeading) {
+                if history.monitors.count > 1 { AirMonitorMenu(history: history).padding(FloatingControls.margin) }
             }
             .sheet(isPresented: $showsSettings) { SettingsView(model: home) }
         }
@@ -90,9 +91,13 @@ private struct AirMonitorMenu: View {
             }
         } label: {
             HStack(spacing: 4) {
-                Text(history.monitors.first { $0.id == history.monitor }?.label ?? "Air").font(.headline)
+                Text(history.monitors.first { $0.id == history.monitor }?.label ?? "Air").font(.subheadline.weight(.semibold)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption.bold())
             }
+            .padding(.horizontal, 12).frame(height: 44)
+            .background(.regularMaterial, in: .capsule)
+            // The score is in the middle of the same card.
+            .frame(maxWidth: 130, alignment: .leading)
         }
         .accessibilityHint("Switches between your Awair monitors")
     }
@@ -112,10 +117,6 @@ private struct AirValues: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            if let error {
-                Label("Values from \(reading.at.formatted(date: .abbreviated, time: .shortened)). \(error)", systemImage: "wifi.exclamationmark")
-                    .font(.footnote).foregroundStyle(.orange)
-            }
             VStack(spacing: 6) {
                 Text("Awair score").font(.subheadline).foregroundStyle(.secondary)
                 Text(reading.state.score.map { "\(Int($0))" } ?? "–").font(.system(size: 64, weight: .bold, design: .rounded)).monospacedDigit()
@@ -123,6 +124,10 @@ private struct AirValues: View {
             }
             .frame(maxWidth: .infinity)
             .card()
+            if let error {
+                Label("Values from \(reading.at.formatted(date: .abbreviated, time: .shortened)). \(error)", systemImage: "wifi.exclamationmark")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
             VStack(spacing: 14) {
                 ForEach(values) { value in
                     HStack {
