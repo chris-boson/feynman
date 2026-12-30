@@ -120,6 +120,12 @@ public struct SharedStore {
         nonmutating set { defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "rodSerial") }
     }
 
+    /// When my-PV may be asked again. It allows 50 requests a day, also across restarts.
+    public var nextRodLoad: Date {
+        get { defaults.object(forKey: "nextRodLoad") as? Date ?? .distantPast }
+        nonmutating set { defaults.set(newValue, forKey: "nextRodLoad") }
+    }
+
     /// Porsche's long-lived token. The password isn't stored at all.
     public var carToken: String { readSecret("feynman.porsche") }
 

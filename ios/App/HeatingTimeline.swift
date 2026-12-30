@@ -155,7 +155,13 @@ struct HeatingTimelineView: View {
         }
         guard let bar = content.rodBar(at: time, in: model.shown) else { return nil }
         let title = detail == .hours ? Date(timeIntervalSince1970: bar.start).text(.dateTime.weekday().day().month().hour().minute()) : detail.title(bar.day)
-        return "\(title): \(content.subject == .rod ? Format.energy(bar.wattHours) : Format.temperature(bar.waterC))"
+        return "\(title): \(content.subject == .rod ? energy(bar.wattHours) : Format.temperature(bar.waterC))"
+    }
+
+    /// An hour can have a visible bar that would round to nothing.
+    private func energy(_ wattHours: Double?) -> String {
+        guard let wattHours, wattHours > 0, wattHours < 100 else { return Format.energy(wattHours) }
+        return "\(Int(wattHours.rounded())) Wh"
     }
 
     private var note: String {

@@ -13,15 +13,15 @@ final class RodModel {
     private(set) var revision = 0
 
     @ObservationIgnored private let store = try? RodStore(directory: .applicationSupportDirectory.appending(path: "rod-values"))
-    @ObservationIgnored private var nextLoad = Date.distantPast
+    @ObservationIgnored private var nextLoad = SharedStore.shared.nextRodLoad { didSet { SharedStore.shared.nextRodLoad = nextLoad } }
     @ObservationIgnored private var shown: RodSeries?
 
     /// Runs until its task is cancelled.
     func run() async {
         await show()
         while !Task.isCancelled {
-            if hasToken, Date.now >= nextLoad { await load() }
-            try? await Task.sleep(for: .seconds(5))
+            if hasToken, Date.now >= nextLoad || nextLoad > .now.addingTimeInterval(3600) { await load() }
+            try? await Task.sleep(for: .seconds(error == nil ? 5 : 60))
         }
     }
 
@@ -48,7 +48,8 @@ final class RodModel {
             }
             error = nil
         } catch {
-            if Task.isCancelled { nextLoad = .distantPast } else { self.error = error.localizedDescription }
+            if Task.isCancelled || error as? RodCloudError == .noSerial { nextLoad = .distantPast }
+            if !Task.isCancelled { self.error = error.localizedDescription }
         }
     }
 
@@ -57,7 +58,7 @@ final class RodModel {
         let shared = SharedStore.shared
         if !shared.rodSerial.isEmpty { return shared.rodSerial }
         let host = shared.hosts.heatingRod
-        guard !host.isEmpty, let serial = try? await HeatingRodClient(host: host).fetchSerial() else { throw RodCloudError.wrongSerial }
+        guard !host.isEmpty, let serial = try? await HeatingRodClient(host: host).fetchSerial() else { throw RodCloudError.noSerial }
         shared.rodSerial = serial
         return serial
     }
