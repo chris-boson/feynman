@@ -30,74 +30,37 @@ struct AirHistoryView: View {
         }
         .onAppear { model.refresh() }
         .background { TimelineRefresher(model: model, revision: { history.revision }) }
-        .onChange(of: history.metrics) {
-            model.selection = nil
-            model.refresh()
-        }
     }
 
     private var chart: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(selectedTime ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                Spacer()
-                AirChoice(history: history)
-            }
-            ForEach(history.metrics, id: \.self) { metric in
-                let summary = history.levels.summary(metric, in: model.shown)
+            Text(selectedTime ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            ForEach(Array(AirHistoryModel.metrics.enumerated()), id: \.element) { lane, metric in
                 VStack(alignment: .leading, spacing: 8) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline) { heading(metric, summary) }
-                        VStack(alignment: .leading, spacing: 2) { heading(metric, summary) }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(metric.name).font(.headline).lineLimit(1).minimumScaleFactor(0.6).layoutPriority(1)
+                        Spacer(minLength: 0)
+                        Text(selected(metric) ?? average(metric))
+                            .font(.subheadline).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                     }
-                    if history.metrics.count == 1 { figures(metric, summary) }
-                    lane(metric)
+                    TimelineChart(model: model, lane: lane, height: 120, showsTimes: metric == AirHistoryModel.metrics.last) { viewport, _ in
+                        AirDrawing(points: history.levels.points(metric, in: viewport), metric: metric, selection: model.selection)
+                    }
+                    .accessibilityElement()
+                    .accessibilityLabel("\(metric.name) timeline, \(model.shown.title)")
+                    .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
                 }
             }
         }
         .sensoryFeedback(.selection, trigger: model.selection)
     }
 
-    @ViewBuilder
-    private func heading(_ metric: AirMetric, _ summary: AirLevels.Summary?) -> some View {
-        Text(metric.name).font(.headline)
-        Spacer(minLength: 0)
-        Text(selected(metric) ?? (history.metrics.count == 1 ? " " : summary.map { "Average \(metric.text($0.mean))" } ?? "–"))
-            .font(.subheadline).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
-    }
-
-    private func figures(_ metric: AirMetric, _ summary: AirLevels.Summary?) -> some View {
-        HStack(alignment: .top) {
-            figure("Average", summary.map { metric.text($0.mean) })
-            figure("Lowest", summary.map { metric.text($0.low) })
-            figure("Highest", summary.map { metric.text($0.high) })
-            figure("Good", summary.map { Format.percent($0.goodShare * 100) })
-        }
-    }
-
-    private func lane(_ metric: AirMetric) -> some View {
-        let count = history.metrics.count
-        return TimelineChart(
-            model: model, lane: history.metrics.firstIndex(of: metric) ?? 0, height: count == 1 ? 240 : count == 2 ? 160 : 130, showsTimes: metric == history.metrics.last
-        ) { viewport, _ in
-            AirDrawing(points: history.levels.points(metric, in: viewport), metric: metric, selection: model.selection)
-        }
-        .accessibilityElement()
-        .accessibilityLabel("\(metric.name) timeline, \(model.shown.title)")
-        .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
-    }
-
-    private func figure(_ name: String, _ value: String?) -> some View {
-        VStack(spacing: 4) {
-            Text(name).font(.caption).foregroundStyle(.secondary)
-            Text(value ?? "–").font(.subheadline.weight(.semibold)).monospacedDigit()
-        }
-        .lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
+    private func average(_ metric: AirMetric) -> String {
+        history.levels.summary(metric, in: model.shown).map { "Average \(metric.text($0.mean)), \(Format.percent($0.goodShare * 100)) good" } ?? "–"
     }
 
     private var selectedTime: String? {
-        guard let time = shownSelection, let point = history.point(history.metrics[0], at: time, in: model.shown) else { return nil }
+        guard let time = shownSelection, let point = history.point(AirHistoryModel.metrics[0], at: time, in: model.shown) else { return nil }
         let date = Date(timeIntervalSince1970: point.time)
         let isDay = model.shown.span > 16 * 86400, isWeek = model.shown.span > 400 * 86400
         return isWeek ? "Week around \(date.text(.dateTime.day().month().year()))"
@@ -127,23 +90,6 @@ struct AirHistoryView: View {
         } else {
             Text("Values since \(history.available.lowerBound.text(.dateTime.day().month().year()))")
         }
-    }
-}
-
-/// A view of its own, because an open menu that is built anew for every loaded week misses taps.
-private struct AirChoice: View {
-    let history: AirHistoryModel
-
-    var body: some View {
-        Menu {
-            ForEach(AirMetric.allCases, id: \.self) { metric in
-                Toggle(metric.name, isOn: Binding { history.metrics.contains(metric) } set: { history.show(metric, $0) })
-            }
-        } label: {
-            Label("Values", systemImage: "chart.xyaxis.line").font(.subheadline)
-        }
-        .menuActionDismissBehavior(.disabled)
-        .accessibilityHint("Shows one or more values below each other")
     }
 }
 

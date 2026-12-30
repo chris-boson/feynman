@@ -17,7 +17,7 @@ struct AirView: View {
                         VStack(spacing: 24) {
                             // The past values are also there away from home.
                             if let reading {
-                                AirValues(reading: reading, error: history.isHome ? model.error : history.remoteError, hasMenu: history.monitors.count > 1) { history.show(only: $0) }
+                                AirValues(reading: reading, error: history.isHome ? model.error : history.remoteError, hasMenu: history.monitors.count > 1)
                             } else if !history.isHome {
                                 if let error = history.remoteError { Text(error).foregroundStyle(.secondary) } else { ProgressView() }
                             }
@@ -108,7 +108,6 @@ private struct AirValues: View {
     let error: String?
     /// The monitors' menu floats over the card's corner.
     let hasMenu: Bool
-    let choose: (AirMetric) -> Void
 
     private struct Value: Identifiable {
         let metric: AirMetric
@@ -134,8 +133,6 @@ private struct AirValues: View {
                         Label(value.rating.name, systemImage: value.rating.icon)
                             .font(.caption).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(value.rating.color).frame(width: 64, alignment: .leading)
                     }
-                    .contentShape(.rect)
-                    .onTapGesture { choose(value.metric) }
                     .accessibilityElement(children: .combine)
                 }
             }
