@@ -45,13 +45,10 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
     /// Which of the timeline's axes it uses, if several charts share the timeline.
     var lane = 0
     var height: CGFloat = 240
-    /// Only the lowest of several charts names the times.
-    var showsTimes = true
     /// Runs for every frame.
     let drawing: (Viewport, ClosedRange<Double>) -> Drawing
 
-    private let left: CGFloat = 38, right: CGFloat = 36, above: CGFloat = 18
-    private var below: CGFloat { showsTimes ? 22 : 4 }
+    private let left: CGFloat = 38, right: CGFloat = 36, above: CGFloat = 18, below: CGFloat = 22
 
     var body: some View {
         // Read here, because what the canvas reads while drawing isn't observed.
@@ -106,7 +103,6 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
             line.addLine(to: CGPoint(x: x, y: area.maxY + 4))
             context.stroke(line, with: .color(.primary.opacity(0.3)), lineWidth: 0.5)
             let text = context.resolve(label(tick.label, strong: tick.isMajor))
-            guard showsTimes else { continue }
             let width = text.measure(in: CGSize(width: 200, height: 20)).width
             // Beside its line. A label that no longer fits would run into the margin.
             guard x + width <= area.maxX + 30, !taken.contains(where: { $0.overlaps(x...x + width + 4) }) else { continue }
