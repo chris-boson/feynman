@@ -117,7 +117,7 @@ public struct RodHistory: Equatable, Sendable {
     /// How much of the burner's time between two moments was over at a third. Nil where the water's history has holes, or misses too much of the burner for that much oil.
     func burnerShare(from start: Double, to end: Double, until time: Double, litres: Double) -> Double? {
         // It burns about a litre an hour. In a cold week it can run without the water rising much, as in January 2023.
-        guard coverage(from: start, to: end) >= 0.95, let hours = sum(from: start, to: end).hours[.burner], litres <= 3 * hours else { return nil }
+        guard coverage(from: start, to: end) >= 0.95, let hours = sum(from: start, to: end).hours[.burner], litres <= 2 * hours else { return nil }
         return min(1, (sum(from: start, to: time).hours[.burner] ?? 0) / hours)
     }
 
