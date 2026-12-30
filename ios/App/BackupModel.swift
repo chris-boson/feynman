@@ -11,7 +11,7 @@ final class BackupModel {
     @ObservationIgnored private let backup = try? Backup(directory: .applicationSupportDirectory.appending(path: "backup"))
 
     /// Runs until its task is cancelled.
-    func run(_ history: HistoryModel, _ oil: OilModel, _ boiler: BoilerModel) async {
+    func run(_ history: HistoryModel, _ oil: OilModel, _ boiler: BoilerModel, _ rod: RodModel) async {
         last = await backup?.last
         while !Task.isCancelled {
             let target = SharedStore.shared.backup
@@ -21,7 +21,9 @@ final class BackupModel {
                     var failure: Error?
                     do { try await backup.run(oil.log, to: target) } catch { failure = error }
                     do { try await backup.run(boiler.log, to: target) } catch { failure = failure ?? error }
-                    try await history.send(to: target, with: backup)
+                    do { try await history.send(to: target, with: backup) } catch { failure = failure ?? error }
+                    try Task.checkCancellation()
+                    do { try await rod.send(to: target, with: backup) } catch { failure = failure ?? error }
                     if let failure { throw failure }
                     error = nil
                 } catch {

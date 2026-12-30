@@ -27,12 +27,26 @@ public struct RodSeries: Codable, Equatable, Sendable {
     }
 
     var end: Int { first + wattHours.count }
+
+    subscript(slot: Int) -> RodSample? {
+        guard (first..<end).contains(slot) else { return nil }
+        // Float leaves 52.3 slightly above or below.
+        func value(_ number: Float?) -> Double? { number.map { (Double($0) * 10).rounded() / 10 } }
+        let sample = RodSample(wattHours: value(wattHours[slot - first]), waterC: value(waterC[slot - first]))
+        return sample == RodSample() ? nil : sample
+    }
+
+    var samples: [Int: RodSample] {
+        Dictionary(uniqueKeysWithValues: (first..<end).compactMap { slot in self[slot].map { (slot, $0) } })
+    }
+
+    public var lastDay: LocalDay? { wattHours.isEmpty ? nil : LocalDay(seconds: Double(end - 1) * Self.length) }
 }
 
 public struct RodBar: Equatable, Sendable {
     public let start: Double
     public let end: Double
-    /// Nil where my-PV has no values.
+    /// Nil where there are no values.
     public let wattHours: Double?
     /// The mean temperature of the water.
     public let waterC: Double?
@@ -158,68 +172,35 @@ public struct RodHistory: Equatable, Sendable {
     }
 }
 
-/// Copies the rod's history from the cloud to the phone, newest first.
+/// The rod's history: my-PV's own values, which come with the app, and after them what the app and its widget read at home.
 public actor RodStore {
-    public typealias Fetch = @Sendable (_ first: LocalDay, _ last: LocalDay) async throws -> [Int: RodSample]
-
-    private struct State: Codable {
-        var series = RodSeries()
-        var oldest: LocalDay?
-        var newest: LocalDay?
-        var emptyInARow = 0
-    }
-
-    // The rod's own history has a gap of seven months.
-    private static let enoughEmpty = 9
-
+    /// Only my-PV's values. They are complete, unlike the app's.
+    public nonisolated let measured: RodSeries
     private let file: URL
-    private var state: State
+    private var own: RodSeries
 
-    /// - Parameter seed: values that came with the app, for its first start.
-    public init(directory: URL, seed: @autoclosure () -> [Int: RodSample] = [:]) throws {
+    public init(directory: URL, measured: @autoclosure () -> [Int: RodSample] = [:]) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        file = directory.appending(path: "quarter-hours.json")
-        // Earlier versions kept whole hours, or came with a quarter of the rod's energy.
-        for old in ["rod.json", "quarters.json"] { try? FileManager.default.removeItem(at: directory.appending(path: old)) }
-        if let saved = try? JSONDecoder().decode(State.self, from: Data(contentsOf: file)) {
-            state = saved
-        } else {
-            let seed = seed()
-            state = State()
-            state.series.merge(seed)
-            if let first = seed.keys.min(), let last = seed.keys.max() {
-                state.oldest = LocalDay(seconds: Double(first) * RodSeries.length)
-                state.newest = LocalDay(seconds: Double(last) * RodSeries.length)
-            }
-        }
+        file = directory.appending(path: "own.json")
+        // Earlier versions copied the app's values there.
+        for old in ["rod.json", "quarters.json", "quarter-hours.json"] { try? FileManager.default.removeItem(at: directory.appending(path: old)) }
+        var series = RodSeries()
+        series.merge(measured())
+        self.measured = series
+        own = (try? JSONDecoder().decode(RodSeries.self, from: Data(contentsOf: file))) ?? RodSeries()
     }
 
-    public var series: RodSeries { state.series }
-    public var isComplete: Bool { state.emptyInARow >= Self.enoughEmpty }
-
-    /// Everything since the last time, including the last day again, because it wasn't over.
-    public func loadNew(until today: LocalDay = LocalDay(.now), using fetch: Fetch) async throws {
-        var first = state.newest ?? today.adding(1 - RodCloud.longest)
-        repeat {
-            let last = min(today, first.adding(RodCloud.longest - 1))
-            state.series.merge(try await fetch(first, last))
-            if state.oldest == nil { state.oldest = first }
-            state.newest = last
-            try save()
-            first = last.adding(1)
-        } while first <= today
+    public var series: RodSeries {
+        var all = measured
+        all.merge(own.samples.filter { measured[$0.key] == nil })
+        return all
     }
 
-    /// One stretch further back. Call it until `isComplete`.
-    public func loadOlder(using fetch: Fetch) async throws {
-        guard let oldest = state.oldest, !isComplete else { return }
-        let first = oldest.adding(-RodCloud.longest)
-        let samples = try await fetch(first, oldest.adding(-1))
-        state.series.merge(samples)
-        state.emptyInARow = samples.isEmpty ? state.emptyInARow + 1 : 0
-        state.oldest = first
-        try save()
+    public func add(_ readings: [RodReading]) throws {
+        var new = own
+        new.merge(RodReading.quarters(readings))
+        guard new != own else { return }
+        own = new
+        try JSONEncoder().encode(own).write(to: file, options: .atomic)
     }
-
-    private func save() throws { try JSONEncoder().encode(state).write(to: file, options: .atomic) }
 }

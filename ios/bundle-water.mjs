@@ -1,4 +1,4 @@
-// Packs earlier water temperatures and the heating rod's energy into the app, for its first start. Git ignores the result.
+// Packs my-PV's water temperatures and rod energy into the app. my-PV has no interface for this rod's history. Git ignores the result.
 // Usage: node ios/bundle-water.mjs <file.csv with time_utc,water_c,rod_w for every quarter hour>
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

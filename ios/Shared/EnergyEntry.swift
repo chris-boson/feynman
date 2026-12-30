@@ -45,7 +45,10 @@ struct EnergyEntry: TimelineEntry {
         if rod == nil, showsRod, let host = await store.searchRod(timeout: 2) {
             rod = try? await HeatingRodClient(host: host).fetchState()
         }
-        if let rod { store.remember(rod) }
+        if let rod {
+            store.remember(rod)
+            store.record(rod)
+        }
         return EnergyEntry(date: .now, reading: reading, rod: rod, isStale: false, isConfigured: true, showsRod: showsRod)
     }
 }

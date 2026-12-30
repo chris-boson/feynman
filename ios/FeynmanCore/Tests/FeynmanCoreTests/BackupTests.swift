@@ -155,4 +155,23 @@ final class BackupTests: XCTestCase {
         XCTAssertTrue(rows[0][3] is NSNull)
         XCTAssertTrue(rows[1][2] is NSNull)
     }
+
+    func testSendsTheRodsValuesOncePerSet() async throws {
+        let script = Script()
+        let backup = try Backup(directory: directory, send: { script.send($0) })
+        var rod = RodSeries()
+        try await backup.run(rod, to: target)
+        XCTAssertTrue(script.bodies.isEmpty)
+        rod.merge(Dictionary(uniqueKeysWithValues: (0..<3000).map { (2_000_000 + $0, RodSample(wattHours: 12.3, waterC: $0 == 0 ? nil : 52.3)) }))
+        try await backup.run(rod, to: target)
+        try await backup.run(rod, to: target)
+        XCTAssertEqual(script.bodies.count, 2)
+        let rows = script.rows("rod")
+        XCTAssertEqual(rows.count, 3000)
+        XCTAssertEqual(rows[1].map { $0 as? Double }, [1_800_000_900_000, 12.3, 52.3])
+        XCTAssertTrue(rows[0][2] is NSNull)
+        rod.merge([2_003_005: RodSample(wattHours: 1)])
+        try await backup.run(rod, to: target)
+        XCTAssertEqual(script.rows("rod").count, 6001)
+    }
 }

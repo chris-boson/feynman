@@ -36,11 +36,15 @@ public actor Backup {
         var oil: Int?
         /// The time of the boiler's last row that has arrived.
         var boiler: Double?
+        /// Which of my-PV's values have arrived: the set, and its last quarter hour.
+        var rodSet: String?
+        var rod: Int?
     }
 
     // The script takes about a month at a time.
     private static let batch = 28
     private static let boilerBatch = 1000
+    private static let rodBatch = 2800
 
     private let file: URL
     private let send: HTTPSend
@@ -92,6 +96,28 @@ public actor Backup {
             let rows: [[Double?]] = batch.map { [$0.time * 1000, $0.hours, $0.starts, $0.temperatureC] }
             try await post(Body(key: target.key, kind: "boiler", rows: rows), url)
             state.boiler = batch.last?.time
+            state.last = .now
+            try save()
+        }
+    }
+
+    /// The heating rod's quarter hours as my-PV measured them. A new build brings more of them, and then all go again.
+    public func run(_ rod: RodSeries, to target: BackupTarget) async throws {
+        let url = try open(target)
+        let slots = (rod.first..<rod.end).filter { rod[$0] != nil }
+        guard let first = slots.first, let last = slots.last else { return }
+        let set = "\(first) \(last) \(slots.count)"
+        if state.rodSet != set {
+            state.rodSet = set
+            state.rod = nil
+        }
+        let missing = slots.filter { $0 > state.rod ?? Int.min }
+        for start in stride(from: 0, to: missing.count, by: Self.rodBatch) {
+            try Task.checkCancellation()
+            let batch = missing[start..<min(start + Self.rodBatch, missing.count)]
+            let rows: [[Double?]] = batch.map { [Double($0) * RodSeries.length * 1000, rod[$0]?.wattHours, rod[$0]?.waterC] }
+            try await post(Body(key: target.key, kind: "rod", rows: rows), url)
+            state.rod = batch.last
             state.last = .now
             try save()
         }

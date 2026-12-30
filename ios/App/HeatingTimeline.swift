@@ -244,10 +244,9 @@ struct HeatingTimelineView: View {
         if content.subject == .heat {
             return "Burner: rooms and hot water, up to the last oil reading. Estimated with 10 kWh per litre and 85 % efficiency."
         }
-        if !rod.hasToken { return "For \(rod.history.first == nil ? "the heating rod's past" : "newer and older") values, enter the rod's my-PV token in the settings." }
-        if let error = rod.error { return error }
-        if rod.isLoading { return "Loading older values…" }
-        return content.subject == .water ? "Estimated from how the water warms up. Solar panels count only while the rod is off." : "Values from my-PV's cloud, up to an hour old."
+        if content.subject == .water { return "Estimated from how the water warms up. Solar panels count only while the rod is off." }
+        guard let last = rod.measuredUntil else { return "Read whenever this iPhone is at home." }
+        return "Until \(last.date.formatted(date: .abbreviated, time: .omitted)) from my-PV, later only what this iPhone read at home."
     }
 }
 
