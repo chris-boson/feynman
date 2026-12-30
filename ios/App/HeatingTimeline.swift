@@ -2,12 +2,12 @@ import FeynmanCore
 import SwiftUI
 
 enum HeatingSubject: CaseIterable {
-    case oil, rod, water
+    case oil, rod, water, heat
 
     var unit: String {
         switch self {
         case .oil: "litres"
-        case .rod: "kWh"
+        case .rod, .heat: "kWh"
         case .water: "hours"
         }
     }
@@ -17,6 +17,7 @@ enum HeatingSubject: CaseIterable {
         case .oil: "Oil"
         case .rod: "Heating rod"
         case .water: "Water"
+        case .heat: "Heat"
         }
     }
 }
@@ -49,6 +50,9 @@ final class HeatingTimeline: TimelineContent {
         case .rod:
             let highest = (rod.history.bars(detail, in: viewport).compactMap(\.wattHours).max() ?? 0) / 1000
             return TimelineScale(unit: unit, range: 0...ChartScale.fitting(max(highest, 0.5)).top)
+        case .heat:
+            let highest = (heatBars(viewport).map(\.totalWh).max() ?? 0) / 1000
+            return TimelineScale(unit: unit, range: 0...ChartScale.fitting(max(highest, 1)).top)
         case .water:
             if detail.isPower { return TimelineScale(unit: "water", range: 0...80) }
             let highest = rod.history.bars(detail, in: viewport).map { $0.hours.values.reduce(0, +) }.max() ?? 0
@@ -58,6 +62,7 @@ final class HeatingTimeline: TimelineContent {
 
     func place(at time: Double, in viewport: Viewport) -> Double? {
         if subject == .oil { return oilBar(at: time, in: viewport).map { ($0.start + $0.end) / 2 } }
+        if subject == .heat { return heatBar(at: time, in: viewport).map { ($0.start + $0.end) / 2 } }
         if subject == .water, detail(viewport).isPower { return rod.history.water(at: time)?.time }
         return rodBar(at: time, in: viewport)?.middle
     }
@@ -65,6 +70,10 @@ final class HeatingTimeline: TimelineContent {
     func oilBar(at time: Double, in viewport: Viewport) -> OilBar? {
         oil.history.bars(detail(viewport), in: viewport).first { ($0.start..<$0.end).contains(time) }
     }
+
+    func heatBars(_ viewport: Viewport) -> [HeatBar] { HeatBar.bars(detail(viewport), in: viewport, oil: oil.history, rod: rod.history) }
+
+    func heatBar(at time: Double, in viewport: Viewport) -> HeatBar? { heatBars(viewport).first { ($0.start..<$0.end).contains(time) } }
 
     func rodBar(at time: Double, in viewport: Viewport) -> RodBar? {
         rod.history.bars(detail(viewport), in: viewport).first { ($0.start..<$0.end).contains(time) }
@@ -74,7 +83,7 @@ final class HeatingTimeline: TimelineContent {
         let detail = Detail(span: viewport.span)
         guard detail.isPower else { return detail }
         // Oil readings are days apart, and the rod's values an hour.
-        return subject == .oil ? .days : .hours
+        return subject == .oil || subject == .heat ? .days : .hours
     }
 }
 
@@ -99,21 +108,23 @@ struct HeatingTimelineView: View {
             TimelineNavigation(model: model).card()
             VStack(alignment: .leading, spacing: 12) {
                 Picker("Show", selection: Bindable(content).subject) {
-                    ForEach(HeatingSubject.allCases, id: \.self) { Text($0.name).tag($0) }
+                    ForEach(HeatingSubject.allCases, id: \.self) { Text($0 == .rod ? "Rod" : $0.name).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 figures
                 // Several sources need a second line, and the chart must not move when they appear.
                 Text(selected ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                    .lineLimit(content.subject == .water ? 2 : 1, reservesSpace: true).minimumScaleFactor(0.7)
+                    .lineLimit(content.subject == .water || content.subject == .heat ? 2 : 1, reservesSpace: true).minimumScaleFactor(0.7)
                 chart
                 if content.subject == .water { sources }
-                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
+                if content.subject == .heat { heatSources }
+                Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2...)
             }
             .card()
             .sensoryFeedback(.selection, trigger: model.selection)
         }
         .onAppear { model.refresh() }
+        .onChange(of: rod.revision, initial: true) { oil.spread(by: rod.history) }
         .background { TimelineRefresher(model: model, revision: { oil.revision + rod.revision }) }
         .onChange(of: content.subject) {
             model.selection = nil
@@ -148,16 +159,27 @@ struct HeatingTimelineView: View {
     private var sources: some View {
         let hours = rod.history.sum(from: model.shown.start, to: model.shown.end).hours
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
-            ForEach(HeatSource.allCases, id: \.self) { source in
-                HStack(spacing: 6) {
-                    Circle().fill(source.color).frame(width: 10, height: 10)
-                    Text(source.name).foregroundStyle(.secondary)
-                    Text(Format.hours(hours[source] ?? 0)).monospacedDigit()
-                }
-                .font(.caption).lineLimit(1).minimumScaleFactor(0.7)
-                .accessibilityElement(children: .combine)
-            }
+            ForEach(HeatSource.allCases, id: \.self) { legend($0, Format.hours(hours[$0] ?? 0)) }
         }
+    }
+
+    private var heatSources: some View {
+        let heat = HeatBar(from: model.shown.start, to: model.shown.end, oil: oil.history, rod: rod.history)
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
+            legend(.burner, Format.energy(heat.burnerWh))
+            legend(.rod, Format.energy(heat.rodWh))
+            legend(.panels, "not known")
+        }
+    }
+
+    private func legend(_ source: HeatSource, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(source.color).frame(width: 10, height: 10)
+            Text(source.name).foregroundStyle(.secondary)
+            Text(value).monospacedDigit()
+        }
+        .font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+        .accessibilityElement(children: .combine)
     }
 
     private var chart: some View {
@@ -177,6 +199,9 @@ struct HeatingTimelineView: View {
         switch content.subject {
         case .oil: oil.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [($0.litres, .oil)]) }
         case .rod: rod.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [(($0.wattHours ?? 0) / 1000, HeatSource.rod.color)]) }
+        case .heat: content.heatBars(viewport).map {
+            .init(start: $0.start, end: $0.end, parts: [(($0.burnerWh ?? 0) / 1000, HeatSource.burner.color), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color)])
+        }
         case .water: rod.history.bars(detail, in: viewport).map { bar in
             .init(start: bar.start, end: bar.end, parts: HeatSource.allCases.compactMap { source in bar.hours[source].map { ($0, source.color) } })
         }
@@ -189,6 +214,10 @@ struct HeatingTimelineView: View {
         if content.subject == .oil {
             guard let bar = content.oilBar(at: time, in: model.shown) else { return nil }
             return "\(detail.title(bar.day)): \(bar.litres < 9.95 ? String(format: "%.1f l", bar.litres) : Format.litres(bar.litres))"
+        }
+        if content.subject == .heat {
+            guard let bar = content.heatBar(at: time, in: model.shown) else { return nil }
+            return "\(detail.title(bar.day)): burner \(Format.energy(bar.burnerWh)), heating rod \(Format.energy(bar.rodWh))"
         }
         if content.subject == .water, detail.isPower {
             guard let water = rod.history.water(at: time) else { return nil }
@@ -209,7 +238,12 @@ struct HeatingTimelineView: View {
     }
 
     private var note: String {
-        if content.subject == .oil { return "Spread evenly between two readings, so single days are only an average." }
+        if content.subject == .oil {
+            return "Between readings, days are estimated from the burner's hours where known, otherwise evenly."
+        }
+        if content.subject == .heat {
+            return "Burner: rooms and hot water, up to the last oil reading. Estimated with 10 kWh per litre and 85 % efficiency."
+        }
         if !rod.hasToken { return "For \(rod.history.first == nil ? "the heating rod's past" : "newer and older") values, enter the rod's my-PV token in the settings." }
         if let error = rod.error { return error }
         if rod.isLoading { return "Loading older values…" }

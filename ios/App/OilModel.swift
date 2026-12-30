@@ -14,6 +14,7 @@ final class OilModel {
     @ObservationIgnored private let file = OilFile(.applicationSupportDirectory.appending(path: "oil.json"))
     /// Without this, an unreadable log would be replaced by an empty one.
     @ObservationIgnored private var canSave = false
+    @ObservationIgnored private var water = RodHistory()
 
     init() {
         #if DEBUG
@@ -33,6 +34,12 @@ final class OilModel {
         } catch {
             self.error = "The oil readings on this iPhone can't be read, so nothing can be changed. \(error.localizedDescription)"
         }
+    }
+
+    /// The burner's hours tell on which days the oil was used.
+    func spread(by water: RodHistory) {
+        self.water = water
+        show(log)
     }
 
     /// Returns false if it couldn't be stored; then nothing has changed.
@@ -56,7 +63,7 @@ final class OilModel {
 
     private func show(_ log: OilLog) {
         self.log = log
-        history = OilHistory(log.entries)
+        history = OilHistory(log.entries, water: water)
         revision += 1
     }
 }
