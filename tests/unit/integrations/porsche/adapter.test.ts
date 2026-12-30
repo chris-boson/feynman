@@ -348,3 +348,12 @@ describe('mapPorscheOverview', () => {
     expect(mapPorscheOverview({}).unavailableFields).toContain('socPercent')
   })
 })
+
+describe('mapPorscheOverview while the car waits for its schedule', () => {
+  it('reports plugged in and not charging', () => {
+    const state = mapPorscheOverview({
+      measurements: [{ key: 'CHARGING_SUMMARY', status: { isEnabled: true }, value: { status: 'CHARGING_PAUSED' } }],
+    })
+    expect(state).toMatchObject({ pluggedIn: true, charging: false })
+  })
+})
