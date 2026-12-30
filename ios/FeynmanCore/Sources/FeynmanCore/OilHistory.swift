@@ -40,7 +40,7 @@ public struct OilHistory: Equatable, Sendable {
                 if points[middle].time <= time { low = middle } else { high = middle }
             }
             let a = points[low], b = points[high]
-            let share = water.burnerShare(from: a.time, to: b.time, until: time) ?? (time - a.time) / (b.time - a.time)
+            let share = water.burnerShare(from: a.time, to: b.time, until: time, litres: b.meter - a.meter) ?? (time - a.time) / (b.time - a.time)
             return a.meter + (b.meter - a.meter) * share
         }
     }

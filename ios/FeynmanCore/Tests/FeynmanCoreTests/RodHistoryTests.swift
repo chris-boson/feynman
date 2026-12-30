@@ -3,47 +3,6 @@ import XCTest
 
 private func day(_ text: String) -> LocalDay { LocalDay(text)! }
 
-final class RodCloudTests: XCTestCase {
-    private let answer = #"{"2026-01-01T00:00:00.000+01:00":{"i_power":{"sum":384},"i_temp1":{"mean":523,"min":521,"max":526}},"2026-01-01T00:15:00.000+01:00":{"i_power":{"sum":0}},"2026-01-01T00:30:00.000+01:00":{}}"#
-
-    func testReadsQuarterHours() async throws {
-        let answer = answer
-        let asked = Asked()
-        let cloud = RodCloud(serial: "1234567890123456", token: "secret") { request in
-            asked.request = request
-            return (Data(answer.utf8), 200)
-        }
-        let samples = try await cloud.samples(day("2026-01-01"), day("2026-01-02"))
-        let first = Int(day("2026-01-01").start / 900)
-        XCTAssertEqual(samples, [first: RodSample(wattHours: 384, waterC: 52.3), first + 1: RodSample(wattHours: 0)])
-        let url = asked.request!.url!.absoluteString
-        XCTAssertTrue(url.hasPrefix("https://api.my-pv.com/api/v1/device/1234567890123456/logdata?beginDate=2026-01-01&endDate=2026-01-02"))
-        XCTAssertEqual(asked.request!.httpMethod, "GET")
-        XCTAssertEqual(asked.request!.value(forHTTPHeaderField: "Authorization"), "Bearer secret")
-    }
-
-    private final class Asked: @unchecked Sendable { var request: URLRequest? }
-
-    func testExplainsWhatWentWrong() async {
-        for (status, expected) in [(401, RodCloudError.wrongToken), (403, .wrongToken), (404, .wrongSerial), (429, .dailyLimit), (503, .unexpected(503))] {
-            do {
-                _ = try await RodCloud(serial: "1234567890123456", token: "t") { _ in (Data(), status) }.samples(day("2026-01-01"), day("2026-01-02"))
-                XCTFail("Should fail")
-            } catch { XCTAssertEqual(error as? RodCloudError, expected) }
-        }
-        do {
-            _ = try await RodCloud(serial: "../x", token: "t") { _ in XCTFail("Asked"); return (Data(), 200) }.samples(day("2026-01-01"), day("2026-01-02"))
-            XCTFail("Should fail")
-        } catch { XCTAssertEqual(error as? RodCloudError, .wrongSerial) }
-    }
-
-    func testAnEmptyStretchIsNoError() throws {
-        XCTAssertEqual(try RodCloud.parse(Data("[]".utf8)), [:])
-        XCTAssertEqual(try RodCloud.parse(Data("{}".utf8)), [:])
-        XCTAssertThrowsError(try RodCloud.parse(Data(#"{"error":"x"}"#.utf8)))
-    }
-}
-
 final class RodHistoryTests: XCTestCase {
     private let start = Int(LocalDay("2026-01-01")!.start / 900)
 
@@ -74,42 +33,49 @@ final class RodStoreTests: XCTestCase {
     override func setUp() { directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) }
     override func tearDown() { try? FileManager.default.removeItem(at: directory) }
 
-    /// Has a value on each day of 2025 and none before.
-    private actor Cloud {
-        private(set) var asked: [String] = []
-        func samples(_ first: LocalDay, _ last: LocalDay) -> [Int: RodSample] {
-            asked.append("\(first) \(last)")
-            var samples: [Int: RodSample] = [:]
-            var day = first
-            while day <= last {
-                if day.year == 2025 { samples[Int(day.start / 900)] = RodSample(wattHours: 1) }
-                day = day.adding(1)
-            }
-            return samples
-        }
+    private let start = Int(day("2026-01-01").start / 900)
+
+    private func reading(_ slot: Int, at seconds: Double = 0, _ watts: Double?, _ water: Double?) -> RodReading {
+        RodReading(time: Double(start + slot) * 900 + seconds, powerW: watts, waterC: water)
     }
 
-    func testLoadsBackwardsUntilThereIsNothingMore() async throws {
-        let cloud = Cloud(), store = try RodStore(directory: directory)
-        try await store.loadNew(until: day("2025-12-31")) { await cloud.samples($0, $1) }
-        while !(await store.isComplete) { try await store.loadOlder { await cloud.samples($0, $1) } }
-        let asked = await cloud.asked
-        XCTAssertEqual(asked.first, "2025-12-02 2025-12-31")
-        // Thirteen stretches reach back into 2024, and nine empty ones end the search.
-        XCTAssertEqual(asked.count, 22)
-        let again = try RodStore(directory: directory)
-        let series = await again.series, isComplete = await again.isComplete
-        XCTAssertEqual(RodHistory(series).sum(from: 0, to: 4e9).wattHours, 365)
-        XCTAssertTrue(isComplete)
+    func testAveragesReadingsAndBridgesShortBreaks() {
+        let samples = RodReading.quarters([
+            reading(0, 1000, 50), reading(0, at: 600, 3000, 52), reading(2, 0, 55), reading(6, 0, 60), reading(11, 0, 70),
+        ])
+        XCTAssertEqual(samples[start], RodSample(wattHours: 500, waterC: 51))
+        XCTAssertEqual(samples[start + 1], RodSample(wattHours: 250, waterC: 53))
+        XCTAssertEqual(samples[start + 4], RodSample(wattHours: 0, waterC: 57.5))
+        XCTAssertNil(samples[start + 8])
+        XCTAssertEqual(samples.count, 8)
     }
 
-    func testLoadsOnlyWhatIsNew() async throws {
-        let cloud = Cloud(), store = try RodStore(directory: directory)
-        try await store.loadNew(until: day("2025-03-01")) { await cloud.samples($0, $1) }
-        try await store.loadNew(until: day("2025-03-02")) { await cloud.samples($0, $1) }
-        try await store.loadNew(until: day("2025-04-15")) { await cloud.samples($0, $1) }
-        let asked = await cloud.asked
-        XCTAssertEqual(asked.dropFirst(), ["2025-03-01 2025-03-02", "2025-03-02 2025-03-31", "2025-04-01 2025-04-15"])
+    func testMyPVsValuesWinAndOwnOnesFollow() async throws {
+        let measured = [start: RodSample(wattHours: 700, waterC: 50), start + 1: RodSample(wattHours: 700, waterC: 51)]
+        let store = try RodStore(directory: directory, measured: measured)
+        try await store.add([reading(1, 400, 40), reading(2, 400, 41)])
+        let again = try RodStore(directory: directory, measured: measured)
+        // What the store has dropped since stays.
+        try await again.add([reading(3, 800, 42)])
+        let history = RodHistory(await again.series), official = again.measured
+        XCTAssertEqual(history.sum(from: 0, to: 4e9).wattHours, 1700)
+        XCTAssertEqual(RodHistory(official).sum(from: 0, to: 4e9).wattHours, 1400)
+        XCTAssertEqual(official.lastDay, day("2026-01-01"))
+        let empty = try RodStore(directory: directory.appending(path: "new"))
+        let none = await empty.series
+        XCTAssertNil(none.lastDay)
+    }
+
+    func testAppAndWidgetKeepTheirOwnReadings() {
+        let name = UUID().uuidString, store = SharedStore(defaults: UserDefaults(suiteName: name)!)
+        defer { UserDefaults().removePersistentDomain(forName: name) }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        store.record(HeatingRodState(powerW: 100, waterTempC: 50), at: now, by: "app")
+        store.record(HeatingRodState(powerW: 200, waterTempC: 50), at: now + 60, by: "app")
+        store.record(HeatingRodState(powerW: 300, waterTempC: nil), at: now + 30, by: "widget")
+        store.record(HeatingRodState(powerW: nil, waterTempC: nil), at: now + 600, by: "app")
+        store.record(HeatingRodState(powerW: 400, waterTempC: 51), at: now + 300, by: "app")
+        XCTAssertEqual(store.rodReadings.map(\.powerW), [100, 300, 400])
     }
 }
 
@@ -155,15 +121,11 @@ final class HeatSourceTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let first = Int(day("2026-01-01").start / 900), file = directory.appending(path: "seed.json")
         try Data(#"{"first":\#(first),"water":[20.5,null,21],"wattHours":[0,null,100]}"#.utf8).write(to: file)
-        let store = try RodStore(directory: directory, seed: WaterSeed.load(file))
+        let store = try RodStore(directory: directory, measured: WaterSeed.load(file))
         let history = RodHistory(await store.series)
         XCTAssertEqual(history.water(at: day("2026-01-01").start)?.degrees, 20.5)
         XCTAssertNil(history.water(at: day("2026-01-01").start + 900))
         XCTAssertEqual(history.days.map(\.wattHours), [100])
-        try await store.loadNew(until: day("2026-01-02")) { first, last in
-            XCTAssertEqual("\(first) \(last)", "2026-01-01 2026-01-02")
-            return [:]
-        }
         XCTAssertEqual(WaterSeed.load(directory.appending(path: "missing.json")), [:])
     }
 }

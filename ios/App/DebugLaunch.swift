@@ -59,12 +59,12 @@ enum DebugLaunch {
         try await ViessmannSimulator.shared.answer(request)
     }
 
-    /// Stands in for my-PV's cloud: the rod heats at noon, more so in summer. Any token works.
-    static let rodCloud: HTTPSend? = environment["FEYNMAN_ROD_CLOUD"] == nil ? nil : { @Sendable request in
-        let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        func day(_ name: String) -> LocalDay { LocalDay(query.first { $0.name == name }!.value!)! }
-        let first = max(day("beginDate").start, Date.now.timeIntervalSince1970 - 500 * 86400), last = min(day("endDate").adding(1).start, Date.now.timeIntervalSince1970)
-        let entries = stride(from: (first / 900).rounded(.up) * 900, to: last, by: 900).map { time in
+    /// Stands in for my-PV's values: the rod heats at noon, more so in summer.
+    static var rodValues: [Int: RodSample]? {
+        guard environment["FEYNMAN_ROD_VALUES"] != nil else { return nil }
+        let last = Int(Date.now.timeIntervalSince1970 / 900)
+        return Dictionary(uniqueKeysWithValues: (last - 500 * 96..<last).map { slot -> (Int, RodSample) in
+            let time = Double(slot) * 900
             let hour = Int(time / 900) % 96, summer = 0.5 - 0.5 * cos((time / 86400 / 365.25 + 0.03) * 2 * .pi), isWinter = summer < 0.35
             // The burner at four in winter, the rod before noon and the panels after it in summer.
             let power = !isWinter && (36..<48).contains(hour) ? Int(3000 * summer) : 0
@@ -76,9 +76,8 @@ enum DebugLaunch {
             case ..<64: isWinter ? 26 : 49 + 0.8 * Double(hour - 47)
             default: (isWinter ? 26 : 62) - (isWinter ? 0 : 1.1 * Double(hour - 63))
             }
-            return #""\#(Date(timeIntervalSince1970: time).ISO8601Format())":{"i_power":{"sum":\#(power / 4)},"i_temp1":{"mean":\#(Int(water * 10))}}"#
-        }
-        return (Data("{\(entries.joined(separator: ","))}".utf8), 200)
+            return (slot, RodSample(wattHours: Double(power / 4), waterC: water))
+        })
     }
 
     /// Three winters of a made-up house.
@@ -103,10 +102,6 @@ enum DebugLaunch {
         if viessmann != nil {
             SharedStore.shared.boilerClientID = "simulated"
             SharedStore.shared.saveBoilerToken("simulated")
-        }
-        if rodCloud != nil {
-            SharedStore.shared.saveRodToken("simulated")
-            SharedStore.shared.rodSerial = "0000000000000000"
         }
         // Made up, with a change last month.
         SharedStore.shared.prices = EnergyPrices(

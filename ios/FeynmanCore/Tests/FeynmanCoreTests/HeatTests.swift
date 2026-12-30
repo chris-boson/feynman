@@ -18,21 +18,26 @@ final class HeatTests: XCTestCase {
         return RodHistory(series)
     }
 
-    private let readings = [reading("2025-12-22", 0), reading("2026-01-01", 100), reading("2026-01-11", 130)]
+    private let readings = [reading("2025-12-22", 0), reading("2026-01-01", 100), reading("2026-01-11", 106)]
 
     func testOilFollowsTheBurner() {
         let oil = OilHistory(readings, water: water())
-        XCTAssertEqual(oil.used(from: day("2026-01-01").start, to: day("2026-01-02").start)!, 10, accuracy: 0.001)
-        XCTAssertEqual(oil.used(from: day("2026-01-02").start, to: day("2026-01-03").start)!, 20, accuracy: 0.001)
+        XCTAssertEqual(oil.used(from: day("2026-01-01").start, to: day("2026-01-02").start)!, 2, accuracy: 0.001)
+        XCTAssertEqual(oil.used(from: day("2026-01-02").start, to: day("2026-01-03").start)!, 4, accuracy: 0.001)
         XCTAssertEqual(oil.used(from: day("2026-01-03").start, to: day("2026-01-11").start)!, 0, accuracy: 0.001)
         // Before the water's history it is still even.
         XCTAssertEqual(oil.used(from: day("2025-12-22").start, to: day("2025-12-23").start)!, 10, accuracy: 0.001)
-        XCTAssertEqual(oil.months.map(\.litres).reduce(0, +), 130, accuracy: 0.001)
+        XCTAssertEqual(oil.months.map(\.litres).reduce(0, +), 106, accuracy: 0.001)
+    }
+
+    func testOilIsEvenWhereTheBurnerWasMostlyMissed() {
+        let oil = OilHistory([reading("2026-01-01", 0), reading("2026-01-11", 200)], water: water())
+        XCTAssertEqual(oil.used(from: day("2026-01-01").start, to: day("2026-01-02").start)!, 20, accuracy: 0.001)
     }
 
     func testOilIsEvenWhereTheWaterIsUnknown() {
         let oil = OilHistory(readings, water: water(missing: 200..<300))
-        XCTAssertEqual(oil.used(from: day("2026-01-01").start, to: day("2026-01-02").start)!, 3, accuracy: 0.001)
+        XCTAssertEqual(oil.used(from: day("2026-01-01").start, to: day("2026-01-02").start)!, 0.6, accuracy: 0.001)
     }
 
     func testAddsTheHeatOfBothSources() {
@@ -41,7 +46,7 @@ final class HeatTests: XCTestCase {
         XCTAssertEqual(bars.map(\.day), [day("2025-12-01"), day("2026-01-01")])
         XCTAssertEqual(bars[0].burnerWh!, 850_000, accuracy: 1)
         XCTAssertNil(bars[0].rodWh)
-        XCTAssertEqual(bars[1].burnerWh!, 255_000, accuracy: 1)
+        XCTAssertEqual(bars[1].burnerWh!, 51_000, accuracy: 1)
         XCTAssertEqual(bars[1].rodWh, 700)
         XCTAssertNil(HeatBar(from: 0, to: 1, oil: OilHistory(), rod: RodHistory()).burnerWh)
     }

@@ -7,7 +7,6 @@ struct HeatingView: View {
     let oil: OilModel
     let rod: RodModel
     @State private var edited: OilEntry?
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         NavigationStack {
@@ -30,8 +29,6 @@ struct HeatingView: View {
             .withoutTitleBar()
             .sheet(item: $edited) { OilEntryView(oil: oil, entry: $0) }
         }
-        // Only while this tab is on the screen.
-        .task(id: scenePhase) { if scenePhase == .active { await rod.run() } }
     }
 
     private func add(_ kind: OilEntry.Kind) { edited = OilEntry(day: LocalDay(.now), kind: kind, litres: 0) }

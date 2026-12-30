@@ -1,4 +1,4 @@
-// Packs earlier water temperatures and the heating rod's energy into the app, for its first start. Git ignores the result.
+// Packs my-PV's water temperatures and rod energy into the app. my-PV has no interface for this rod's history. Git ignores the result.
 // Usage: node ios/bundle-water.mjs <file.csv with time_utc,water_c,rod_w for every quarter hour>
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +13,8 @@ for (const row of rows) {
   const watts = number(row[column('rod_w')])
   samples.set(slot, [number(row[column('water_c')]), watts === null ? null : Math.round(watts * 2.5) / 10])
 }
-const first = Math.min(...samples.keys()), last = Math.max(...samples.keys())
+// Math.min(...) can't take that many.
+const order = [...samples.keys()].sort((a, b) => a - b), first = order[0], last = order.at(-1)
 const slots = Array.from({ length: last - first + 1 }, (_, index) => samples.get(first + index) ?? [null, null])
 writeFileSync(join(import.meta.dirname, 'App/water.json'), JSON.stringify({ first, water: slots.map(([water]) => water), wattHours: slots.map(([, energy]) => energy) }))
 console.log(`${samples.size} quarter hours`)

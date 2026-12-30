@@ -7,8 +7,6 @@ struct SettingsView: View {
     @State private var airToken = SharedStore.shared.airToken
     @State private var backup = SharedStore.shared.backup
     @State private var prices = PricesDraft(SharedStore.shared.prices)
-    @State private var rodToken = SharedStore.shared.rodToken
-    @State private var rodSerial = SharedStore.shared.rodSerial
     @State private var boilerClientID = SharedStore.shared.boilerClientID
     @State private var showsViessmann = false
     @State private var showsPorsche = false
@@ -43,14 +41,6 @@ struct SettingsView: View {
                     Text("Heating rod (optional)")
                 } footer: {
                     Text("If the router gives it a new address, the app finds it by itself.")
-                }
-                Section {
-                    SecureField("Token", text: $rodToken)
-                    TextField("Serial number, found by itself at home", text: $rodSerial).keyboardType(.numberPad)
-                } header: {
-                    Text("my-PV cloud (optional)")
-                } footer: {
-                    Text("Loads the heating rod's past values for the Heating tab. Create the token at live.my-pv.com in the rod's settings; it works after about 10 minutes. The token could also control the rod, but the app only reads. It stays in this iPhone's keychain.")
                 }
                 Section {
                     address("Address", text: $hosts.blinds)
@@ -96,7 +86,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Backup to Google Drive (optional)")
                 } footer: {
-                    Text("Sends your energy history, oil readings and the burner's hours while the app is open. \(backupState)")
+                    Text("Sends your energy history, the heating's values and your oil readings while the app is open. \(backupState)")
                 }
             }
             .navigationTitle("Settings")
@@ -107,9 +97,7 @@ struct SettingsView: View {
                     Button("Save") {
                         guard let prices = prices.prices else { return pricesFailed = true }
                         model.save(prices)
-                        SharedStore.shared.rodSerial = rodSerial
-                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.saveRodToken(rodToken), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
-                        model.rodHistory.settingsChanged()
+                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
                         if saved.allSatisfy({ $0 }) { dismiss() } else { passwordFailed = true }
                     }
                 }

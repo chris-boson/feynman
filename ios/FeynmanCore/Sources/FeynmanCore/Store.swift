@@ -106,26 +106,6 @@ public struct SharedStore {
         writeSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), "feynman.awair")
     }
 
-    /// Opens the heating rod in my-PV's cloud. Only kept in the keychain.
-    public var rodToken: String { readSecret("feynman.mypv") }
-
-    @discardableResult
-    public func saveRodToken(_ token: String) -> Bool {
-        writeSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), "feynman.mypv")
-    }
-
-    /// Found by the app itself at home, or entered.
-    public var rodSerial: String {
-        get { defaults.string(forKey: "rodSerial") ?? "" }
-        nonmutating set { defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "rodSerial") }
-    }
-
-    /// When my-PV may be asked again. It allows 50 requests a day, also across restarts.
-    public var nextRodLoad: Date {
-        get { defaults.object(forKey: "nextRodLoad") as? Date ?? .distantPast }
-        nonmutating set { defaults.set(newValue, forKey: "nextRodLoad") }
-    }
-
     /// Porsche's long-lived token. The password isn't stored at all.
     public var carToken: String { readSecret("feynman.porsche") }
 
@@ -192,6 +172,19 @@ public struct SharedStore {
     public func remember(_ rod: HeatingRodState) {
         defaults.set(try? JSONEncoder().encode(rod), forKey: "lastRod")
     }
+
+    /// Each is the time, the power and the water's temperature.
+    func rodRows(_ writer: String) -> [[Double?]] {
+        defaults.data(forKey: "rodReadings.\(writer)").flatMap { try? JSONDecoder().decode([[Double?]].self, from: $0) } ?? []
+    }
+
+    func saveRodRows(_ rows: [[Double?]], _ writer: String) {
+        defaults.set(try? JSONEncoder().encode(rows), forKey: "rodReadings.\(writer)")
+        defaults.set(rows.last?.first ?? nil, forKey: "lastRodRow.\(writer)")
+    }
+
+    /// On its own, because the app asks every few seconds and the list is long.
+    func lastRodRow(_ writer: String) -> Double { defaults.double(forKey: "lastRodRow.\(writer)") }
 
     public func forgetRod() { defaults.removeObject(forKey: "lastRod") }
 

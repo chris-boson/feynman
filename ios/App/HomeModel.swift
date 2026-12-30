@@ -108,6 +108,7 @@ final class HomeModel {
             rod = Reading(state: state, at: .now)
             rodError = nil
             store.remember(state)
+            store.record(state)
         } catch is CancellationError {
         } catch {
             guard started == generation, rod?.isCurrent() != true else { return }
