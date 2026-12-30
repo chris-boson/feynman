@@ -112,15 +112,28 @@ private struct HeatingYearsView: View {
         return years.indices.filter { $0 > 0 && ($0 - years.count + 2) % 4 == 0 }.map { years[$0].name }
     }
 
+    private var title: some View { Text("Heating years").font(.headline) }
+
+    private func value(_ year: HeatingYear) -> some View {
+        Text("\(year.name): \(Format.litres(year.litres))\(year.isComplete ? "" : ", not complete")").font(.subheadline).monospacedDigit()
+    }
+
     var body: some View {
         let shown = years.first { $0.name == selected } ?? years.last
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Heating years").font(.headline)
-                Spacer()
-                if let shown { Text("\(shown.name): \(Format.litres(shown.litres))\(shown.isComplete ? "" : ", not complete")").font(.subheadline).monospacedDigit() }
+            // Large text doesn't fit beside the title.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    title
+                    Spacer()
+                    if let shown { value(shown) }
+                }
+                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    if let shown { value(shown) }
+                }
             }
-            .lineLimit(1).minimumScaleFactor(0.7)
             Chart(years) { year in
                 BarMark(x: .value("Year", year.name), y: .value("Litres", year.litres))
                     .foregroundStyle(Color.oil.opacity(year.isComplete ? 1 : 0.45))
