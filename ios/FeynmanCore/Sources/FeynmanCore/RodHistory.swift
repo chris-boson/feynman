@@ -100,6 +100,18 @@ public struct RodHistory: Equatable, Sendable {
     /// Rounded to whole quarter hours.
     public func sum(from start: Double, to end: Double) -> RodBar { Self.bar(totals, series.first, start, end) }
 
+    /// How much of the burner's time between two moments was over at a third. Nil where the water's history has holes or no burner.
+    func burnerShare(from start: Double, to end: Double, until time: Double) -> Double? {
+        guard coverage(from: start, to: end) >= 0.95, let hours = sum(from: start, to: end).hours[.burner] else { return nil }
+        return min(1, (sum(from: start, to: time).hours[.burner] ?? 0) / hours)
+    }
+
+    private func coverage(from start: Double, to end: Double) -> Double {
+        let low = Int((start / RodSeries.length).rounded()), high = Int((end / RodSeries.length).rounded())
+        guard high > low, low >= series.first, high <= series.end else { return 0 }
+        return Double(totals[high - series.first].readings - totals[low - series.first].readings) / Double(high - low)
+    }
+
     public func bars(_ detail: Detail, in viewport: Viewport) -> [RodBar] {
         let all: [RodBar]
         switch detail {
