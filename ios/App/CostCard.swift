@@ -5,9 +5,13 @@ import SwiftUI
 struct CostCard: View {
     let costs: CostSeries
     let model: TimelineModel
+    @State private var isVisible = false
+
+    // Nobody sees it follow every step of a drag while it is off the screen, but the chart would stutter.
+    private var range: Viewport { isVisible ? model.shown : model.settled }
 
     var body: some View {
-        let sum = costs.sum(from: model.shown.start, to: model.shown.end)
+        let sum = costs.sum(from: range.start, to: range.end)
         let cost = sum.hasValues ? sum : nil
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
@@ -35,6 +39,7 @@ struct CostCard: View {
         }
         .monospacedDigit()
         .card()
+        .onVisibility { isVisible = $0 }
     }
 
     private func row(_ name: String, _ wattHours: Double?, _ euros: Double?) -> some View {
@@ -54,12 +59,16 @@ struct CarCard: View {
     let costs: CostSeries
     let flows: FlowHistory
     let model: TimelineModel
+    @State private var isVisible = false
+
+    // Nobody sees it follow every step of a drag while it is off the screen, but the chart would stutter.
+    private var range: Viewport { isVisible ? model.shown : model.settled }
 
     var body: some View {
         // The car can't be told apart in the daily totals before the log.
         let logStart = flows.totalsEnd ?? -.infinity
-        let start = max(model.shown.start, logStart)
-        let sum = start < model.shown.end ? costs.sum(from: start, to: model.shown.end) : CostSum()
+        let start = max(range.start, logStart)
+        let sum = start < range.end ? costs.sum(from: start, to: range.end) : CostSum()
         let car = sum.hasValues ? sum.car : nil
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
@@ -85,10 +94,11 @@ struct CarCard: View {
         }
         .monospacedDigit()
         .card()
+        .onVisibility { isVisible = $0 }
     }
 
     private func note(_ logStart: Double) -> String {
-        guard model.shown.start >= logStart else {
+        guard range.start >= logStart else {
             return "Known since \(LocalDay(seconds: logStart).text(.dateTime.day().month().year())). Before that there are only daily totals."
         }
         return "Recognized by its steady, large load. Its solar costs what feeding in would have earned. Saved is compared with charging that part at the lowest grid price."
@@ -119,5 +129,15 @@ private struct MoneyFigure: View {
         .lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 4).frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private extension View {
+    @ViewBuilder func onVisibility(_ action: @escaping (Bool) -> Void) -> some View {
+        if #available(iOS 18, *) {
+            onScrollVisibilityChange(threshold: 0.01, action)
+        } else {
+            onAppear { action(true) }
+        }
     }
 }

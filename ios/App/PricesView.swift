@@ -58,20 +58,22 @@ struct PricesView: View {
 
     var body: some View {
         Form {
-            ForEach($draft.entries) { $entry in
+            ForEach(draft.entries) { shown in
+                let item = binding(shown)
+                let entry = item.wrappedValue
                 Section {
                     if let from = entry.from {
-                        DatePicker("From", selection: Binding(get: { from }, set: { entry.from = $0 }), displayedComponents: .date)
+                        DatePicker("From", selection: Binding(get: { from }, set: { item.wrappedValue.from = $0 }), displayedComponents: .date)
                     }
-                    number("Per kWh", $entry.perKWh)
-                    Toggle("Cheaper at night", isOn: $entry.hasNight)
+                    number("Per kWh", item.perKWh)
+                    Toggle("Cheaper at night", isOn: item.hasNight)
                     if entry.hasNight {
-                        number("Per kWh at night", $entry.night)
-                        hour("Night from", $entry.fromHour)
-                        hour("Night until", $entry.untilHour)
+                        number("Per kWh at night", item.night)
+                        hour("Night from", item.fromHour)
+                        hour("Night until", item.untilHour)
                     }
-                    number("Standing charge per month", $entry.perMonth)
-                    Toggle("Estimated", isOn: $entry.isEstimate)
+                    number("Standing charge per month", item.perMonth)
+                    Toggle("Estimated", isOn: item.isEstimate)
                     Button("Delete", role: .destructive) { draft.entries.removeAll { $0.id == entry.id } }
                 } header: {
                     Text(entry.from == nil ? "At first" : "Later price")
@@ -91,9 +93,20 @@ struct PricesView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    /// Not by position, because a deleted entry's controls are still read once afterwards.
+    private func binding(_ entry: PricesDraft.Entry) -> Binding<PricesDraft.Entry> {
+        Binding {
+            draft.entries.first { $0.id == entry.id } ?? entry
+        } set: { changed in
+            if let index = draft.entries.firstIndex(where: { $0.id == entry.id }) { draft.entries[index] = changed }
+        }
+    }
+
     private func number(_ name: String, _ text: Binding<String>) -> some View {
-        LabeledContent(name) {
+        LabeledContent {
             TextField("€", text: text).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+        } label: {
+            Text(name).fixedSize()
         }
     }
 
