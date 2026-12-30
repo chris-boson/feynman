@@ -65,5 +65,9 @@ struct FeynmanApp: App {
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.car.run() }
             }
+            // Whatever tab is open, because the burner's hours are kept nowhere else.
+            .task(id: scenePhase) {
+                if scenePhase == .active { await model.boiler.run() }
+            }
     }
 }
