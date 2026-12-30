@@ -28,4 +28,5 @@ enum FloatingControls {
     static let margin = 22.0
     /// For content that would otherwise start beneath them.
     static let height = 56.0
+    static let menuWidth = 130.0
 }

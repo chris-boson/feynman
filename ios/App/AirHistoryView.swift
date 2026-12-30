@@ -30,65 +30,50 @@ struct AirHistoryView: View {
         }
         .onAppear { model.refresh() }
         .background { TimelineRefresher(model: model, revision: { history.revision }) }
-        .onChange(of: history.metric) {
-            model.selection = nil
-            model.refresh()
-        }
     }
 
     private var chart: some View {
-        let metric = history.metric
-        let summary = history.levels.summary(metric, in: model.shown)
-        return VStack(spacing: 14) {
-            HStack {
-                Text(metric.name).font(.headline)
-                Spacer()
-                Picker("Value", selection: Bindable(history).metric) {
-                    ForEach(AirMetric.allCases, id: \.self) { Text($0.name).tag($0) }
+        VStack(alignment: .leading, spacing: 14) {
+            Text(selectedTime ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            ForEach(Array(AirHistoryModel.metrics.enumerated()), id: \.element) { lane, metric in
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(metric.name).font(.headline).lineLimit(1).minimumScaleFactor(0.6).layoutPriority(1)
+                        Spacer(minLength: 0)
+                        Text(selected(metric) ?? average(metric))
+                            .font(.subheadline).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                    }
+                    TimelineChart(model: model, lane: lane, height: 120, showsTimes: metric == AirHistoryModel.metrics.last) { viewport, _ in
+                        AirDrawing(points: history.levels.points(metric, in: viewport), metric: metric, selection: model.selection)
+                    }
+                    .accessibilityElement()
+                    .accessibilityLabel("\(metric.name) timeline, \(model.shown.title)")
+                    .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
                 }
-                .labelsHidden()
-                .fixedSize()
             }
-            HStack(alignment: .top) {
-                figure("Average", summary.map { metric.text($0.mean) })
-                figure("Lowest", summary.map { metric.text($0.low) })
-                figure("Highest", summary.map { metric.text($0.high) })
-                figure("Good", summary.map { Format.percent($0.goodShare * 100) })
-            }
-            Text(selected ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-            TimelineChart(model: model) { viewport, range in
-                AirDrawing(
-                    points: history.levels.points(metric, in: viewport), metric: metric,
-                    step: metric.scale(range.lowerBound, range.upperBound).step, selection: model.selection
-                )
-            }
-            .accessibilityElement()
-            .accessibilityLabel("\(metric.name) timeline, \(model.shown.title)")
-            .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
         }
         .sensoryFeedback(.selection, trigger: model.selection)
     }
 
-    private func figure(_ name: String, _ value: String?) -> some View {
-        VStack(spacing: 4) {
-            Text(name).font(.caption).foregroundStyle(.secondary)
-            Text(value ?? "–").font(.subheadline.weight(.semibold)).monospacedDigit()
-        }
-        .lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
+    private func average(_ metric: AirMetric) -> String {
+        history.levels.summary(metric, in: model.shown).map { "Average \(metric.text($0.mean)), \(Format.percent($0.goodShare * 100)) good" } ?? "–"
     }
 
-    private var selected: String? {
-        guard let time = model.selection, time >= model.shown.start, time <= model.shown.end,
-              let point = history.point(at: time, in: model.shown) else { return nil }
+    private var selectedTime: String? {
+        guard let time = shownSelection, let point = history.point(AirHistoryModel.metrics[0], at: time, in: model.shown) else { return nil }
         let date = Date(timeIntervalSince1970: point.time)
         let isDay = model.shown.span > 16 * 86400, isWeek = model.shown.span > 400 * 86400
-        let title = isWeek ? "Week around \(date.text(.dateTime.day().month().year()))"
+        return isWeek ? "Week around \(date.text(.dateTime.day().month().year()))"
             : date.text(isDay ? .dateTime.weekday().day().month().year() : .dateTime.weekday().day().month().hour().minute())
-        guard let mean = point.mean else { return "\(title): no value" }
-        let range = point.high > point.low ? " (\(history.metric.text(point.low)) to \(history.metric.text(point.high)))" : ""
-        return "\(title): \(history.metric.text(mean))\(range)"
     }
+
+    private func selected(_ metric: AirMetric) -> String? {
+        guard let time = shownSelection, let point = history.point(metric, at: time, in: model.shown) else { return nil }
+        guard let mean = point.mean else { return "No value" }
+        return metric.text(mean) + (point.high > point.low ? " (\(metric.text(point.low)) to \(metric.text(point.high)))" : "")
+    }
+
+    private var shownSelection: Double? { model.selection.flatMap { (model.shown.start...model.shown.end).contains($0) ? $0 : nil } }
 
     /// Always there, because the page would jump when the last line disappears.
     private var note: some View { noteContent.font(.footnote).foregroundStyle(.secondary).frame(minHeight: 20) }
@@ -111,29 +96,33 @@ struct AirHistoryView: View {
 private struct AirDrawing: TimelineDrawing {
     let points: [AirPoint]
     let metric: AirMetric
-    let step: Double
     let selection: Double?
 
     var unit: String { metric.unit }
     var trailingLabels: [String] { [] }
 
+    func ticks(_ range: ClosedRange<Double>) -> [TimelineTickMark] {
+        metric.ticks(range).map { TimelineTickMark(position: metric.position($0), value: $0) }
+    }
+
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
-        for limit in metric.limits where plot.range.contains(limit.value) {
+        func y(_ value: Double) -> CGFloat { plot.y(metric.position(value)) }
+        for limit in metric.limits where plot.range.contains(metric.position(limit.value)) {
             context.stroke(
                 Path { path in
-                    path.move(to: CGPoint(x: plot.area.minX, y: plot.y(limit.value)))
-                    path.addLine(to: CGPoint(x: plot.area.maxX, y: plot.y(limit.value)))
+                    path.move(to: CGPoint(x: plot.area.minX, y: y(limit.value)))
+                    path.addLine(to: CGPoint(x: plot.area.maxX, y: y(limit.value)))
                 },
                 with: .color(limit.rating.color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [4, 3])
             )
         }
         for run in points.split(whereSeparator: { $0.mean == nil }) {
             var band = Path()
-            band.addLines(run.map { CGPoint(x: plot.x($0.time), y: plot.y($0.high)) } + run.reversed().map { CGPoint(x: plot.x($0.time), y: plot.y($0.low)) })
+            band.addLines(run.map { CGPoint(x: plot.x($0.time), y: y($0.high)) } + run.reversed().map { CGPoint(x: plot.x($0.time), y: y($0.low)) })
             band.closeSubpath()
             context.fill(band, with: .color(.discharging.opacity(0.25)))
             var line = Path()
-            line.addLines(run.map { CGPoint(x: plot.x($0.time), y: plot.y($0.mean!)) })
+            line.addLines(run.map { CGPoint(x: plot.x($0.time), y: y($0.mean!)) })
             context.stroke(line, with: .color(.discharging), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
         }
         if let selection {
