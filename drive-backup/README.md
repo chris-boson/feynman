@@ -5,13 +5,19 @@ A Google Apps Script that keeps the energy and air history in a "Feynman backup"
 - **Air:** every night it loads the new 15-minute values of every Awair in your account from Awair's cloud. The first run also loads everything older that Awair still has.
 - **Energy:** the inverter can't be reached from outside, so the iPhone app sends its finished days whenever it is open.
 
-Missed runs are caught up. The script only adds and corrects values, and keeps what Awair or the inverter have already dropped.
+Missed runs are caught up. Except for oil, the script only adds and corrects values, and keeps what the sources have already dropped.
 
-| File                        | What                                                                       |
-| --------------------------- | -------------------------------------------------------------------------- |
-| `air-<monitor>-YYYY-MM.csv` | One Awair's 15-minute means: score, CO₂, temperature, humidity, VOC, PM2.5 |
-| `energy-YYYY-MM.csv`        | The inverter's five-minute log, in watts                                   |
-| `energy-days.csv`           | Totals per day in watt-hours, also from before the five-minute log         |
+The oil entries can be changed and deleted in the app, so its list replaces `oil.csv`. The script refuses a list that is older, much shorter, or from a new install that lacks stored entries. If you want to start over with the app's list anyway, delete `oil.csv`.
+
+| File                        | What                                                                                                      |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `air-<monitor>-YYYY-MM.csv` | One Awair's 15-minute means: score, CO₂, temperature, humidity, VOC, PM2.5                                |
+| `energy-YYYY-MM.csv`        | The inverter's five-minute log, in watts                                                                  |
+| `energy-days.csv`           | Totals per day in watt-hours, also from before the five-minute log                                        |
+| `rod-YYYY-MM.csv`           | The heating rod's watt-hours per 15 minutes, and the water temperature                                    |
+| `boiler-YYYY.csv`           | The burner's hours and starts as running totals, and the boiler's temperature, whenever the app sent them |
+| `oil.csv`                   | The heating oil entries of the app: meter readings, deliveries and tank levels, in litres                 |
+| `oil-YYYY-MM.csv`           | The same list as it was at the end of that month                                                          |
 
 In `energy-days.csv`, the days up to 2025-05-15 come from Kostal's portal. It has no solar production, so `solar_wh` is direct use plus feed-in plus battery charge there, about 2.6 % less than the inverter's log would give. `bought_wh` and `battery_out_wh` are empty for those days.
 

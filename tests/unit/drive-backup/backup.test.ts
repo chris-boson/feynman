@@ -428,3 +428,139 @@ describe('energy from the app', () => {
     expect(() => w.daily()).toThrow(/No energy values/)
   })
 })
+
+describe('oil readings from the app', () => {
+  type Row = [string, string, string, number, string]
+  const rows: Row[] = [
+    ['b', '2026-12-29', 'reading', 41204, ''],
+    ['a', '2026-10-01', 'delivery', 2000, 'Firma "Öl, Müller"'],
+    ['c', '2026-01-28', 'level', 4850, ''],
+    ['d', '2026-01-27', 'reading', 40000, ''],
+  ]
+  const send = (list: unknown[], revision = 1, install = 'phone') =>
+    w.post({
+      key: w.properties.get('KEY'),
+      kind: 'oil',
+      install,
+      revision,
+      rows: list,
+    })
+
+  beforeEach(() => w.setup())
+
+  it('stores the list by date, and a copy for the month', () => {
+    expect(send(rows)).toEqual({ ok: true, stored: 4 })
+    expect(w.lines('oil.csv')).toEqual([
+      'id,day,type,litres,note',
+      'd,2026-01-27,reading,40000,',
+      'c,2026-01-28,level,4850,',
+      'a,2026-10-01,delivery,2000,"Firma ""Öl, Müller"""',
+      'b,2026-12-29,reading,41204,',
+    ])
+    expect(w.lines('oil-2026-12.csv')).toEqual(w.lines('oil.csv'))
+  })
+
+  it('takes over changed and deleted entries, and keeps last month', () => {
+    send(rows)
+    w.state.now += 10 * DAY
+    const changed: Row[] = [['b', '2026-12-29', 'reading', 41240, ''], rows[1]]
+    expect(send(changed, 2)).toEqual({ ok: true, stored: 2 })
+    expect(w.lines('oil.csv')).toHaveLength(3)
+    expect(w.lines('oil.csv')[2]).toContain('41240')
+    expect(w.lines('oil-2027-01.csv')).toHaveLength(3)
+    expect(w.lines('oil-2026-12.csv')).toHaveLength(5)
+  })
+
+  it('takes the same revision again, but not an older one', () => {
+    send(rows, 5)
+    expect(send(rows, 5).ok).toBe(true)
+    expect(send(rows, 4).error).toMatch(/newer/)
+  })
+
+  it('takes a list from another install only if nothing would be lost', () => {
+    send(rows, 5)
+    expect(send(rows.slice(1), 99, 'new').error).toMatch(/missing/)
+    expect(w.lines('oil.csv')).toHaveLength(5)
+    expect(send(rows, 1, 'new').ok).toBe(true)
+    expect(send(rows, 2, 'new').ok).toBe(true)
+  })
+
+  it('refuses an empty list and one that lost more than half', () => {
+    expect(send([]).ok).toBe(false)
+    send(rows)
+    expect(send(rows.slice(0, 1), 2).error).toMatch(/half/)
+    expect(w.lines('oil.csv')).toHaveLength(5)
+  })
+
+  it('starts over when oil.csv was deleted', () => {
+    send(rows, 5)
+    w.files.find((f) => f.name === 'oil.csv')!.trashed = true
+    expect(send(rows.slice(0, 1), 1, 'new').ok).toBe(true)
+  })
+
+  it('keeps notes harmless and on one line', () => {
+    send([
+      ['a', '2026-01-01', 'level', 1, '=HYPERLINK("x")'],
+      ['b', '2026-01-02', 'level', 1, 'one\r\ntwo'],
+      ['c', '2026-01-03', 'level', 1, '  +1'],
+    ])
+    expect(w.lines('oil.csv').slice(1)).toEqual([
+      `a,2026-01-01,level,1,"'=HYPERLINK(""x"")"`,
+      'b,2026-01-02,level,1,one two',
+      "c,2026-01-03,level,1,'+1",
+    ])
+  })
+
+  it('refuses a list with anything it does not understand as a whole', () => {
+    const bad: unknown[][] = [
+      ['a', '29.12.2026', 'level', 1, ''],
+      ['a', '2026-12-29', 'other', 1, ''],
+      ['a', '2026-12-29', 'level', -1, ''],
+      ['a', '2026-12-29', 'level', '1', ''],
+      ['=a', '2026-12-29', 'level', 1, ''],
+      ['a', '2026-12-29', 'level', 1, null],
+      ['a', '2026-12-29', 'level', 1],
+      ['b', '2026-12-29', 'level', 1, ''],
+    ]
+    for (const row of bad) expect(send([rows[0], row]).ok).toBe(false)
+    expect(send(rows, 1.5).ok).toBe(false)
+    expect(send(rows, 1, '').ok).toBe(false)
+    expect(w.files.some((f) => f.name.startsWith('oil'))).toBe(false)
+  })
+})
+
+describe('heating values from the app', () => {
+  const at = Date.UTC(2026, 11, 28, 12)
+  const send = (kind: string, rows: unknown[]) =>
+    w.post({ key: w.properties.get('KEY'), kind, rows })
+
+  beforeEach(() => w.setup())
+
+  it('stores the heating rod by month', () => {
+    const rows = [
+      [at, 384, 52.3],
+      [at + QUARTER, 0, null],
+      [Date.UTC(2022, 6, 18), 750, 48],
+    ]
+    expect(send('rod', rows)).toEqual({ ok: true, stored: 3 })
+    expect(w.lines('rod-2026-12.csv')).toEqual([
+      'time_utc,rod_wh,water_c',
+      '2026-12-28T12:00:00Z,384,52.3',
+      '2026-12-28T12:15:00Z,0,',
+    ])
+    expect(w.lines('rod-2022-07.csv')).toHaveLength(2)
+  })
+
+  it('stores the running totals of the boiler by year', () => {
+    const rows = [
+      [at, 21034.5, 48211, 62.5],
+      [at + 3_600_000, 21035, null, 60],
+    ]
+    expect(send('boiler', rows)).toEqual({ ok: true, stored: 2 })
+    expect(w.lines('boiler-2026.csv')).toEqual([
+      'time_utc,burner_hours,burner_starts,boiler_c',
+      '2026-12-28T12:00:00Z,21034.5,48211,62.5',
+      '2026-12-28T13:00:00Z,21035,,60',
+    ])
+  })
+})

@@ -19,15 +19,15 @@ const OVERLAP = 2 * DAY
 const AIR_SENSORS = ['co2', 'temp', 'humid', 'voc', 'pm25']
 const AIR_COLUMNS =
   'time_utc,score,co2_ppm,temperature_c,humidity_percent,voc_ppb,pm25_ug_m3'
+const timeKey = (value) =>
+  Number.isFinite(value) && value >= Date.UTC(2000, 0) ? toTime(value) : null
+
 const KINDS = {
   // battery_w is positive while discharging, inverter_w negative while charging from the grid.
   energy: {
     columns:
       'time_utc,solar_w,battery_w,battery_percent,house_from_battery_w,house_from_solar_w,house_from_grid_w,inverter_w,house_w',
-    toKey: (value) => {
-      if (!Number.isFinite(value) || value < Date.UTC(2000, 0)) return null
-      return toTime(value)
-    },
+    toKey: timeKey,
     toFile: (key) => `energy-${key.slice(0, 7)}.csv`,
   },
   days: {
@@ -36,7 +36,24 @@ const KINDS = {
     toKey: (value) => (/^\d{4}-\d\d-\d\d$/.test(value) ? value : null),
     toFile: () => 'energy-days.csv',
   },
+  // The heating rod's energy in a quarter of an hour, and the water's mean temperature.
+  rod: {
+    columns: 'time_utc,rod_wh,water_c',
+    toKey: timeKey,
+    toFile: (key) => `rod-${key.slice(0, 7)}.csv`,
+  },
+  // Hours and starts are running totals.
+  boiler: {
+    columns: 'time_utc,burner_hours,burner_starts,boiler_c',
+    toKey: timeKey,
+    toFile: (key) => `boiler-${key.slice(0, 4)}.csv`,
+  },
 }
+
+const OIL_FILE = 'oil.csv'
+const OIL_COLUMNS = 'id,day,type,litres,note'
+// The oil meter's value, litres delivered, and litres in the tank.
+const OIL_TYPES = ['reading', 'delivery', 'level']
 
 /** Start this once by hand, after AWAIR_TOKEN was added to the script properties. */
 function setup() {
@@ -68,14 +85,16 @@ function runDaily() {
     )
 }
 
-/** Takes energy values from the iPhone app. It only ever adds, and never gives anything back. */
+/** Takes values from the iPhone app, and never gives anything back. */
 function doPost(event) {
   let answer
   try {
-    const { key, kind, rows } = JSON.parse(event.postData.contents)
+    const request = JSON.parse(event.postData.contents)
+    const { key, kind, rows } = request
     if (!property('KEY') || key !== property('KEY'))
       throw new Error('The backup key is wrong.')
-    answer = { ok: true, stored: storeEnergy(kind, rows) }
+    const stored = kind === 'oil' ? storeOil(request) : storeRows(kind, rows)
+    answer = { ok: true, stored }
   } catch (error) {
     answer = { ok: false, error: error.message }
   }
@@ -84,7 +103,7 @@ function doPost(event) {
   )
 }
 
-function storeEnergy(kind, rows) {
+function storeRows(kind, rows) {
   const format = Object.hasOwn(KINDS, kind) ? KINDS[kind] : null
   if (!format || !Array.isArray(rows))
     throw new Error('The backup script is too old for this app.')
@@ -100,6 +119,83 @@ function storeEnergy(kind, rows) {
   store(keyed, format.columns, format.toFile)
   if (kind === 'energy' && rows.length) setProperty('LAST_ENERGY', Date.now())
   return keyed.length
+}
+
+/** Entries can be changed and deleted in the app, so its list replaces the stored one. */
+function storeOil({ install, revision, rows }) {
+  const isOil = (row) => {
+    if (!Array.isArray(row) || row.length !== 5) return false
+    const [id, day, type, litres, note] = row
+    return (
+      typeof id === 'string' &&
+      /^[A-Za-z0-9][\w-]{0,63}$/.test(id) &&
+      KINDS.days.toKey(day) &&
+      OIL_TYPES.includes(type) &&
+      Number.isFinite(litres) &&
+      litres >= 0 &&
+      typeof note === 'string'
+    )
+  }
+  if (
+    typeof install !== 'string' ||
+    !install ||
+    !Number.isInteger(revision) ||
+    !Array.isArray(rows) ||
+    !rows.every(isOil)
+  )
+    throw new Error('The backup got oil readings it does not understand.')
+  const ids = new Set(rows.map(([id]) => id))
+  if (ids.size !== rows.length)
+    throw new Error('The backup got the same oil reading twice.')
+  if (!rows.length) throw new Error('The backup got no oil readings.')
+
+  return withLock(() => {
+    const folder = findFolder()
+    const id = findFile(OIL_FILE, folder)
+    const before = askDrive(`${DRIVE}/${id}?alt=media`).getContentText()
+    checkOil(before, ids, { install, revision })
+    const after = toOilFile(rows)
+    const month = `oil-${toTime(Date.now()).slice(0, 7)}.csv`
+    upload(findFile(month, folder), after)
+    upload(id, after)
+    setProperty('OIL', JSON.stringify({ install, revision }))
+    return rows.length
+  })
+}
+
+/** Without a stored list there is nothing to lose, so deleting the file is the way out of a refusal. */
+function checkOil(text, ids, { install, revision }) {
+  const stored = readRows(OIL_FILE, text, OIL_COLUMNS).map(([id]) => id)
+  if (!stored.length) return
+  if (ids.size * 2 < stored.length)
+    throw new Error(
+      'More than half of the oil readings in Drive would be lost.'
+    )
+  const last = JSON.parse(property('OIL') || 'null')
+  if (last && last.install === install) {
+    if (revision < last.revision)
+      throw new Error('Google Drive has newer oil readings than this app.')
+    // A reinstalled app may start from an old list, whatever its revision is.
+  } else if (stored.some((id) => !ids.has(id)))
+    throw new Error(
+      'Google Drive has oil readings that are missing in this app.'
+    )
+}
+
+function toOilFile(rows) {
+  const lines = [...rows]
+    .sort((a, b) => (a[1] + a[0] < b[1] + b[0] ? -1 : 1))
+    .map(([id, day, type, litres, note]) =>
+      [id, day, type, litres, toText(note)].join(',')
+    )
+  return [OIL_COLUMNS, ...lines].join('\n') + '\n'
+}
+
+/** A note on one line, which a spreadsheet doesn't take for a formula. */
+function toText(note) {
+  const line = note.replace(/\s+/g, ' ').trim()
+  const safe = /^[=+\-@]/.test(line) ? `'${line}` : line
+  return /[",]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
 /** One monitor's trouble doesn't keep the others from being saved. */
@@ -255,20 +351,28 @@ function storeInFiles(rows, columns, toFile) {
     const id = findFile(name, folder)
     const before = askDrive(`${DRIVE}/${id}?alt=media`).getContentText()
     const after = merge(name, before, added, columns)
-    if (after !== before)
-      askDrive(
-        `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`,
-        { method: 'patch', contentType: 'text/csv', payload: after }
-      )
+    if (after !== before) upload(id, after)
   }
 }
 
-function merge(name, text, added, columns) {
+function upload(id, text) {
+  askDrive(
+    `https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`,
+    { method: 'patch', contentType: 'text/csv', payload: text }
+  )
+}
+
+/** The columns are only split at commas, so quoted text has to come last. */
+function readRows(name, text, columns) {
   const [header, ...lines] = text.trim().split(/\r?\n/)
   if (header && header !== columns)
     throw new Error(`${name} in Google Drive was changed by hand.`)
+  return lines.map((line) => line.split(','))
+}
+
+function merge(name, text, added, columns) {
   const rows = new Map(
-    lines.map((line) => line.split(',')).map((row) => [row[0], row])
+    readRows(name, text, columns).map((row) => [row[0], row])
   )
   for (const row of added) {
     const old = rows.get(row[0]) || []
