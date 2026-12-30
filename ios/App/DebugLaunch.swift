@@ -54,6 +54,11 @@ enum DebugLaunch {
         try await PorscheSimulator.shared.answer(request)
     }
 
+    /// Stands in for Viessmann. The boiler is already signed in and needs a while to change.
+    static let viessmann: HTTPSend? = environment["FEYNMAN_VIESSMANN"] == nil ? nil : { @Sendable request in
+        try await ViessmannSimulator.shared.answer(request)
+    }
+
     /// Stands in for my-PV's cloud: the rod heats at noon, more so in summer. Any token works.
     static let rodCloud: HTTPSend? = environment["FEYNMAN_ROD_CLOUD"] == nil ? nil : { @Sendable request in
         let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -86,6 +91,10 @@ enum DebugLaunch {
         SharedStore.shared.save(
             DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: environment["FEYNMAN_ROD_HOST"] ?? host, blinds: host)
         )
+        if viessmann != nil {
+            SharedStore.shared.boilerClientID = "simulated"
+            SharedStore.shared.saveBoilerToken("simulated")
+        }
         if rodCloud != nil {
             SharedStore.shared.saveRodToken("simulated")
             SharedStore.shared.rodSerial = "0000000000000000"

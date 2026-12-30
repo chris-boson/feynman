@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// One attempt to sign in, the way a browser does it. It never repeats a step by itself, because Porsche locks accounts.
@@ -8,12 +7,12 @@ public actor PorscheLogin {
         case captcha(String)
         /// Porsche offers to set up a passkey. Skipping it is the owner's decision.
         case passkey
-        case done(PorscheToken)
+        case done(OAuthToken)
     }
 
     private let send: PorscheSend
     private let sleep: @Sendable (Duration) async throws -> Void
-    private let verifier = PorscheLogin.random(48)
+    private let verifier = OAuth.random(48)
     private var email = ""
     private var password = ""
     private var state = ""
@@ -27,16 +26,16 @@ public actor PorscheLogin {
     public func start(email: String, password: String) async throws -> Step {
         self.email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         self.password = password
-        let challenge = Self.base64URL(Data(SHA256.hash(data: Data(verifier.utf8))))
-        let query = Porsche.encode([
+        let challenge = OAuth.challenge(verifier)
+        let query = OAuth.encode([
             "response_type": "code", "client_id": Porsche.clientID, "redirect_uri": Porsche.callback,
             "audience": "https://api.porsche.com", "scope": Porsche.scopes.joined(separator: " "),
-            "code_challenge": challenge, "code_challenge_method": "S256", "state": Self.random(16),
+            "code_challenge": challenge, "code_challenge_method": "S256", "state": OAuth.random(16),
         ])
         let (_, response) = try await load(URL(string: "https://\(Porsche.loginHost)/authorize?\(query)")!)
         guard let next = Self.target(response) else { throw PorscheError.loginChanged }
-        if let code = Self.value("code", in: next) { return try await finish(code) }
-        guard let state = Self.value("state", in: next) else { throw PorscheError.loginChanged }
+        if let code = OAuth.value("code", in: next) { return try await finish(code) }
+        guard let state = OAuth.value("state", in: next) else { throw PorscheError.loginChanged }
         self.state = state
         return try await identify(captcha: nil)
     }
@@ -53,7 +52,7 @@ public actor PorscheLogin {
         return try await follow(next)
     }
 
-    private func page(_ name: String) -> URL { URL(string: "https://\(Porsche.loginHost)/u/login/\(name)?\(Porsche.encode(["state": state]))")! }
+    private func page(_ name: String) -> URL { URL(string: "https://\(Porsche.loginHost)/u/login/\(name)?\(OAuth.encode(["state": state]))")! }
 
     private func identify(captcha: String?) async throws -> Step {
         var form = [
@@ -83,7 +82,7 @@ public actor PorscheLogin {
     private func follow(_ start: URL) async throws -> Step {
         var url = start
         for _ in 0..<10 {
-            if let code = Self.value("code", in: url) { return try await finish(code) }
+            if let code = OAuth.value("code", in: url) { return try await finish(code) }
             guard url.host == Porsche.loginHost, url.scheme == "https" else { throw PorscheError.loginChanged }
             let (data, response) = try await load(url)
             if let next = Self.target(response) {
@@ -103,7 +102,7 @@ public actor PorscheLogin {
             "client_id": Porsche.clientID, "grant_type": "authorization_code", "code": code,
             "redirect_uri": Porsche.callback, "code_verifier": verifier,
         ])
-        guard response.statusCode == 200, let token = PorscheToken(data, previous: nil, now: .now) else { throw PorscheError.loginChanged }
+        guard response.statusCode == 200, let token = OAuthToken(data, previous: nil, now: .now) else { throw PorscheError.loginChanged }
         return .done(token)
     }
 
@@ -120,10 +119,6 @@ public actor PorscheLogin {
     private static func target(_ response: HTTPURLResponse) -> URL? {
         guard (300..<400).contains(response.statusCode), let location = response.value(forHTTPHeaderField: "Location") else { return nil }
         return URL(string: location, relativeTo: URL(string: "https://\(Porsche.loginHost)"))?.absoluteURL
-    }
-
-    private static func value(_ name: String, in url: URL) -> String? {
-        URLComponents(url: url, resolvingAgainstBaseURL: true)?.queryItems?.first { $0.name == name }?.value
     }
 
     /// The page keeps its data as encoded JSON in a script.
@@ -159,9 +154,4 @@ public actor PorscheLogin {
         return "\(value)"
     }
 
-    private static func random(_ count: Int) -> String { base64URL(Data((0..<count).map { _ in UInt8.random(in: .min ... .max) })) }
-
-    private static func base64URL(_ data: Data) -> String {
-        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
-    }
 }

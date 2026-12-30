@@ -74,13 +74,13 @@ public actor PorscheClient {
     private let sleep: @Sendable (Duration) async throws -> Void
     private let keep: @Sendable (String) -> Void
     private var refreshToken: String
-    private var token: PorscheToken?
-    private var refreshing: Task<PorscheToken, Error>?
+    private var token: OAuthToken?
+    private var refreshing: Task<OAuthToken, Error>?
     private var vin: String?
 
     /// - Parameter keep: stores a new refresh token, because Porsche may replace it every time.
     public init(
-        refreshToken: String, token: PorscheToken? = nil, send: @escaping PorscheSend = Porsche.live(),
+        refreshToken: String, token: OAuthToken? = nil, send: @escaping PorscheSend = Porsche.live(),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         keep: @escaping @Sendable (String) -> Void
     ) {
@@ -110,7 +110,7 @@ public actor PorscheClient {
             if answer.result == "ERROR" { throw PorscheError.refused }
             try await sleep(.seconds(2))
             do {
-                answer.result = Self.command(try await load("\(path)/\(Porsche.escaped(id))")).result
+                answer.result = Self.command(try await load("\(path)/\(OAuth.escaped(id))")).result
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -131,7 +131,7 @@ public actor PorscheClient {
         let cars = try await load("") as? [[String: Any]] ?? []
         let electric = cars.first { ($0["modelType"] as? [String: Any])?["engine"] as? String == "BEV" }
         guard let found = (electric ?? cars.first)?["vin"] as? String else { throw PorscheError.noCar }
-        let path = Porsche.escaped(found)
+        let path = OAuth.escaped(found)
         vin = path
         return path
     }
@@ -176,7 +176,7 @@ public actor PorscheClient {
         return try await task.value.access
     }
 
-    private func refresh() async throws -> PorscheToken {
+    private func refresh() async throws -> OAuthToken {
         let form = ["client_id": Porsche.clientID, "grant_type": "refresh_token", "refresh_token": refreshToken]
         let (data, response) = try await Porsche.perform(Porsche.request(URL(string: "https://\(Porsche.loginHost)/oauth/token")!, form: form), send)
         switch response.statusCode {
@@ -185,7 +185,7 @@ public actor PorscheClient {
         case 429: throw PorscheError.tooManyRequests
         default: throw PorscheError.unexpected(response.statusCode)
         }
-        guard let new = PorscheToken(data, previous: refreshToken, now: .now) else { throw PorscheError.unexpected(200) }
+        guard let new = OAuthToken(data, previous: refreshToken, now: .now) else { throw PorscheError.unexpected(200) }
         if new.refresh != refreshToken {
             refreshToken = new.refresh
             keep(new.refresh)

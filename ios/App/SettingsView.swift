@@ -9,6 +9,8 @@ struct SettingsView: View {
     @State private var prices = PricesDraft(SharedStore.shared.prices)
     @State private var rodToken = SharedStore.shared.rodToken
     @State private var rodSerial = SharedStore.shared.rodSerial
+    @State private var boilerClientID = SharedStore.shared.boilerClientID
+    @State private var showsViessmann = false
     @State private var showsPorsche = false
     @State private var pricesFailed = false
     @State private var passwordFailed = false
@@ -76,6 +78,19 @@ struct SettingsView: View {
                     Text("Shows the car's battery and lets you change its charging target. This is not an official connection, so it can stop working.")
                 }
                 Section {
+                    if model.boiler.isSignedIn {
+                        Button("Sign out of Viessmann", role: .destructive) { model.boiler.signOut() }
+                    } else {
+                        TextField("Client ID", text: $boilerClientID).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        Button("Sign in to Viessmann") { showsViessmann = true }
+                            .disabled(boilerClientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                } header: {
+                    Text("Viessmann (optional)")
+                } footer: {
+                    Text("Shows the boiler in the Heating tab and lets you switch it between normal and standby. The client ID comes from Viessmann's developer portal. The access stays in this iPhone's keychain and has to be renewed about every 180 days.")
+                }
+                Section {
                     address("Address of your Google script", text: $backup.address)
                     SecureField("Key", text: $backup.key)
                 } header: {
@@ -99,6 +114,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showsViessmann) { ViessmannLoginView(boiler: model.boiler, clientID: boilerClientID) }
             .sheet(isPresented: $showsPorsche) { PorscheLoginView(car: model.car) }
             .alert("One of the electricity prices isn't a number", isPresented: $pricesFailed) {}
             .alert("The password, token or key couldn't be saved", isPresented: $passwordFailed) {}

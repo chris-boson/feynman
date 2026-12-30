@@ -36,6 +36,11 @@ final class HomeConfigTests: XCTestCase {
         XCTAssertEqual(store.prices.tariffs[0].perKWh, 0.3)
     }
 
+    func testReadsTheViessmannClient() throws {
+        XCTAssertEqual(try JSONDecoder().decode(HomeConfig.self, from: Data(#"{"devices":{},"viessmannClient":"abc"}"#.utf8)).viessmannClient, "abc")
+        XCTAssertNil(try JSONDecoder().decode(HomeConfig.self, from: Data(#"{"devices":{}}"#.utf8)).viessmannClient)
+    }
+
     func testLeavesOutMissingDevices() throws {
         let config = try JSONDecoder().decode(HomeConfig.self, from: Data(#"{"devices":{}}"#.utf8))
         XCTAssertFalse(config.hosts.isConfigured)

@@ -134,6 +134,23 @@ public struct SharedStore {
 
     public func forgetCar() { defaults.removeObject(forKey: "lastCar") }
 
+    /// Names the owner's own access in Viessmann's developer portal.
+    public var boilerClientID: String {
+        get { defaults.string(forKey: "boilerClient") ?? "" }
+        nonmutating set { defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "boilerClient") }
+    }
+
+    /// Viessmann's long-lived token. The password never passes through the app's own code.
+    public var boilerToken: String { readSecret("feynman.viessmann") }
+
+    @discardableResult
+    public func saveBoilerToken(_ token: String) -> Bool { writeSecret(token, "feynman.viessmann") }
+
+    public var lastBoiler: Reading<BoilerState>? {
+        get { defaults.data(forKey: "lastBoiler").flatMap { try? JSONDecoder().decode(Reading<BoilerState>.self, from: $0) } }
+        nonmutating set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "lastBoiler") }
+    }
+
     /// The key is only kept in the keychain.
     public var backup: BackupTarget { BackupTarget(address: defaults.string(forKey: "backupAddress") ?? "", key: readSecret("feynman.backup")) }
 
