@@ -166,9 +166,9 @@ public actor RodStore {
     /// - Parameter seed: values that came with the app, for its first start.
     public init(directory: URL, seed: @autoclosure () -> [Int: RodSample] = [:]) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        file = directory.appending(path: "quarters.json")
-        // An earlier version kept whole hours, which can't tell what heated the water.
-        try? FileManager.default.removeItem(at: directory.appending(path: "rod.json"))
+        file = directory.appending(path: "quarter-hours.json")
+        // Earlier versions kept whole hours, or came with a quarter of the rod's energy.
+        for old in ["rod.json", "quarters.json"] { try? FileManager.default.removeItem(at: directory.appending(path: old)) }
         if let saved = try? JSONDecoder().decode(State.self, from: Data(contentsOf: file)) {
             state = saved
         } else {

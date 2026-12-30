@@ -135,7 +135,7 @@ final class HeatSourceTests: XCTestCase {
     }
 
     func testTheRodIsMeasured() {
-        XCTAssertEqual(sources(history("2026-06-10T09:00:00Z", [(20, 0), (28, 3000), (30, 60), (31, 40)])), [nil, .rod, .rod, .panels])
+        XCTAssertEqual(sources(history("2026-06-10T09:00:00Z", [(20, 0), (28, 3000), (30, 240), (31, 160)])), [nil, .rod, .rod, .panels])
         // It also ends what looked like the burner.
         XCTAssertEqual(sources(history("2026-06-10T03:00:00Z", [(20, 0), (28, 0), (30, 3000), (32, 3000)])), [nil, .burner, .rod, .rod])
     }

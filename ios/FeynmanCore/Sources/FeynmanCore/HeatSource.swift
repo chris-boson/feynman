@@ -16,16 +16,16 @@ public enum HeatSource: Int, CaseIterable, Sendable {
             // Float leaves 0.3 slightly above or below.
             let rise = (Double(now - before) * 10).rounded() / 10
             let watts = power(series, index)
-            if rise >= 5, watts < 50, power(series, index - 1) < 50 {
+            if rise >= 5, watts < 200, power(series, index - 1) < 200 {
                 burns = true
-            } else if burns, rise <= -2 || watts >= 300 {
+            } else if burns, rise <= -2 || watts >= 1200 {
                 burns = false
             }
             if burns {
                 labels[index] = .burner
                 // Its first quarter hour can be slow.
                 if labels[index - 1] == .panels || labels[index - 1] == .unknown { labels[index - 1] = .burner }
-            } else if watts >= 50 {
+            } else if watts >= 200 {
                 labels[index] = .rod
             } else if rise >= 0.3 {
                 let time = Date(timeIntervalSince1970: Double(series.first + index) * RodSeries.length)
