@@ -130,9 +130,9 @@ private struct AirValues: View {
                         Image(systemName: value.metric.icon).foregroundStyle(.secondary).frame(width: 28)
                         Text(value.metric.name)
                         Spacer()
-                        Text(value.metric.text(value.value)).fontWeight(.semibold).monospacedDigit()
+                        Text(value.metric.text(value.value)).fontWeight(.semibold).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                         Label(value.rating.name, systemImage: value.rating.icon)
-                            .font(.caption).foregroundStyle(value.rating.color).frame(width: 64, alignment: .leading)
+                            .font(.caption).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(value.rating.color).frame(width: 64, alignment: .leading)
                     }
                     .contentShape(.rect)
                     .onTapGesture { choose(value.metric) }

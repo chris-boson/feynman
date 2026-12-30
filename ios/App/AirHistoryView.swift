@@ -41,7 +41,7 @@ struct AirHistoryView: View {
             HStack {
                 Text(selectedTime ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
-                choice
+                AirChoice(history: history)
             }
             ForEach(history.metrics, id: \.self) { metric in
                 let summary = history.levels.summary(metric, in: model.shown)
@@ -56,18 +56,6 @@ struct AirHistoryView: View {
             }
         }
         .sensoryFeedback(.selection, trigger: model.selection)
-    }
-
-    private var choice: some View {
-        Menu {
-            ForEach(AirMetric.allCases, id: \.self) { metric in
-                Toggle(metric.name, isOn: Binding { history.metrics.contains(metric) } set: { history.show(metric, $0) })
-            }
-        } label: {
-            Label("Values", systemImage: "chart.xyaxis.line").font(.subheadline)
-        }
-        .menuActionDismissBehavior(.disabled)
-        .accessibilityHint("Shows one or more values below each other")
     }
 
     @ViewBuilder
@@ -139,6 +127,23 @@ struct AirHistoryView: View {
         } else {
             Text("Values since \(history.available.lowerBound.text(.dateTime.day().month().year()))")
         }
+    }
+}
+
+/// A view of its own, because an open menu that is built anew for every loaded week misses taps.
+private struct AirChoice: View {
+    let history: AirHistoryModel
+
+    var body: some View {
+        Menu {
+            ForEach(AirMetric.allCases, id: \.self) { metric in
+                Toggle(metric.name, isOn: Binding { history.metrics.contains(metric) } set: { history.show(metric, $0) })
+            }
+        } label: {
+            Label("Values", systemImage: "chart.xyaxis.line").font(.subheadline)
+        }
+        .menuActionDismissBehavior(.disabled)
+        .accessibilityHint("Shows one or more values below each other")
     }
 }
 
