@@ -12,6 +12,9 @@ public struct BoilerState: Codable, Equatable, Sendable {
     /// The modes that the boiler accepts right now.
     public var choices: [BoilerMode] = []
     public var temperatureC: Double?
+    /// Running totals since the boiler was built. Viessmann keeps no history of them.
+    public var burnerHours: Double?
+    public var burnerStarts: Double?
 
     public init() {}
 
@@ -85,11 +88,15 @@ public actor ViessmannClient {
         let answer = try await load(URL(string: path)!) as? [String: Any]
         guard let features = answer?["data"] as? [[String: Any]] else { throw ViessmannError.unexpected(200) }
         func feature(_ name: String) -> [String: Any]? { features.first { $0["feature"] as? String == name } }
-        func value(_ name: String) -> Any? { ((feature(name)?["properties"] as? [String: Any])?["value"] as? [String: Any])?["value"] }
+        func value(_ name: String, _ property: String = "value") -> Any? {
+            ((feature(name)?["properties"] as? [String: Any])?[property] as? [String: Any])?["value"]
+        }
 
         var result = Snapshot()
         result.state.modeName = value(Self.modeFeature) as? String
         result.state.temperatureC = (value("heating.boiler.sensors.temperature.main") as? NSNumber)?.doubleValue
+        result.state.burnerHours = (value("heating.burners.0.statistics", "hours") as? NSNumber)?.doubleValue
+        result.state.burnerStarts = (value("heating.burners.0.statistics", "starts") as? NSNumber)?.doubleValue
         if let command = (feature(Self.modeFeature)?["commands"] as? [String: Any])?["setMode"] as? [String: Any], command["isExecutable"] as? Bool == true {
             let constraints = ((command["params"] as? [String: Any])?["mode"] as? [String: Any])?["constraints"] as? [String: Any]
             // Not the address in the answer: it may name another host, and the token must not go there.

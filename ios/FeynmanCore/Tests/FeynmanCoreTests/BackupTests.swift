@@ -113,4 +113,46 @@ final class BackupTests: XCTestCase {
         try await backup.run(days(1), to: target, rows: rows)
         XCTAssertNil(script.bodies.last!["revision"])
     }
+
+    private func boiler(_ hours: Double?, _ starts: Double?) -> BoilerState {
+        var state = BoilerState()
+        state.burnerHours = hours
+        state.burnerStarts = starts
+        return state
+    }
+
+    func testKeepsOneBoilerRowAnHour() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), file = directory.appending(path: "boiler.json")
+        XCTAssertNil(try BoilerLog.load(file))
+        var log = BoilerLog()
+        XCTAssertFalse(log.add(boiler(nil, nil), at: start))
+        XCTAssertTrue(log.add(boiler(10, 5), at: start))
+        XCTAssertFalse(log.add(boiler(11, 6), at: start + 3599))
+        XCTAssertTrue(log.add(boiler(11, nil), at: start + 3600))
+        try log.save(file)
+        XCTAssertEqual(try BoilerLog.load(file), log)
+        try Data("x".utf8).write(to: file)
+        XCTAssertThrowsError(try BoilerLog.load(file))
+    }
+
+    func testSendsEachBoilerRowOnce() async throws {
+        let script = Script()
+        let backup = try Backup(directory: directory, send: { script.send($0) })
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var log = BoilerLog()
+        try await backup.run(log, to: target)
+        XCTAssertTrue(script.bodies.isEmpty)
+        _ = log.add(boiler(10.5, 5), at: start)
+        try await backup.run(log, to: target)
+        try await backup.run(log, to: target)
+        _ = log.add(boiler(11, nil), at: start + 7200)
+        try await backup.run(log, to: target)
+        let rows = script.rows("boiler")
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows[0][0] as? Double, 1_800_000_000_000)
+        XCTAssertEqual(rows[0][1] as? Double, 10.5)
+        XCTAssertEqual(rows[0][2] as? Double, 5)
+        XCTAssertTrue(rows[0][3] is NSNull)
+        XCTAssertTrue(rows[1][2] is NSNull)
+    }
 }

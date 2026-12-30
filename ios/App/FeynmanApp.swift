@@ -60,7 +60,7 @@ struct FeynmanApp: App {
                 if scenePhase == .active, model.hosts.isConfigured { await model.history.run() }
             }
             .task(id: scenePhase) {
-                if scenePhase == .active { await model.backup.run(model.history, model.oil) }
+                if scenePhase == .active { await model.backup.run(model.history, model.oil, model.boiler) }
             }
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.car.run() }

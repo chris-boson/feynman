@@ -12,6 +12,10 @@ final class BoilerModel {
     private(set) var sending: BoilerMode?
     private(set) var isSignedIn: Bool
 
+    @ObservationIgnored private(set) var log = BoilerLog()
+    @ObservationIgnored private var canSaveLog = false
+    private static let logFile = URL.applicationSupportDirectory.appending(path: "boiler.json")
+
     /// Viessmann allows 1,450 requests a day.
     private static let interval: TimeInterval = 5 * 60
 
@@ -25,6 +29,12 @@ final class BoilerModel {
         let token = store.boilerToken
         isSignedIn = !token.isEmpty
         reading = store.lastBoiler
+        do {
+            log = try BoilerLog.load(Self.logFile) ?? BoilerLog()
+            canSaveLog = true
+        } catch {
+            self.error = "The burner's saved hours can't be read, so no new ones are kept. \(error.localizedDescription)"
+        }
         if !token.isEmpty { connect(token, nil) }
     }
 
@@ -105,6 +115,9 @@ final class BoilerModel {
         reading = Reading(state: state, at: .now)
         store.lastBoiler = reading
         error = nil
+        if canSaveLog, log.add(state, at: .now) {
+            do { try log.save(Self.logFile) } catch { self.error = "The burner's hours couldn't be stored. \(error.localizedDescription)" }
+        }
     }
 
     private func fail(_ error: Error, from client: ViessmannClient) {

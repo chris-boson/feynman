@@ -23,7 +23,8 @@ actor ViessmannSimulator {
         }
         let command = request.url!.absoluteString + "/heating.circuits.0.operating.modes.active/commands/setMode"
         return (Data("""
-        {"data":[{"feature":"heating.boiler.sensors.temperature.main","properties":{"value":{"value":\(mode == "standby" ? 31.5 : 62)}}},
+        {"data":[{"feature":"heating.burners.0.statistics","properties":{"hours":{"value":1234.5},"starts":{"value":678}}},
+        {"feature":"heating.boiler.sensors.temperature.main","properties":{"value":{"value":\(mode == "standby" ? 31.5 : 62)}}},
         {"feature":"heating.circuits.0.operating.modes.active","properties":{"value":{"value":"\(mode)"}},
         "commands":{"setMode":{"uri":"\(command)","isExecutable":true,"params":{"mode":{"constraints":{"enum":["forcedNormal","forcedReduced","heating","standby"]}}}}}}]}
         """.utf8), 200)
