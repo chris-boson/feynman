@@ -7,6 +7,7 @@ struct SettingsView: View {
     @State private var airToken = SharedStore.shared.airToken
     @State private var backup = SharedStore.shared.backup
     @State private var prices = PricesDraft(SharedStore.shared.prices)
+    @State private var showsPorsche = false
     @State private var pricesFailed = false
     @State private var passwordFailed = false
     @Environment(\.dismiss) private var dismiss
@@ -54,6 +55,17 @@ struct SettingsView: View {
                     Text("Loads the past values for the Air tab. The token stays in this iPhone's keychain and is only sent to Awair.")
                 }
                 Section {
+                    if model.car.isSignedIn {
+                        Button("Sign out of Porsche", role: .destructive) { model.car.signOut() }
+                    } else {
+                        Button("Sign in to Porsche") { showsPorsche = true }
+                    }
+                } header: {
+                    Text("Porsche (optional)")
+                } footer: {
+                    Text("Shows the car's battery and lets you change its charging target. This is not an official connection, so it can stop working.")
+                }
+                Section {
                     address("Address of your Google script", text: $backup.address)
                     SecureField("Key", text: $backup.key)
                 } header: {
@@ -75,6 +87,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .sheet(isPresented: $showsPorsche) { PorscheLoginView(car: model.car) }
             .alert("One of the electricity prices isn't a number", isPresented: $pricesFailed) {}
             .alert("The password, token or key couldn't be saved", isPresented: $passwordFailed) {}
         }

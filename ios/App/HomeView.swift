@@ -49,6 +49,7 @@ struct HomeView: View {
             FlowView(now: now, rod: model.rod?.state, rodError: model.rodError, showsRod: !model.hosts.heatingRod.isEmpty)
                 .opacity(model.inverterError == nil ? 1 : 0.5)
                 .card()
+            if model.car.isSignedIn { CarView(model: model.car) }
             StatisticsView(history: model.history)
         }
     }

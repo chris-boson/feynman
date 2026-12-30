@@ -106,6 +106,20 @@ public struct SharedStore {
         writeSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), "feynman.awair")
     }
 
+    /// Porsche's long-lived token. The password isn't stored at all.
+    public var carToken: String { readSecret("feynman.porsche") }
+
+    @discardableResult
+    public func saveCarToken(_ token: String) -> Bool { writeSecret(token, "feynman.porsche") }
+
+    public var lastCar: Reading<CarState>? {
+        defaults.data(forKey: "lastCar").flatMap { try? JSONDecoder().decode(Reading<CarState>.self, from: $0) }
+    }
+
+    public func remember(_ car: Reading<CarState>) { defaults.set(try? JSONEncoder().encode(car), forKey: "lastCar") }
+
+    public func forgetCar() { defaults.removeObject(forKey: "lastCar") }
+
     /// The key is only kept in the keychain.
     public var backup: BackupTarget { BackupTarget(address: defaults.string(forKey: "backupAddress") ?? "", key: readSecret("feynman.backup")) }
 
