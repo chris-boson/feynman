@@ -2,6 +2,18 @@ import FeynmanCore
 import Foundation
 import Observation
 
+/// Lets a client store new tokens until its sign-in ends, because one may arrive just after the owner signed out.
+private final class TokenKeeper: @unchecked Sendable {
+    private let store: SharedStore
+    private let lock = NSLock()
+    private var isOpen = true
+
+    init(_ store: SharedStore) { self.store = store }
+
+    func keep(_ token: String) { lock.withLock { if isOpen { store.saveCarToken(token) } } }
+    func close() { lock.withLock { isOpen = false } }
+}
+
 /// The car as Porsche knows it. A failure here stays here.
 @MainActor @Observable
 final class CarModel {
@@ -14,6 +26,7 @@ final class CarModel {
 
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private var client: PorscheClient?
+    @ObservationIgnored private var keeper: TokenKeeper?
     @ObservationIgnored private var lastAttempt = Date.distantPast
 
     init(store: SharedStore) {
@@ -21,7 +34,7 @@ final class CarModel {
         let token = store.carToken
         isSignedIn = !token.isEmpty
         reading = store.lastCar
-        if !token.isEmpty { client = Self.client(token, nil, store) }
+        if !token.isEmpty { connect(token, nil) }
     }
 
     nonisolated static var send: PorscheSend {
@@ -31,8 +44,11 @@ final class CarModel {
         return Porsche.live()
     }
 
-    private static func client(_ refreshToken: String, _ token: PorscheToken?, _ store: SharedStore) -> PorscheClient {
-        PorscheClient(refreshToken: refreshToken, token: token, send: send) { store.saveCarToken($0) }
+    private func connect(_ refreshToken: String, _ token: PorscheToken?) {
+        keeper?.close()
+        let keeper = TokenKeeper(store)
+        self.keeper = keeper
+        client = PorscheClient(refreshToken: refreshToken, token: token, send: Self.send) { keeper.keep($0) }
     }
 
     /// Reads now and then until its task is cancelled.
@@ -79,8 +95,9 @@ final class CarModel {
 
     /// Returns false if the token couldn't be stored.
     func signedIn(_ token: PorscheToken) -> Bool {
+        keeper?.close()
         guard store.saveCarToken(token.refresh) else { return false }
-        client = Self.client(token.refresh, token, store)
+        connect(token.refresh, token)
         isSignedIn = true
         error = nil
         Task { await refresh() }
@@ -89,6 +106,7 @@ final class CarModel {
 
     func signOut() {
         client = nil
+        keeper?.close()
         store.saveCarToken("")
         store.forgetCar()
         isSignedIn = false
