@@ -170,7 +170,7 @@ private struct HeatingYearsView: View {
     /// Only some of many fit, and at the edges they would be cut off.
     private var labels: [String] {
         guard years.count > 6 else { return years.map(\.name) }
-        return years.indices.filter { $0 > 0 && ($0 - years.count + 2) % 3 == 0 }.map { years[$0].name }
+        return years.indices.filter { $0 > 0 && ($0 - years.count + 2) % 4 == 0 }.map { years[$0].name }
     }
 
     var body: some View {
@@ -190,10 +190,16 @@ private struct HeatingYearsView: View {
             // By itself, the selection only follows a long press inside a scroll view.
             .chartGesture { chart in SpatialTapGesture().onEnded { chart.selectXValue(at: $0.location.x) } }
             .chartXAxis {
-                AxisMarks(values: labels) { AxisValueLabel() }
+                AxisMarks(values: labels) { value in
+                    AxisValueLabel(centered: true, collisionResolution: .disabled) {
+                        // A label only gets the width of its bar, and would wrap in there.
+                        Text(value.as(String.self) ?? "").font(.caption2).lineLimit(1).fixedSize()
+                    }
+                }
             }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
             .frame(height: 180)
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             Text("From July to June. Paler years aren't complete.").font(.caption).foregroundStyle(.secondary)
         }
     }
