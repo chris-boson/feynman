@@ -82,6 +82,7 @@ struct HeatingTimelineView: View {
     let oil: OilModel
     let rod: RodModel
     @State private var content: HeatingTimeline
+    @ScaledMetric(relativeTo: .caption) private var legendWidth = 140.0
     @State private var model: TimelineModel
 
     init(oil: OilModel, rod: RodModel) {
@@ -102,7 +103,9 @@ struct HeatingTimelineView: View {
                 }
                 .pickerStyle(.segmented)
                 figures
+                // Several sources need a second line, and the chart must not move when they appear.
                 Text(selected ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                    .lineLimit(content.subject == .water ? 2 : 1, reservesSpace: true).minimumScaleFactor(0.7)
                 chart
                 if content.subject == .water { sources }
                 Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
@@ -144,7 +147,7 @@ struct HeatingTimelineView: View {
     /// Which color is which, and for how long in the visible stretch.
     private var sources: some View {
         let hours = rod.history.sum(from: model.shown.start, to: model.shown.end).hours
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), alignment: .leading)], alignment: .leading, spacing: 6) {
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
             ForEach(HeatSource.allCases, id: \.self) { source in
                 HStack(spacing: 6) {
                     Circle().fill(source.color).frame(width: 10, height: 10)
@@ -160,7 +163,7 @@ struct HeatingTimelineView: View {
     private var chart: some View {
         TimelineChart(model: model) { viewport, range in
             let detail = content.detail(viewport), isLine = content.subject == .water && detail.isPower
-            HeatingDrawing(
+            return HeatingDrawing(
                 unit: isLine ? "°C" : content.subject.unit, bars: isLine ? [] : bars(detail, viewport), water: isLine ? rod.history.water(in: viewport) : [],
                 step: isLine ? 20 : ChartScale.fitting(range.upperBound * 0.999).step, selection: model.selection
             )

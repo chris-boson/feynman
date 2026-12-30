@@ -12,9 +12,12 @@ final class RodModel {
     /// Counts up whenever there is something new to draw.
     private(set) var revision = 0
 
-    @ObservationIgnored private let store = try? RodStore(
-        directory: .applicationSupportDirectory.appending(path: "rod-values"), seed: Bundle.main.url(forResource: "water", withExtension: "json").map(WaterSeed.load) ?? [:]
-    )
+    /// Reading years of values would hold up the app's start.
+    @ObservationIgnored private let opening = Task.detached(priority: .userInitiated) {
+        try? RodStore(
+            directory: .applicationSupportDirectory.appending(path: "rod-values"), seed: Bundle.main.url(forResource: "water", withExtension: "json").map(WaterSeed.load) ?? [:]
+        )
+    }
     @ObservationIgnored private var nextLoad = SharedStore.shared.nextRodLoad { didSet { SharedStore.shared.nextRodLoad = nextLoad } }
     @ObservationIgnored private var shown: RodSeries?
 
@@ -34,7 +37,7 @@ final class RodModel {
     }
 
     private func load() async {
-        guard let store else { return }
+        guard let store = await opening.value else { return }
         isLoading = true
         defer { isLoading = false }
         // my-PV answers 50 times a day, and today's values matter little.
@@ -75,7 +78,7 @@ final class RodModel {
     }
 
     private func show() async {
-        guard let store else { return }
+        guard let store = await opening.value else { return }
         let series = await store.series
         guard series != shown else { return }
         shown = series

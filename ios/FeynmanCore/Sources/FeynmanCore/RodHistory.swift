@@ -164,7 +164,7 @@ public actor RodStore {
     private var state: State
 
     /// - Parameter seed: values that came with the app, for its first start.
-    public init(directory: URL, seed: [Int: RodSample] = [:]) throws {
+    public init(directory: URL, seed: @autoclosure () -> [Int: RodSample] = [:]) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         file = directory.appending(path: "quarters.json")
         // An earlier version kept whole hours, which can't tell what heated the water.
@@ -172,6 +172,7 @@ public actor RodStore {
         if let saved = try? JSONDecoder().decode(State.self, from: Data(contentsOf: file)) {
             state = saved
         } else {
+            let seed = seed()
             state = State()
             state.series.merge(seed)
             if let first = seed.keys.min(), let last = seed.keys.max() {
