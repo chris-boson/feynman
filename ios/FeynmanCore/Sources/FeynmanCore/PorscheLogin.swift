@@ -153,5 +153,4 @@ public actor PorscheLogin {
         if let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue ? "true" : "false" }
         return "\(value)"
     }
-
 }
