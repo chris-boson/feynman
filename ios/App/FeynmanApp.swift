@@ -16,6 +16,7 @@ struct FeynmanApp: App {
         if let config = HomeConfig.bundled() {
             SharedStore.shared.prefill(config.hosts)
             if let prices = config.prices { SharedStore.shared.prefill(prices) }
+            if let client = config.viessmannClient, SharedStore.shared.boilerClientID.isEmpty { SharedStore.shared.boilerClientID = client }
         }
         _model = State(initialValue: HomeModel(store: .shared))
         #if DEBUG
@@ -44,7 +45,7 @@ struct FeynmanApp: App {
     private var home: some View {
         TabView(selection: $tab) {
             HomeView(model: model).tabItem { Label("Energy", systemImage: "bolt.fill") }.tag(Tab.energy)
-            HeatingView(oil: model.oil, rod: model.rodHistory).tabItem { Label("Heating", systemImage: "flame") }.tag(Tab.heating)
+            HeatingView(boiler: model.boiler, oil: model.oil, rod: model.rodHistory).tabItem { Label("Heating", systemImage: "flame") }.tag(Tab.heating)
             AirView(home: model).tabItem { Label("Air", systemImage: "aqi.medium") }.tag(Tab.air)
             if !model.hosts.blinds.isEmpty {
                 BlindsView(host: model.hosts.blinds)

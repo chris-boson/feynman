@@ -68,18 +68,9 @@ public enum Porsche {
         if let form {
             request.httpMethod = "POST"
             request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            request.httpBody = Data(encode(form).utf8)
+            request.httpBody = Data(OAuth.encode(form).utf8)
         }
         return request
-    }
-
-    static func encode(_ form: [String: String]) -> String {
-        form.sorted { $0.key < $1.key }.map { "\(escaped($0.key))=\(escaped($0.value))" }.joined(separator: "&")
-    }
-
-    static func escaped(_ text: String) -> String {
-        let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        return text.addingPercentEncoding(withAllowedCharacters: plain) ?? ""
     }
 
     /// Errors never carry the address, because it can contain the car's identity.
@@ -95,20 +86,5 @@ public enum Porsche {
         } catch {
             throw PorscheError.unreachable
         }
-    }
-}
-
-/// Opens Porsche's interface. The second part lasts for a long time and belongs in the keychain.
-public struct PorscheToken: Equatable, Sendable {
-    let access: String
-    let expires: Date
-    public let refresh: String
-
-    init?(_ data: Data, previous: String?, now: Date) {
-        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let access = object["access_token"] as? String, let refresh = object["refresh_token"] as? String ?? previous else { return nil }
-        self.access = access
-        self.refresh = refresh
-        expires = now.addingTimeInterval((object["expires_in"] as? NSNumber)?.doubleValue ?? 0)
     }
 }

@@ -3,6 +3,7 @@ import FeynmanCore
 import SwiftUI
 
 struct HeatingView: View {
+    let boiler: BoilerModel
     let oil: OilModel
     let rod: RodModel
     @State private var edited: OilEntry?
@@ -11,7 +12,7 @@ struct HeatingView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if oil.log.entries.isEmpty, oil.error == nil {
+                if oil.log.entries.isEmpty, oil.error == nil, !boiler.isSignedIn {
                     ContentUnavailableView {
                         Label("No oil readings yet", systemImage: "flame")
                     } description: {
@@ -31,12 +32,14 @@ struct HeatingView: View {
         }
         // Only while this tab is on the screen.
         .task(id: scenePhase) { if scenePhase == .active { await rod.run() } }
+        .task(id: scenePhase) { if scenePhase == .active { await boiler.run() } }
     }
 
     private func add(_ kind: OilEntry.Kind) { edited = OilEntry(day: LocalDay(.now), kind: kind, litres: 0) }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if boiler.isSignedIn { BoilerView(model: boiler) }
             if let error = oil.error { Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
             OilSummary(history: oil.history, add: add)
             HeatingTimelineView(oil: oil, rod: rod)

@@ -13,6 +13,7 @@ final class HomeModel {
 
     @ObservationIgnored let backup = BackupModel()
     @ObservationIgnored let car: CarModel
+    @ObservationIgnored let boiler: BoilerModel
     @ObservationIgnored let oil = OilModel()
     @ObservationIgnored let rodHistory = RodModel()
     @ObservationIgnored private let store: SharedStore
@@ -31,6 +32,7 @@ final class HomeModel {
         let hosts = store.hosts
         self.store = store
         car = CarModel(store: store)
+        boiler = BoilerModel(store: store)
         self.hosts = hosts
         inverter = store.lastInverter
         kostal = KostalClient(host: hosts.inverter, password: hosts.password)
