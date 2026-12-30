@@ -26,14 +26,7 @@ struct HeatingView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
             .navigationTitle("Heating")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                Menu("Add", systemImage: "plus") {
-                    Button("Meter reading", systemImage: "gauge") { add(.reading) }
-                    Button("Oil delivery", systemImage: "truck.box") { add(.delivery) }
-                    Button("Level in the tank", systemImage: "cylinder.split.1x2") { add(.level) }
-                }
-            }
+            .withoutTitleBar()
             .sheet(item: $edited) { OilEntryView(oil: oil, entry: $0) }
         }
         // Only while this tab is on the screen.
@@ -45,7 +38,7 @@ struct HeatingView: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let error = oil.error { Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
-            OilSummary(history: oil.history) { add(.reading) }
+            OilSummary(history: oil.history, add: add)
             HeatingTimelineView(oil: oil, rod: rod)
             HeatingYearsView(years: oil.history.years).card()
             NavigationLink {
@@ -65,7 +58,7 @@ struct HeatingView: View {
 
 private struct OilSummary: View {
     let history: OilHistory
-    let addReading: () -> Void
+    let add: (OilEntry.Kind) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -82,10 +75,17 @@ private struct OilSummary: View {
                     Text("Last reading \(last.text(.dateTime.day().month().year()))").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Add a reading", systemImage: "plus", action: addReading).buttonStyle(.bordered).controlSize(.small)
+                Menu {
+                    Button("Meter reading", systemImage: "gauge") { add(.reading) }
+                    Button("Oil delivery", systemImage: "truck.box") { add(.delivery) }
+                    Button("Level in the tank", systemImage: "cylinder.split.1x2") { add(.level) }
+                } label: {
+                    Label("Add", systemImage: "plus")
+                }
+                .buttonStyle(.bordered).controlSize(.small)
             }
             if history.level == nil {
-                Text("Enter the level in the tank once with the plus button, and the app keeps track of it.").font(.caption).foregroundStyle(.secondary)
+                Text("Enter the level in the tank once with the Add button, and the app keeps track of it.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .card()

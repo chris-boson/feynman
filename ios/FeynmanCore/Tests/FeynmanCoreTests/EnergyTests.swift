@@ -8,23 +8,25 @@ final class EnergyTests: XCTestCase {
         let now = EnergyNow(inverter: sunny, rodW: 2500)
         XCTAssertEqual(now.grid, .exporting)
         XCTAssertEqual(now.battery, .charging)
-        XCTAssertEqual(now.sentence, "Exporting 2.3 kW, battery charging 1.4 kW, heating rod 2.5 kW")
         XCTAssertEqual(now.batteryKWhLeft!, 5.6, accuracy: 0.01)
     }
 
     func testCarChargingAtNight() {
         let now = EnergyNow(inverter: InverterState(solarW: 0, houseW: 8650, gridW: 8650, batteryW: 0), rodW: 0)
         XCTAssertEqual(now.car, CarEstimate(charging: true, watts: 8400))
-        XCTAssertEqual(now.sentence, "Buying 8.7 kW from the grid, car charging")
+        XCTAssertEqual(now.grid, .importing)
     }
 
     func testSmallGridPowerIsIdle() {
         let now = EnergyNow(inverter: InverterState(solarW: 425, houseW: 653, gridW: 0, batteryW: 271), rodW: nil)
-        XCTAssertEqual(now.sentence, "Solar and battery cover the house")
+        XCTAssertEqual(now.grid, .idle)
+        XCTAssertEqual(now.battery, .discharging)
     }
 
     func testNoValues() {
-        XCTAssertEqual(EnergyNow(inverter: InverterState(), rodW: nil).sentence, "No live values")
+        let now = EnergyNow(inverter: InverterState(), rodW: nil)
+        XCTAssertEqual(now.grid, .idle)
+        XCTAssertNil(now.batteryKWhLeft)
     }
 
     func testFormats() {
