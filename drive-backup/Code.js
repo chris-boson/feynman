@@ -6,28 +6,42 @@ const QUARTER = 15 * 60000
 const AWAIR = 'https://developer-apis.awair.is/v1/users/self/devices'
 const DRIVE = 'https://www.googleapis.com/drive/v3/files'
 
-// Awair's limits: 7 days a request, 100 requests a day for each monitor, which the iPhone app shares.
-const LONGEST = 7 * DAY
-const MOST_REQUESTS = 30
+const MY_PV = 'https://api.my-pv.com/api/v1/device'
 // Google stops a run after 6 minutes.
 const LONGEST_RUN = 4 * 60000
-// A monitor may have been unplugged for some weeks. Longer than that, and it probably wasn't there yet.
-const MOST_EMPTY_WEEKS = 8
-// Values that the monitor uploaded late.
-const OVERLAP = 2 * DAY
+
+// Awair's limits: 7 days a request, 100 requests a day for each monitor, which the iPhone app shares.
+const AIR_LIMITS = {
+  longest: 7 * DAY,
+  mostRequests: 30,
+  // A monitor may have been unplugged for some weeks. Longer than that, and it probably wasn't there yet.
+  mostEmpty: 8,
+  // Values that the monitor uploaded late.
+  overlap: 2 * DAY,
+}
+// my-PV's limits: 3000 values a request, 50 requests a day, which the iPhone app shares.
+const ROD_LIMITS = {
+  longest: 30 * DAY,
+  mostRequests: 20,
+  // The rod's history has a gap of seven months.
+  mostEmpty: 9,
+  overlap: 2 * DAY,
+}
 
 const AIR_SENSORS = ['co2', 'temp', 'humid', 'voc', 'pm25']
 const AIR_COLUMNS =
   'time_utc,score,co2_ppm,temperature_c,humidity_percent,voc_ppb,pm25_ug_m3'
+const ROD_COLUMNS = 'time_utc,rod_wh,water_c'
+
+const timeKey = (value) =>
+  Number.isFinite(value) && value >= Date.UTC(2000, 0) ? toTime(value) : null
+
 const KINDS = {
   // battery_w is positive while discharging, inverter_w negative while charging from the grid.
   energy: {
     columns:
       'time_utc,solar_w,battery_w,battery_percent,house_from_battery_w,house_from_solar_w,house_from_grid_w,inverter_w,house_w',
-    toKey: (value) => {
-      if (!Number.isFinite(value) || value < Date.UTC(2000, 0)) return null
-      return toTime(value)
-    },
+    toKey: timeKey,
     toFile: (key) => `energy-${key.slice(0, 7)}.csv`,
   },
   days: {
@@ -35,6 +49,12 @@ const KINDS = {
       'day,solar_wh,house_wh,house_from_solar_wh,house_from_battery_wh,house_from_grid_wh,bought_wh,fed_in_wh,battery_in_wh,battery_out_wh',
     toKey: (value) => (/^\d{4}-\d\d-\d\d$/.test(value) ? value : null),
     toFile: () => 'energy-days.csv',
+  },
+  // Hours and starts are running totals.
+  boiler: {
+    columns: 'time_utc,burner_hours,burner_starts,boiler_c',
+    toKey: timeKey,
+    toFile: (key) => `boiler-${key.slice(0, 4)}.csv`,
   },
 }
 
@@ -64,10 +84,32 @@ function setup() {
 
 /** Google sends an email about a scheduled run that throws, so throwing is the alarm. */
 function runDaily() {
-  ignoreDailyLimit(backUpAir)
-  const now = Date.now()
-  const lastEnergy = Number(property('LAST_ENERGY'))
-  if (lastEnergy && now - lastEnergy > 30 * DAY)
+  const deadline = Date.now() + LONGEST_RUN
+  // The rod first, because it needs fewer requests.
+  const problems = [
+    ...problemsOf('Heating rod', () => backUpRod(deadline)),
+    ...problemsOf('Awair', () => backUpAir(deadline)),
+    ...problemsOf('Energy', checkEnergy),
+  ]
+  if (problems.length) throw new Error(problems.join(' '))
+}
+
+/** One source's trouble doesn't keep the others from being saved. */
+function problemsOf(name, work) {
+  try {
+    work()
+  } catch (error) {
+    if (!error.isDailyLimit) return [`${name}: ${error.message}`]
+    console.log(
+      `${name}: no more requests are allowed today. The rest follows tomorrow.`
+    )
+  }
+  return []
+}
+
+function checkEnergy() {
+  const last = Number(property('LAST_ENERGY'))
+  if (last && Date.now() - last > 30 * DAY)
     throw new Error(
       'No energy values from the iPhone app for 30 days. Open the app at home.'
     )
@@ -186,51 +228,93 @@ function toText(note) {
   return /[",]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe
 }
 
-/** One monitor's trouble doesn't keep the others from being saved. */
-function backUpAir() {
+function backUpAir(deadline) {
   const folder = withLock(findFolder)
   const { devices } = askAwair(AWAIR)
   if (!devices.length)
     throw new Error('There is no Awair in the account of this token.')
-  const deadline = Date.now() + LONGEST_RUN
-  const problems = []
-  for (const device of devices) {
-    try {
-      ignoreDailyLimit(() => backUpMonitor(device, folder, deadline))
-    } catch (error) {
-      problems.push(`${device.name || device.deviceType}: ${error.message}`)
-    }
-  }
+  const problems = devices.flatMap((device) =>
+    problemsOf(device.name || device.deviceType, () =>
+      backUpMonitor(device, folder, deadline)
+    )
+  )
   if (problems.length) throw new Error(problems.join(' '))
 }
 
 function backUpMonitor({ deviceType, deviceId, name }, folder, deadline) {
   const now = Math.floor(Date.now() / QUARTER) * QUARTER
   const propertyName = `AIR_${deviceType}_${deviceId}`
-  const saved = JSON.parse(property(propertyName) || 'null')
-  // In a new folder, everything has to be loaded again.
-  const isFirst = !saved || saved.folder !== folder
   // The label stays when the monitor is renamed, so that its files stay together.
-  const progress = isFirst
-    ? {
-        folder,
-        label: `${toLabel(name || deviceType)}-${deviceId}`,
-        from: now,
-        to: now,
-        emptyWeeks: 0,
-        newest: 0,
-      }
-    : saved
-  let requests = 0
-
-  const load = (from, to) => {
-    requests += 1
+  const label = `${toLabel(name || deviceType)}-${deviceId}`
+  const progress = startOrGoOn(propertyName, { folder, label }, now)
+  catchUp(propertyName, progress, now, AIR_LIMITS, deadline, (from, to) => {
     const rows = airValues(`${AWAIR}/${deviceType}/${deviceId}`, from, to)
     store(
       rows,
       AIR_COLUMNS,
       (key) => `air-${progress.label}-${key.slice(0, 7)}.csv`
     )
+    return rows
+  })
+}
+
+/** The heating rod is optional: it needs MYPV_TOKEN and MYPV_SERIAL in the script properties. */
+function backUpRod(deadline) {
+  const token = (property('MYPV_TOKEN') || '').trim()
+  const serial = (property('MYPV_SERIAL') || '').trim()
+  if (!token && !serial) return
+  if (!token || !/^\d{16}$/.test(serial))
+    throw new Error(
+      'Add both MYPV_TOKEN and MYPV_SERIAL, the 16 digits of the serial number.'
+    )
+  const today = Utilities.formatDate(new Date(), 'Europe/Berlin', 'yyyy-MM-dd')
+  // my-PV is asked for whole days, including today.
+  const end = Date.parse(today) + DAY
+  const folder = withLock(findFolder)
+  const progress = startOrGoOn('ROD', { folder, label: 'rod' }, end)
+  catchUp('ROD', progress, end, ROD_LIMITS, deadline, (from, to) => {
+    const rows = rodValues(serial, token, from, to)
+    store(rows, ROD_COLUMNS, (key) => `rod-${key.slice(0, 7)}.csv`)
+    return rows
+  })
+}
+
+/** The token could also control the rod, so this only ever reads. */
+function rodValues(serial, token, from, to) {
+  const values = askCloud(
+    `${MY_PV}/${serial}/logdata?beginDate=${toDay(from)}&endDate=${toDay(to - DAY)}` +
+      '&timezone=Europe%2FBerlin&interval=15m',
+    token,
+    'my-PV',
+    'MYPV_TOKEN'
+  )
+  // An empty stretch may come as an empty list.
+  return Object.entries(values).flatMap(([time, fields]) => {
+    const key = timeKey(Date.parse(time))
+    if (!key) throw new Error('my-PV gave an unexpected answer.')
+    const energy = fields.i_power?.sum
+    const water = fields.i_temp1?.mean
+    const isKnown = Number.isFinite(energy) || Number.isFinite(water)
+    // my-PV gives the temperature in tenths of a degree.
+    return isKnown
+      ? [[key, energy, Number.isFinite(water) ? water / 10 : null]]
+      : []
+  })
+}
+
+/** In a new folder, everything has to be loaded again. */
+function startOrGoOn(propertyName, { folder, label }, now) {
+  const saved = JSON.parse(property(propertyName) || 'null')
+  if (saved && saved.folder === folder) return saved
+  return { folder, label, from: now, to: null, emptyWeeks: 0, newest: 0 }
+}
+
+/** Loads what is new, then older values until there are none. */
+function catchUp(propertyName, progress, now, limits, deadline, loadAndStore) {
+  let requests = 0
+  const load = (from, to) => {
+    requests += 1
+    const rows = loadAndStore(from, to)
     progress.newest = Math.max(
       progress.newest,
       ...rows.map(([key]) => Date.parse(key))
@@ -239,25 +323,26 @@ function backUpMonitor({ deviceType, deviceId, name }, folder, deadline) {
   }
   // Only after the values are stored, so that a failed stretch is asked for again.
   const save = () => setProperty(propertyName, JSON.stringify(progress))
-  const mayAsk = () => requests < MOST_REQUESTS && Date.now() < deadline
+  const mayAsk = () => requests < limits.mostRequests && Date.now() < deadline
 
-  let isCurrent = isFirst
+  let isCurrent = progress.to === null
+  progress.to = progress.to ?? now
   while (!isCurrent && mayAsk()) {
-    const from = progress.to - OVERLAP
-    const to = Math.min(now, from + LONGEST)
+    const from = progress.to - limits.overlap
+    const to = Math.min(now, from + limits.longest)
     load(from, to)
     progress.to = to
     isCurrent = to === now
     save()
   }
-  while (progress.emptyWeeks < MOST_EMPTY_WEEKS && mayAsk()) {
-    const from = progress.from - LONGEST
+  while (progress.emptyWeeks < limits.mostEmpty && mayAsk()) {
+    const from = progress.from - limits.longest
     let count = 0
     try {
       count = load(from, progress.from)
     } catch (error) {
-      // Awair may refuse to answer for times that it no longer has.
-      if (!error.isRefused) throw error
+      // Older times may be refused instead of answered with nothing.
+      if (!error.isRefused || !progress.newest) throw error
     }
     progress.from = from
     progress.emptyWeeks = count ? 0 : progress.emptyWeeks + 1
@@ -266,20 +351,9 @@ function backUpMonitor({ deviceType, deviceId, name }, folder, deadline) {
   console.log(`${progress.label}: loaded back to ${toTime(progress.from)}`)
 
   const silence = now - progress.newest
-  // Only for a week, because a monitor may have been put away for good.
+  // Only for a week, because a device may have been put away for good.
   if (progress.newest && silence > 14 * DAY && silence < 21 * DAY)
-    throw new Error('No new air values for two weeks.')
-}
-
-function ignoreDailyLimit(work) {
-  try {
-    work()
-  } catch (error) {
-    if (!error.isDailyLimit) throw error
-    console.log(
-      'Awair allows no more requests today. The rest follows tomorrow.'
-    )
-  }
+    throw new Error('No new values for two weeks.')
 }
 
 function toLabel(name) {
@@ -308,15 +382,19 @@ function airValues(device, from, to) {
 }
 
 function askAwair(url) {
+  return askCloud(url, property('AWAIR_TOKEN').trim(), 'Awair', 'AWAIR_TOKEN')
+}
+
+function askCloud(url, token, name, tokenProperty) {
   const response = UrlFetchApp.fetch(url, {
-    headers: { Authorization: `Bearer ${property('AWAIR_TOKEN').trim()}` },
+    headers: { Authorization: `Bearer ${token}` },
     muteHttpExceptions: true,
   })
   const status = response.getResponseCode()
   if (status === 200) return JSON.parse(response.getContentText())
   if (status === 401 || status === 403)
-    throw new Error('Awair did not accept the token in AWAIR_TOKEN.')
-  const error = new Error(`Awair answered with error ${status}.`)
+    throw new Error(`${name} did not accept the token in ${tokenProperty}.`)
+  const error = new Error(`${name} answered with error ${status}.`)
   error.isDailyLimit = status === 429
   error.isRefused = status >= 400 && status < 500 && status !== 429
   throw error
@@ -433,6 +511,10 @@ function withLock(work) {
 
 function toTime(milliseconds) {
   return new Date(milliseconds).toISOString().slice(0, 19) + 'Z'
+}
+
+function toDay(milliseconds) {
+  return toTime(milliseconds).slice(0, 10)
 }
 
 function property(name) {
