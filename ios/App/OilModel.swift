@@ -60,36 +60,3 @@ final class OilModel {
         revision += 1
     }
 }
-
-/// Oil per day, week or month.
-@MainActor
-final class OilTimeline: TimelineContent {
-    let oil: OilModel
-
-    init(_ oil: OilModel) { self.oil = oil }
-
-    var available: ClosedRange<LocalDay> {
-        let today = LocalDay(.now)
-        return min(oil.history.first ?? today, today)...today
-    }
-
-    func prepare(_ viewport: Viewport) {}
-
-    func scale(_ viewport: Viewport) -> TimelineScale {
-        let detail = Self.detail(viewport)
-        let highest = oil.history.bars(detail, in: viewport).map(\.litres).max() ?? 0
-        return TimelineScale(unit: "\(detail)", range: 0...ChartScale.fitting(max(highest, 1)).top)
-    }
-
-    func place(at time: Double, in viewport: Viewport) -> Double? { bar(at: time, in: viewport).map { ($0.start + $0.end) / 2 } }
-
-    func bar(at time: Double, in viewport: Viewport) -> OilBar? {
-        oil.history.bars(Self.detail(viewport), in: viewport).first { ($0.start..<$0.end).contains(time) }
-    }
-
-    /// Readings are days apart, so there is nothing below a day.
-    static func detail(_ viewport: Viewport) -> Detail {
-        let detail = Detail(span: viewport.span)
-        return detail.isPower ? .days : detail
-    }
-}

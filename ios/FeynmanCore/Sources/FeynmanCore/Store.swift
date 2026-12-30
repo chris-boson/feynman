@@ -106,6 +106,20 @@ public struct SharedStore {
         writeSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), "feynman.awair")
     }
 
+    /// Opens the heating rod in my-PV's cloud. Only kept in the keychain.
+    public var rodToken: String { readSecret("feynman.mypv") }
+
+    @discardableResult
+    public func saveRodToken(_ token: String) -> Bool {
+        writeSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), "feynman.mypv")
+    }
+
+    /// Found by the app itself at home, or entered.
+    public var rodSerial: String {
+        get { defaults.string(forKey: "rodSerial") ?? "" }
+        nonmutating set { defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "rodSerial") }
+    }
+
     /// Porsche's long-lived token. The password isn't stored at all.
     public var carToken: String { readSecret("feynman.porsche") }
 
