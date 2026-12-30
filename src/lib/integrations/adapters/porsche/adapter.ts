@@ -32,9 +32,15 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
 
 // Status values from ha-porscheconnect's translations. Which ones imply a plugged-in cable is our inference.
 const CHARGING_STATUSES = new Set(['CHARGING', 'INSTANT_CHARGING', 'INITIALISING'])
-const PLUGGED_NOT_CHARGING_STATUSES = new Set(['NOT_CHARGING', 'CHARGING_COMPLETED', 'CHARGING_ERROR'])
+const PLUGGED_NOT_CHARGING_STATUSES = new Set([
+  'NOT_CHARGING',
+  'CHARGING_PAUSED',
+  'CHARGING_COMPLETED',
+  'CHARGING_ERROR',
+])
 const NOT_CHARGING_STATUSES = new Set([
   'NOT_CHARGING',
+  'CHARGING_PAUSED',
   'CHARGING_COMPLETED',
   'CHARGING_ERROR',
   'NOT_PLUGGED',

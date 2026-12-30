@@ -2,7 +2,7 @@
 
 Written 2026-11-15. Time-boxed, read-only.
 
-**Nothing in this document has been verified against the real car.** The check script has not been run yet, because `PORSCHE_EMAIL` / `PORSCHE_PASSWORD` were not set in the environment the spike ran in. Each claim carries one of these tags:
+Written before the first run against the real car; what has been confirmed since is under [Verified](#verified-against-the-real-car-2026-12-30-taycan-4s-model-year-2026). Each claim carries one of these tags:
 
 - **[lib]**: read from the source of `pyporscheconnectapi` 0.2.11 (commit `dd13985`, 2026-11-14) or `ha-porscheconnect` 0.1.13 (`manifest.json` at commit `b4c5319`).
 - **[reports]**: from user reports in those projects' issue trackers.
@@ -26,14 +26,22 @@ Sources:
 
 ## Update 2026-12-30
 
-Rechecked against the library and issue tracker; still nothing run against the real car.
+Rechecked against the library and issue tracker.
 
 - 0.2.11 is still the latest library release and our login constants match it [lib].
 - Porsche often asks for a captcha on a fresh login, so the check script now lets the owner answer it.
 - One open report of `401` on the vehicle list after a successful login, on a 2022 Cayenne E-Hybrid (ha#485, 2026-12-27) [reports].
 - Target changes: on a Cayenne S Electric the command was accepted and then failed (ha#484, 2026-12-25). On a Taycan, one owner's changes were ignored until "instant charging" was turned off (ha#319) [reports].
 - Newer payloads carry the power in `chargingPowerkW` and leave `chargingPower` at 0 (ha#472) [reports]; the adapter reads both.
-- The owner already charges at a fixed 4 kW and switches charging by moving the target in the Porsche app. That removes the "wallbox current" objection below, so what remains open is whether the API's target change works on this car.
+- The owner already charges at a fixed 4 kW and switches charging by moving the target in the Porsche app. That removes the "wallbox current" objection below, and the API's target change works on this car (below).
+
+### Verified against the real car, 2026-12-30 (Taycan 4S, model year 2026)
+
+- Login and stored overview work. `expires_in` is 3600 s, with a refresh token.
+- `CHARGING_PROFILES` is disabled; the target is in `CHARGING_SETTINGS.targetSoc` and `CHARGING_SUMMARY.targetSoC`.
+- Offered: `CHARGING_SETTINGS_EDIT`, `DEPARTURES_EDIT`, `DIRECT_CHARGING_START`/`STOP`, `CHARGING_STOP`. `CHARGING_START` was disabled while charging was complete.
+- `CHARGING_SETTINGS_EDIT` from 50 to 55 % was `PERFORMED` after 9 s and showed up in the stored overview and the Porsche app.
+- The status then became `CHARGING_PAUSED`, with a night-only schedule set in the car (mode `CYCLIC_DEPARTURE`). Whether a target change starts and stops charging without that schedule is not observed yet.
 
 ## Auth flow (Porsche ID)
 
