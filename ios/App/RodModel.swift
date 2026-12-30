@@ -12,7 +12,9 @@ final class RodModel {
     /// Counts up whenever there is something new to draw.
     private(set) var revision = 0
 
-    @ObservationIgnored private let store = try? RodStore(directory: .applicationSupportDirectory.appending(path: "rod-values"))
+    @ObservationIgnored private let store = try? RodStore(
+        directory: .applicationSupportDirectory.appending(path: "rod-values"), seed: Bundle.main.url(forResource: "water", withExtension: "json").map(WaterSeed.load) ?? [:]
+    )
     @ObservationIgnored private var nextLoad = SharedStore.shared.nextRodLoad { didSet { SharedStore.shared.nextRodLoad = nextLoad } }
     @ObservationIgnored private var shown: RodSeries?
 
@@ -39,10 +41,10 @@ final class RodModel {
         nextLoad = .now.addingTimeInterval(3600)
         do {
             let cloud = RodCloud(serial: try await serial(), token: SharedStore.shared.rodToken, send: Self.send)
-            try await store.loadNew { try await cloud.hours($0, $1) }
+            try await store.loadNew { try await cloud.samples($0, $1) }
             await show()
             while !(await store.isComplete) {
-                try await store.loadOlder { try await cloud.hours($0, $1) }
+                try await store.loadOlder { try await cloud.samples($0, $1) }
                 await show()
                 try await Task.sleep(for: .seconds(1))
             }
