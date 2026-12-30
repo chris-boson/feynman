@@ -47,6 +47,11 @@ enum DebugLaunch {
         try Date(query.first { $0.name == name }?.value ?? "", strategy: .iso8601).timeIntervalSince1970
     }
 
+    /// Stands in for Porsche: any e-mail works, "wrong" is a wrong password, and the picture says "abc".
+    static let porsche: PorscheSend? = environment["FEYNMAN_PORSCHE"] == nil ? nil : { @Sendable request in
+        try await PorscheSimulator.shared.answer(request)
+    }
+
     static func seedHosts() {
         guard let host = environment["FEYNMAN_DEVICE_HOST"] else { return }
         SharedStore.shared.save(

@@ -59,5 +59,8 @@ struct FeynmanApp: App {
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.backup.run(model.history) }
             }
+            .task(id: scenePhase) {
+                if scenePhase == .active { await model.car.run() }
+            }
     }
 }

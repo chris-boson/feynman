@@ -12,6 +12,7 @@ final class HomeModel {
     private(set) var rodError: String?
 
     @ObservationIgnored let backup = BackupModel()
+    @ObservationIgnored let car: CarModel
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private var kostal: KostalClient
     @ObservationIgnored private var heatingRod: HeatingRodClient?
@@ -27,6 +28,7 @@ final class HomeModel {
     init(store: SharedStore) {
         let hosts = store.hosts
         self.store = store
+        car = CarModel(store: store)
         self.hosts = hosts
         inverter = store.lastInverter
         kostal = KostalClient(host: hosts.inverter, password: hosts.password)
