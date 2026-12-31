@@ -43,7 +43,7 @@ struct FeynmanApp: App {
     private var pages: [PagedTabs.Page] {
         var pages = [
             PagedTabs.Page(.energy, "Energy", "bolt.fill", HomeView(model: model)),
-            PagedTabs.Page(.heating, "Heating", "flame", heating),
+            PagedTabs.Page(.heating, "Heating", "flame.fill", heating),
             PagedTabs.Page(.air, "Air", "aqi.medium", AirView(home: model)),
         ]
         if !model.hosts.blinds.isEmpty {
