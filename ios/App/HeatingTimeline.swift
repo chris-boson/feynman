@@ -55,7 +55,7 @@ final class HeatingTimeline: TimelineContent {
             return TimelineScale(unit: unit, range: 0...ChartScale.fitting(max(highest, 1)).top)
         case .water:
             let highest = rod.history.bars(detail, in: viewport).map { $0.hours.values.reduce(0, +) }.max() ?? 0
-            return TimelineScale(unit: unit, ranges: [0...80, 0...ChartScale.fitting(max(highest, 1)).top])
+            return TimelineScale(unit: unit, ranges: [0...100, 0...ChartScale.fitting(max(highest, 1)).top])
         }
     }
 
