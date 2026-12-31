@@ -151,7 +151,7 @@ struct BatteryCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Capacity (est.)").font(.subheadline)
                 Spacer()
-                Text("\(Format.percent(estimate.map { $0.wattHours / BatteryDischarge.originalWattHours * 100 })) of new").font(.subheadline).foregroundStyle(.secondary)
+                Text("\(Format.percent(estimate.map { $0.wattHours / $0.whenNew * 100 })) of new").font(.subheadline).foregroundStyle(.secondary)
                 Text(Format.energy(estimate?.wattHours)).font(.title3.bold())
             }
             Text(source(estimate)).font(.caption).foregroundStyle(.secondary)
@@ -160,12 +160,24 @@ struct BatteryCard: View {
                     RectangleMark(xStart: .value("From", shown.lowerBound), xEnd: .value("To", shown.upperBound))
                         .foregroundStyle(Color.primary.opacity(0.08))
                 }
+                ForEach(Array(capacity.assumed.enumerated()), id: \.offset) { index, line in
+                    ForEach(line, id: \.time) { one in
+                        LineMark(
+                            x: .value("Day", Date(timeIntervalSince1970: one.time)), y: .value("kWh", one.wattHours / 1000),
+                            series: .value("Line", "Assumed \(index)")
+                        )
+                        .foregroundStyle(Color.discharging).lineStyle(StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                    }
+                }
                 ForEach(capacity.discharges, id: \.time) { one in
                     PointMark(x: .value("Day", Date(timeIntervalSince1970: one.time)), y: .value("kWh", one.wattHours / 1000))
                         .foregroundStyle(Color.discharging.opacity(0.45)).symbolSize(30)
                 }
                 ForEach(capacity.trend, id: \.time) { one in
-                    LineMark(x: .value("Day", Date(timeIntervalSince1970: one.time)), y: .value("kWh", one.wattHours / 1000))
+                    LineMark(
+                        x: .value("Day", Date(timeIntervalSince1970: one.time)), y: .value("kWh", one.wattHours / 1000),
+                        series: .value("Line", "Measured")
+                    )
                         .foregroundStyle(Color.discharging).lineStyle(StrokeStyle(lineWidth: 2, lineJoin: .round))
                 }
             }
@@ -175,14 +187,15 @@ struct BatteryCard: View {
             .chartYAxisLabel("kWh")
             .frame(height: 150)
             .accessibilityLabel("Battery capacity since \(first)")
-            Text("Each dot is one time from full to nearly empty, scaled to 100 %. The line is the middle of five. New, it held \(Format.energy(BatteryDischarge.originalWattHours)) with all three modules.")
+            Text("Each dot is one time from full to nearly empty, scaled to 100 %. The line is the middle of five. The dashed part before \(first) isn't measured: it assumes 2.56 kWh a module, the third one since October 2023, and even ageing.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }
 
     private func source(_ estimate: BatteryCapacity.Estimate?) -> String {
-        guard let estimate else { return "Not known before \(first)" }
+        guard let estimate else { return "No battery in this time" }
         return switch estimate.count {
+        case _ where estimate.isPartlyAssumed: estimate.count == 0 ? "Assumed from the size of the modules, not measured" : "Partly assumed, with \(estimate.count) full runs in this time"
         case 0: "Interpolated, without a full run in this time"
         case 1: "From the trend, with 1 full run in this time"
         default: "From the trend, with \(estimate.count) full runs in this time"
@@ -191,7 +204,7 @@ struct BatteryCard: View {
 
     /// The part of the chart that the timeline shows, never too narrow to see.
     private var shown: ClosedRange<Date>? {
-        guard let first = capacity.discharges.first?.time, let last = capacity.discharges.last?.time, last > first, range.end > first else { return nil }
+        guard let first = capacity.assumed.first?.first?.time ?? capacity.discharges.first?.time, let last = capacity.discharges.last?.time, last > first, range.end > first else { return nil }
         let least = (last - first) / 100
         let start = min(max(range.start, first), last - least)
         return Date(timeIntervalSince1970: start)...Date(timeIntervalSince1970: max(start + least, min(range.end, last)))

@@ -2,9 +2,6 @@ import Foundation
 
 /// The battery on its way from full to nearly empty, which shows how much it still holds.
 public struct BatteryDischarge: Equatable, Sendable {
-    /// A BYD Battery-Box Premium HVS with three modules, when new.
-    public static let originalWattHours = 7680.0
-
     /// When it was nearly empty.
     public let time: Double
     /// What it would give from 100 to 0 %, worked out from the part that it went through.
@@ -16,38 +13,83 @@ public struct BatteryDischarge: Equatable, Sendable {
 public struct BatteryCapacity: Equatable, Sendable {
     public struct Estimate: Equatable, Sendable {
         public let wattHours: Double
+        /// What the modules of that time held when they were new.
+        public let whenNew: Double
         /// The discharges in that time. Without any, the value lies between those before and after it.
         public let count: Int
+        /// At least a part is from before the first discharge.
+        public let isPartlyAssumed: Bool
     }
+
+    struct Modules: Equatable, Sendable {
+        let since: Double
+        let wattHours: Double
+    }
+
+    /// BYD Battery-Box Premium HVS, 2.56 kWh each. The daily totals show when the third one came.
+    static let home = [
+        Modules(since: LocalDay(year: 2021, month: 12, day: 15).start, wattHours: 5120),
+        Modules(since: LocalDay(year: 2023, month: 10, day: 7).start, wattHours: 2560),
+    ]
 
     public let discharges: [BatteryDischarge]
     /// At each discharge, the middle one of the five around it.
     public let trend: [BatteryDischarge]
 
-    public init(_ discharges: [BatteryDischarge] = []) {
+    private let modules: [Modules]
+    /// The share that each module loses in a second.
+    private let ageing: Double
+
+    public init(_ discharges: [BatteryDischarge] = []) { self.init(discharges, modules: Self.home) }
+
+    init(_ discharges: [BatteryDischarge], modules: [Modules]) {
         self.discharges = discharges
-        trend = discharges.indices.map { index in
+        self.modules = modules
+        let trend = discharges.indices.map { index in
             let near = discharges[max(0, index - 2)...min(discharges.count - 1, index + 2)].map(\.wattHours).sorted()
             let middle = near.count / 2
             return BatteryDischarge(time: discharges[index].time, wattHours: near.count % 2 == 1 ? near[middle] : (near[middle - 1] + near[middle]) / 2)
         }
+        self.trend = trend
+        // The same for all, so that the assumed line ends where the measured one begins.
+        let first = trend.first, before = modules.filter { $0.since < first?.time ?? 0 }
+        let age = before.reduce(0) { $0 + $1.wattHours * ((first?.time ?? 0) - $1.since) }
+        ageing = age > 0 ? max(0, (before.reduce(0) { $0 + $1.wattHours } - (first?.wattHours ?? 0)) / age) : 0
     }
 
-    /// The trend's mean over a stretch of time, up to now. Nil before the first discharge.
+    /// Before the first discharge there are only daily totals, so these are the modules' sizes with even ageing. One line for each set of modules.
+    public var assumed: [[BatteryDischarge]] {
+        guard let end = trend.first?.time else { return [] }
+        let starts = modules.map(\.since).filter { $0 < end }
+        return zip(starts, starts.dropFirst().map { $0 - 1 } + [end - 1]).map { start, end in
+            [start, end].map { BatteryDischarge(time: $0, wattHours: value(at: $0)) }
+        }
+    }
+
+    /// The mean over a stretch of time, up to now. Nil before there was a battery, and without any discharge.
     public func estimate(from start: Double, to end: Double, now: Double = Date.now.timeIntervalSince1970) -> Estimate? {
         guard let first = trend.first else { return nil }
-        let start = max(start, first.time), end = min(end, now)
+        let start = max(start, min(first.time, modules.first?.since ?? first.time)), end = min(end, now)
         guard start <= end else { return nil }
-        let times = [start] + trend.map(\.time).filter { $0 > start && $0 < end } + [end]
-        var area = 0.0
-        for (a, b) in zip(times, times.dropFirst()) { area += (value(at: a) + value(at: b)) / 2 * (b - a) }
-        return Estimate(wattHours: end > start ? area / (end - start) : value(at: start), count: discharges.filter { $0.time >= start && $0.time <= end }.count)
+        // New modules are a step, which has two sides.
+        let corners = modules.flatMap { [$0.since - 1, $0.since] } + [first.time - 1] + trend.map(\.time)
+        let times = [start] + corners.filter { $0 > start && $0 < end }.sorted() + [end]
+        func mean(_ value: (Double) -> Double) -> Double {
+            guard end > start else { return value(start) }
+            return zip(times, times.dropFirst()).reduce(0) { $0 + (value($1.0) + value($1.1)) / 2 * ($1.1 - $1.0) } / (end - start)
+        }
+        return Estimate(
+            wattHours: mean(value), whenNew: mean { time in installed(at: time).reduce(0) { $0 + $1.wattHours } },
+            count: discharges.filter { $0.time >= start && $0.time <= end }.count, isPartlyAssumed: start < first.time
+        )
     }
 
-    /// On the line from one discharge to the next, and level after the last one.
+    private func installed(at time: Double) -> [Modules] { modules.filter { $0.since <= time } }
+
+    /// Assumed before the first discharge, then on the line from one to the next, and level after the last one.
     private func value(at time: Double) -> Double {
         guard let next = trend.firstIndex(where: { $0.time > time }) else { return trend[trend.count - 1].wattHours }
-        guard next > 0 else { return trend[0].wattHours }
+        guard next > 0 else { return installed(at: time).reduce(0) { $0 + $1.wattHours * (1 - ageing * (time - $1.since)) } }
         let a = trend[next - 1], b = trend[next]
         return a.wattHours + (b.wattHours - a.wattHours) * (time - a.time) / (b.time - a.time)
     }

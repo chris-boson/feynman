@@ -139,7 +139,7 @@ final class BatteryTests: XCTestCase {
     }
 
     private func capacity(_ values: [Double]) -> BatteryCapacity {
-        BatteryCapacity(values.enumerated().map { BatteryDischarge(time: Double($0) * 100, wattHours: $1) })
+        BatteryCapacity(values.enumerated().map { BatteryDischarge(time: Double($0) * 100, wattHours: $1) }, modules: [])
     }
 
     func testTheTrendIsTheMiddleOfTheFiveAround() {
@@ -165,5 +165,28 @@ final class BatteryTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(capacity.estimate(from: 500, to: 600, now: 1000)).wattHours, 5)
         XCTAssertNil(capacity.estimate(from: 2000, to: 3000, now: 1000))
         XCTAssertNil(BatteryCapacity().estimate(from: 0, to: 100, now: 1000))
+    }
+
+    func testBeforeTheFirstDischargeTheModulesAreAssumedToAgeEvenly() throws {
+        let first = BatteryDischarge(time: 2000, wattHours: 1300)
+        // 1000 Wh for 2000 seconds and 500 Wh for 1000 lost 200 Wh.
+        let capacity = BatteryCapacity([first], modules: [.init(since: 0, wattHours: 1000), .init(since: 1000, wattHours: 500)])
+        let lines = capacity.assumed
+        XCTAssertEqual(lines.map { $0.map(\.time) }, [[0, 999], [1000, 1999]])
+        XCTAssertEqual(lines[0][0].wattHours, 1000, accuracy: 0.01)
+        XCTAssertEqual(lines[0][1].wattHours, 920, accuracy: 0.1)
+        XCTAssertEqual(lines[1][0].wattHours, 1420, accuracy: 0.1)
+        XCTAssertEqual(lines[1][1].wattHours, 1300, accuracy: 0.2)
+
+        let early = try XCTUnwrap(capacity.estimate(from: -500, to: 500, now: 9000))
+        XCTAssertEqual(early.wattHours, 980, accuracy: 0.1)
+        XCTAssertEqual(early.whenNew, 1000, accuracy: 0.1)
+        XCTAssertTrue(early.isPartlyAssumed)
+        let across = try XCTUnwrap(capacity.estimate(from: 0, to: 2000, now: 9000))
+        XCTAssertEqual(across.wattHours, (960 + 1360) / 2, accuracy: 1)
+        XCTAssertEqual(across.whenNew, 1250, accuracy: 1)
+        XCTAssertFalse(try XCTUnwrap(capacity.estimate(from: 2000, to: 3000, now: 9000)).isPartlyAssumed)
+        XCTAssertNil(capacity.estimate(from: -500, to: -100, now: 9000))
+        XCTAssertTrue(BatteryCapacity().assumed.isEmpty)
     }
 }
