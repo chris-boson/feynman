@@ -126,6 +126,15 @@ public struct RodHistory: Equatable, Sendable {
         return b.measured > a.measured ? b.wattHours - a.wattHours : nil
     }
 
+    /// The rod's energy on a day of which at most a sixth is missing. Single gaps between readings don't count as missing.
+    func wholeDay(from start: Double, to end: Double) -> Double? {
+        let low = Int((start / RodSeries.length).rounded()) - series.first, high = Int((end / RodSeries.length).rounded()) - series.first
+        let water = series.waterC
+        func isKnown(_ index: Int) -> Bool { water.indices.contains(index) && water[index] != nil }
+        let known = (low..<high).filter { isKnown($0) || isKnown($0 - 1) && isKnown($0 + 1) }.count
+        return known >= 80 ? wattHours(from: start, to: end) ?? 0 : nil
+    }
+
     private func total(_ time: Double) -> Sum {
         totals[min(totals.count - 1, max(0, Int((time / RodSeries.length).rounded()) - series.first))]
     }

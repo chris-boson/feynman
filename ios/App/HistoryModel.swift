@@ -135,16 +135,16 @@ final class HistoryModel {
         separating += 1
         let started = separating, rod = rod, stored = stored
         guard let flows = try? await history.timeline(rod: rod) else { return }
-        let days = await Task.detached(priority: .userInitiated) {
+        let (days, panels) = await Task.detached(priority: .userInitiated) {
             let sums = Dictionary(flows.days.map { ($0.day, $0.sum) }) { $1 }
-            return stored.mapValues { day in sums[day.day].map { day.separated(from: rod, $0) } ?? day }
+            return (stored.mapValues { day in sums[day.day].map { day.separated(from: rod, $0) } ?? day }, PanelHeat(flows, rod: rod))
         }.value
         guard started == separating else { return }
         cached = nil
         whole = nil
         self.days = days
         self.flows = flows
-        panels = PanelHeat(flows)
+        self.panels = panels
         revision += 1
         await updateCosts()
     }
