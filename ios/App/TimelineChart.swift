@@ -147,20 +147,23 @@ struct EnergyDrawing: SteppedDrawing {
                 area.closeSubpath()
                 context.fill(area, with: .color(PowerFlow.all[part].color))
             }
-            // Nobody can tell which source the car used, so it lies over the topmost ones without hiding them.
+            // Nobody can tell which source the car used, so it lies over the topmost ones without hiding them. The rod isn't one.
+            let above = run.map { min($0.carW, Double($0.watts![2] + $0.watts![3])) }
+            let below = zip(run, above).map { $0.carW - $1 }
             var car = Path()
-            for part in run.indices.split(whereSeparator: { run[$0].carW < 1 }) {
-                let indices = part.map { $0 - run.startIndex }
-                let top = indices.map { CGPoint(x: xs[$0], y: levels[2][$0]) }
-                let bottom = zip(part, indices).map { CGPoint(x: xs[$1], y: levels[2][$1] + plot.y(0) - plot.y(run[$0].carW / 1000)) }
-                car.addLines(top + bottom.reversed())
-                car.closeSubpath()
+            for (level, watts) in [(3, above), (0, below)] {
+                for part in watts.indices.split(whereSeparator: { watts[$0] < 1 }) {
+                    let top = part.map { CGPoint(x: xs[$0], y: levels[level][$0]) }
+                    let bottom = part.map { CGPoint(x: xs[$0], y: levels[level][$0] + plot.y(0) - plot.y(watts[$0] / 1000)) }
+                    car.addLines(top + bottom.reversed())
+                    car.closeSubpath()
+                }
             }
             context.hatch(car, in: plot)
-            // Its purple and the blue look alike to some colorblind people.
-            for part in run.indices.split(whereSeparator: { (run[$0].rodW ?? 0) < 1 }) {
-                let indices = part.map { $0 - run.startIndex }
-                context.stroke(line(indices.map { xs[$0] }, indices.map { levels[2][$0] }), with: .color(Color(.secondarySystemGroupedBackground)), lineWidth: 1)
+            // The rod's purple and the battery's blue look alike to some colorblind people.
+            let points = Array(run)
+            for part in points.indices.split(whereSeparator: { (points[$0].rodW ?? 0) < 1 || points[$0].watts![2] < 1 }) {
+                context.stroke(line(part.map { xs[$0] }, part.map { levels[1][$0] }), with: .color(Color(.secondarySystemGroupedBackground)), lineWidth: 1)
             }
             context.stroke(line(xs, levels[3]), with: .color(.primary), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
@@ -233,9 +236,9 @@ struct PowerFlow {
 
     static let all = [
         PowerFlow(name: "Direct use", color: .direct),
+        PowerFlow(name: "Heating rod", color: .rod),
         PowerFlow(name: "Battery discharging", color: .discharging),
         PowerFlow(name: "From the grid", color: .grid),
-        PowerFlow(name: "Heating rod", color: .rod),
         PowerFlow(name: "Battery charging", color: .charging),
         PowerFlow(name: "Fed into the grid", color: .fedIn),
     ]

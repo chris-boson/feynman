@@ -77,9 +77,9 @@ public struct FlowSum: Equatable, Sendable {
     public var rod: Double { Double(values[13] + values[14] + values[15]) }
     public var batteryPercent: Double? { values[8] > 0 ? Double(values[7] / values[8]) : nil }
 
-    /// Watt-hours of the parts that are stacked in a chart: direct use, discharging, grid, heating rod, charging, fed in.
+    /// Watt-hours of the parts that are stacked in a chart: direct use, heating rod, discharging, grid, charging, fed in.
     public var stack: SIMD8<Float> {
-        SIMD8(values[0] - values[13], values[1] - values[14], values[2] - values[15], values[13] + values[14] + values[15], values[3], values[4], 0, 0)
+        SIMD8(values[0] - values[13], values[13] + values[14] + values[15], values[1] - values[14], values[2] - values[15], values[3], values[4], 0, 0)
     }
     public var stacked: Double { Double(stack.sum()) }
 
@@ -201,12 +201,12 @@ public struct FlowBar: Equatable, Sendable {
 /// Mean power around one moment. Without watts where the log has a gap.
 public struct PowerPoint: Equatable, Sendable {
     public let time: Double
-    /// Direct use, discharging, grid, heating rod, charging, fed in. The first three are without the rod.
+    /// Direct use, heating rod, discharging, grid, charging, fed in. The others are without the rod.
     public let watts: SIMD8<Float>?
     public let batteryPercent: Double?
     /// Nil where the rod wasn't measured.
     public let rodW: Double?
-    /// Probably went into the car. A part of the first three.
+    /// Probably went into the car. A part of direct use, discharging and grid.
     public let carW: Double
 
     init(time: Double, _ sum: FlowSum, isRodKnown: Bool) {

@@ -68,16 +68,16 @@ enum UsageSubject: CaseIterable {
         switch self {
         case .house: [
             UsagePart(name: "From solar", color: .direct, car: \.carFromSolar) { $0.houseFromSolar },
+            UsagePart(name: "Heating rod", color: .rod, isApart: true) { $0.rod },
             UsagePart(name: "From battery", color: .discharging, car: \.carFromBattery) { $0.houseFromBattery },
             UsagePart(name: "From grid", color: .grid, car: \.carFromGrid) { $0.houseFromGrid },
-            UsagePart(name: "Heating rod", color: .rod, isApart: true) { $0.rod },
         ]
         case .solar: [
             UsagePart(name: "Direct use", color: .direct, car: \.carFromSolar) { $0.houseFromSolar },
+            UsagePart(name: "Heating rod", color: .rod) { $0.rodFromSolar },
             // Includes what is lost on the way.
             UsagePart(name: "To battery", color: .charging) { $0.solarToBattery },
             UsagePart(name: "Fed in", color: .fedIn) { $0.fedIn },
-            UsagePart(name: "Heating rod", color: .rod) { $0.rodFromSolar },
         ]
         }
     }
@@ -319,7 +319,7 @@ private struct EnergyChart: View {
     private func powerItems(_ selected: Selected?) -> [LegendItem] {
         let watts = selected?.point?.watts
         var items = PowerFlow.all.enumerated().map { index, flow in
-            LegendItem(name: flow.name, color: flow.color, value: watts.map { Format.power(index == 3 ? selected?.point?.rodW : Double($0[index])) })
+            LegendItem(name: flow.name, color: flow.color, value: watts.map { Format.power(index == 1 ? selected?.point?.rodW : Double($0[index])) })
         }
         // With the rod, as high as the black line. Elsewhere "house" is without it.
         items.append(LegendItem(name: "Total use", color: .primary, value: watts.map { Format.power(Double($0[0] + $0[1] + $0[2] + $0[3])) }))
