@@ -50,6 +50,8 @@ public struct RodBar: Equatable, Sendable {
     public let wattHours: Double?
     /// The mean temperature of the water.
     public let waterC: Double?
+    /// From the coldest to the warmest reading. Only for whole days, weeks and months.
+    public var waterRange: ClosedRange<Double>?
     /// How long each source heated the water.
     public let hours: [HeatSource: Double]
     public var day: LocalDay { LocalDay(seconds: start) }
@@ -99,7 +101,11 @@ public struct RodHistory: Equatable, Sendable {
             var start = LocalDay.calendar.dateInterval(of: unit, for: Date(timeIntervalSince1970: Double(series.first) * RodSeries.length))!.start
             while start.timeIntervalSince1970 < Double(series.end) * RodSeries.length {
                 let end = LocalDay.calendar.date(byAdding: unit, value: 1, to: start)!
-                bars.append(Self.bar(totals, series.first, start.timeIntervalSince1970, end.timeIntervalSince1970))
+                var bar = Self.bar(totals, series.first, start.timeIntervalSince1970, end.timeIntervalSince1970)
+                let low = max(0, Int(bar.start / RodSeries.length) - series.first), high = min(series.waterC.count, Int(bar.end / RodSeries.length) - series.first)
+                let water = series.waterC[low..<max(low, high)].compactMap { $0 }
+                if let coldest = water.min(), let warmest = water.max() { bar.waterRange = Double(coldest)...Double(warmest) }
+                bars.append(bar)
                 start = end
             }
             return bars
