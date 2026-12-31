@@ -67,13 +67,13 @@ enum UsageSubject: CaseIterable {
     var parts: [UsagePart] {
         switch self {
         case .house: [
-            UsagePart(name: "From solar", color: .direct) { $0.houseFromSolar },
-            UsagePart(name: "From battery", color: .discharging) { $0.houseFromBattery },
-            UsagePart(name: "From grid", color: .grid) { $0.houseFromGrid },
+            UsagePart(name: "From solar", color: .direct, car: \.carFromSolar) { $0.houseFromSolar },
+            UsagePart(name: "From battery", color: .discharging, car: \.carFromBattery) { $0.houseFromBattery },
+            UsagePart(name: "From grid", color: .grid, car: \.carFromGrid) { $0.houseFromGrid },
             UsagePart(name: "Heating rod", color: .rod, isApart: true) { $0.rod },
         ]
         case .solar: [
-            UsagePart(name: "Direct use", color: .direct) { $0.houseFromSolar },
+            UsagePart(name: "Direct use", color: .direct, car: \.carFromSolar) { $0.houseFromSolar },
             // Includes what is lost on the way.
             UsagePart(name: "To battery", color: .charging) { $0.solarToBattery },
             UsagePart(name: "Fed in", color: .fedIn) { $0.fedIn },
@@ -95,6 +95,8 @@ struct UsagePart: Identifiable {
     let color: Color
     /// It isn't a part of the total.
     var isApart = false
+    /// How much of it probably went into the car.
+    var car: (FlowSum) -> Double = { _ in 0 }
     let value: (EnergyAmounts) -> Double
     var id: String { name }
 }
@@ -214,9 +216,21 @@ private struct ComparisonView: View {
 private struct LegendItem: Identifiable {
     let name: String
     let color: Color
+    var isHatched = false
     /// The value at the selected place in the chart.
     var value: String?
     var id: String { name }
+}
+
+private struct Hatching: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for x in stride(from: rect.minX - rect.height, to: rect.maxX, by: 4) {
+            path.move(to: CGPoint(x: x, y: rect.maxY))
+            path.addLine(to: CGPoint(x: x + rect.height, y: rect.minY))
+        }
+        return path
+    }
 }
 
 private struct ChartLegend: View {
@@ -227,6 +241,7 @@ private struct ChartLegend: View {
             ForEach(items) { item in
                 HStack(spacing: 6) {
                     Circle().fill(item.color).frame(width: 10, height: 10)
+                        .overlay { if item.isHatched { Hatching().stroke(.white, lineWidth: 1.5).clipShape(.circle) } }
                     Text(item.name).foregroundStyle(.secondary)
                     if let value = item.value { Text(value).fontWeight(.semibold).monospacedDigit() }
                 }
@@ -304,18 +319,27 @@ private struct EnergyChart: View {
     private func powerItems(_ selected: Selected?) -> [LegendItem] {
         let watts = selected?.point?.watts
         var items = PowerFlow.all.enumerated().map { index, flow in
-            LegendItem(name: flow.name, color: flow.color, value: watts.map { Format.power(Double($0[index])) })
+            LegendItem(name: flow.name, color: flow.color, value: watts.map { Format.power(index == 3 ? selected?.point?.rodW : Double($0[index])) })
         }
-        items.append(LegendItem(name: "House", color: .primary, value: watts.map { Format.power(max(0, Double($0[0] + $0[1] + $0[2]) - (selected?.point?.rodW ?? 0))) }))
-        items.append(LegendItem(name: "Heating rod", color: .rod, value: watts.map { _ in Format.power(selected?.point?.rodW) }))
+        // With the rod, as high as the black line. Elsewhere "house" is without it.
+        items.append(LegendItem(name: "Total use", color: .primary, value: watts.map { Format.power(Double($0[0] + $0[1] + $0[2] + $0[3])) }))
+        items.append(carItem(selected?.point.map { Format.power($0.carW) }))
         items.append(LegendItem(name: "Battery level", color: .level, value: selected?.point.map { Format.percent($0.batteryPercent) }))
         return items
     }
 
+    private func carItem(_ value: String?) -> LegendItem {
+        LegendItem(name: "Car (est.)", color: .secondary, isHatched: true, value: value)
+    }
+
     private func barItems(_ selected: Selected?) -> [LegendItem] {
-        energy.subject.parts.map { part in
+        let parts = energy.subject.parts
+        return parts.map { part in
             LegendItem(name: part.name, color: part.color, value: selected?.bar.map { Format.energy(part.value($0.sum.amounts)) })
-        }
+        } + [carItem(selected?.bar.map { bar in
+            // Daily totals say nothing about the car.
+            energy.history.flows.hasOnlyTotals(at: bar.start) ? "–" : Format.energy(parts.reduce(0) { $0 + $1.car(bar.sum) })
+        })]
     }
 }
 

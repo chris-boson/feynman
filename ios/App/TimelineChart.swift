@@ -128,29 +128,41 @@ struct EnergyDrawing: SteppedDrawing {
         if detail.isPower { drawPower(context, plot) } else { drawBars(context, plot) }
     }
 
-    /// The lower three areas add up to the house line; charging and feed-in lie on top of it.
+    /// The lower four areas add up to all use; charging and feed-in lie on top of it.
     private func drawPower(_ context: GraphicsContext, _ plot: TimelinePlot) {
         let points = flows.power(detail, in: viewport, fine: fine)
         for run in points.split(whereSeparator: { $0.watts == nil }) {
             let xs = run.map { plot.x($0.time) }
             var levels: [[CGFloat]] = []
             var sums = run.map { _ in 0.0 }
-            for part in 0..<5 {
+            for part in PowerFlow.all.indices {
                 for (index, point) in run.enumerated() { sums[index] += Double(point.watts![part]) / 1000 }
                 levels.append(sums.map { plot.y($0) })
             }
             // From the top down, each one down to the axis, so that no seams show between them.
-            for part in (0..<5).reversed() {
+            for part in PowerFlow.all.indices.reversed() {
                 var area = line(xs, levels[part])
                 area.addLine(to: CGPoint(x: xs.last!, y: plot.area.maxY))
                 area.addLine(to: CGPoint(x: xs.first!, y: plot.area.maxY))
                 area.closeSubpath()
                 context.fill(area, with: .color(PowerFlow.all[part].color))
             }
-            context.stroke(line(xs, levels[2]), with: .color(.primary), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-        }
-        for run in points.split(whereSeparator: { ($0.rodW ?? 0) < 1 }) {
-            context.stroke(line(run.map { plot.x($0.time) }, run.map { plot.y($0.rodW! / 1000) }), with: .color(.rod), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+            // Nobody can tell which source the car used, so it lies over the topmost ones without hiding them.
+            var car = Path()
+            for part in run.indices.split(whereSeparator: { run[$0].carW < 1 }) {
+                let indices = part.map { $0 - run.startIndex }
+                let top = indices.map { CGPoint(x: xs[$0], y: levels[2][$0]) }
+                let bottom = zip(part, indices).map { CGPoint(x: xs[$1], y: levels[2][$1] + plot.y(0) - plot.y(run[$0].carW / 1000)) }
+                car.addLines(top + bottom.reversed())
+                car.closeSubpath()
+            }
+            context.hatch(car, in: plot)
+            // Its purple and the blue look alike to some colorblind people.
+            for part in run.indices.split(whereSeparator: { (run[$0].rodW ?? 0) < 1 }) {
+                let indices = part.map { $0 - run.startIndex }
+                context.stroke(line(indices.map { xs[$0] }, indices.map { levels[2][$0] }), with: .color(Color(.secondarySystemGroupedBackground)), lineWidth: 1)
+            }
+            context.stroke(line(xs, levels[3]), with: .color(.primary), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
         for run in points.split(whereSeparator: { $0.batteryPercent == nil }) {
             let path = line(run.map { plot.x($0.time) }, run.map { plot.area.maxY - plot.area.height * $0.batteryPercent! / 100 })
@@ -177,6 +189,7 @@ struct EnergyDrawing: SteppedDrawing {
     }
 
     private func drawBars(_ context: GraphicsContext, _ plot: TimelinePlot) {
+        var car = Path()
         for bar in flows.bars(detail, in: viewport) {
             let left = plot.x(bar.start), width = plot.x(bar.end) - left
             let amounts = bar.sum.amounts
@@ -186,9 +199,30 @@ struct EnergyDrawing: SteppedDrawing {
                 let value = part.value(amounts) / 1000
                 let rect = CGRect(x: left + width * 0.15, y: plot.y(base + value), width: width * 0.7, height: plot.y(base) - plot.y(base + value))
                 context.fill(Path(rect), with: .color(part.color.opacity(isFaded ? 0.35 : 1)))
+                let share = part.car(bar.sum) / 1000
+                if share > 0 { car.addRect(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: min(rect.height, plot.y(0) - plot.y(share)))) }
                 base += value
             }
         }
+        context.hatch(car, in: plot)
+    }
+}
+
+extension GraphicsContext {
+    /// Stripes over a colored area, which stays visible between them.
+    func hatch(_ path: Path, in plot: TimelinePlot) {
+        guard !path.isEmpty else { return }
+        let gap = 6.0, week = 7 * 86400.0, area = plot.area
+        // Tied to a nearby time, so that the stripes move along with the area.
+        let shift = plot.x((plot.viewport.start / week).rounded(.down) * week).truncatingRemainder(dividingBy: gap)
+        var stripes = Path()
+        for x in stride(from: area.minX - area.height - gap + shift, through: area.maxX + gap, by: gap) {
+            stripes.move(to: CGPoint(x: x, y: area.maxY))
+            stripes.addLine(to: CGPoint(x: x + area.height, y: area.minY))
+        }
+        var inside = self
+        inside.clip(to: path)
+        inside.stroke(stripes, with: .color(.white.opacity(0.6)), lineWidth: 1.5)
     }
 }
 
@@ -201,6 +235,7 @@ struct PowerFlow {
         PowerFlow(name: "Direct use", color: .direct),
         PowerFlow(name: "Battery discharging", color: .discharging),
         PowerFlow(name: "From the grid", color: .grid),
+        PowerFlow(name: "Heating rod", color: .rod),
         PowerFlow(name: "Battery charging", color: .charging),
         PowerFlow(name: "Fed into the grid", color: .fedIn),
     ]

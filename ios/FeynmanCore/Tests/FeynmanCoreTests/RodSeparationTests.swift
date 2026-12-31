@@ -43,6 +43,33 @@ final class RodSeparationTests: XCTestCase {
         XCTAssertEqual(history.power(.hours, in: Viewport(start: noon, end: noon + 3600), fine: FineSeries())[1].rodW ?? 0, 2400, accuracy: 1)
     }
 
+    func testTheRodIsStackedOnTopOfTheOtherUse() {
+        let point = FlowHistory(hours: hour(solar: 2000, battery: 500, grid: 500), rod: rod(2400))
+            .power(.hours, in: Viewport(start: noon, end: noon + 3600), fine: FineSeries())[1]
+        for (part, watts) in [0, 100, 500, 2400, 0, 0].enumerated() { XCTAssertEqual(Double(point.watts![part]), watts, accuracy: 1) }
+    }
+
+    func testTenMinutesAreWithoutTheRodToo() {
+        let rows = (1...12).map {
+            LogRow(time: Date(timeIntervalSince1970: noon + Double($0) * 300), solarW: 3000, houseFromSolarW: 3000, inverterW: 3000, houseW: 3000)
+        }
+        var fine = FineSeries()
+        fine.set(LocalDay(seconds: noon), rows)
+        let points = FlowHistory(hours: hour(solar: 3000), rod: rod(2400)).power(.tenMinutes, in: Viewport(start: noon, end: noon + 3600), fine: fine)
+        XCTAssertEqual(points[3].watts![0], 600, accuracy: 1)
+        XCTAssertEqual(points[3].watts![3], 2400, accuracy: 1)
+        XCTAssertEqual(points[3].rodW ?? 0, 2400, accuracy: 1)
+        XCTAssertNil(FlowHistory(hours: hour(solar: 3000)).power(.tenMinutes, in: Viewport(start: noon, end: noon + 3600), fine: fine)[3].rodW)
+    }
+
+    func testTheCarIsAPartOfTheOtherUse() {
+        let point = FlowHistory(hours: hour(solar: 2000, grid: 6000), rod: rod(1000))
+            .power(.hours, in: Viewport(start: noon, end: noon + 3600), fine: FineSeries())[1]
+        XCTAssertGreaterThan(point.carW, 6000)
+        XCTAssertLessThanOrEqual(point.carW, 7000)
+        XCTAssertEqual(point.rodW ?? 0, 1000, accuracy: 1)
+    }
+
     func testTheRodNeverUsesMoreThanTheHouse() {
         let amounts = FlowHistory(hours: hour(solar: 1000), rod: rod(1200)).sum(from: noon, to: noon + 3600).amounts
         XCTAssertEqual(amounts.rod, 1000, accuracy: 1)

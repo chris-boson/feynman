@@ -77,8 +77,10 @@ public struct FlowSum: Equatable, Sendable {
     public var rod: Double { Double(values[13] + values[14] + values[15]) }
     public var batteryPercent: Double? { values[8] > 0 ? Double(values[7] / values[8]) : nil }
 
-    /// Watt-hours of the parts that are stacked in a chart: direct use, discharging, grid, charging, fed in.
-    public var stack: SIMD8<Float> { values.lowHalf.replacing(with: 0, where: SIMD8<Int32>(0, 1, 2, 3, 4, 5, 6, 7) .> 4) }
+    /// Watt-hours of the parts that are stacked in a chart: direct use, discharging, grid, heating rod, charging, fed in.
+    public var stack: SIMD8<Float> {
+        SIMD8(values[0] - values[13], values[1] - values[14], values[2] - values[15], values[13] + values[14] + values[15], values[3], values[4], 0, 0)
+    }
     public var stacked: Double { Double(stack.sum()) }
 
     public var amounts: EnergyAmounts {
@@ -199,16 +201,19 @@ public struct FlowBar: Equatable, Sendable {
 /// Mean power around one moment. Without watts where the log has a gap.
 public struct PowerPoint: Equatable, Sendable {
     public let time: Double
-    /// Direct use, discharging, grid, charging, fed in.
+    /// Direct use, discharging, grid, heating rod, charging, fed in. The first three are without the rod.
     public let watts: SIMD8<Float>?
     public let batteryPercent: Double?
-    /// The part of the house's power that went into the heating rod.
+    /// Nil where the rod wasn't measured.
     public let rodW: Double?
+    /// Probably went into the car. A part of the first three.
+    public let carW: Double
 
-    init(time: Double, _ sum: FlowSum, rodW: Double?) {
-        self.rodW = rodW
+    init(time: Double, _ sum: FlowSum, isRodKnown: Bool) {
         self.time = time
         watts = sum.hours > 0 ? sum.stack / Float(sum.hours) : nil
+        rodW = isRodKnown && sum.hours > 0 ? sum.rod / sum.hours : nil
+        carW = sum.hours > 0 ? sum.car / sum.hours : 0
         batteryPercent = sum.batteryPercent
     }
 }
@@ -291,8 +296,13 @@ public struct FlowHistory: Equatable, Sendable {
             let hour = step == 3600 ? bin : Int((time / 3600).rounded(.down))
             // It comes in quarter hours.
             let quarter = (time / 900).rounded(.down) * 900
-            let rodW = step == 3600 ? rod.wattHours(from: time - 1800, to: time + 1800) : rod.wattHours(from: quarter, to: quarter + 900).map { $0 * 4 }
-            return PowerPoint(time: time, (step == 3600 ? nil : fine[bin]) ?? hours[hour], rodW: rodW)
+            guard step < 3600, let sum = fine[bin] else {
+                // The hours are already without the rod.
+                let start = Double(hour) * 3600
+                return PowerPoint(time: time, hours[hour], isRodKnown: rod.wattHours(from: start, to: start + 3600) != nil)
+            }
+            let rodW = rod.wattHours(from: quarter, to: quarter + 900).map { $0 * 4 }
+            return PowerPoint(time: time, sum.separating(rod: (rodW ?? 0) * sum.hours), isRodKnown: rodW != nil)
         }
     }
 
