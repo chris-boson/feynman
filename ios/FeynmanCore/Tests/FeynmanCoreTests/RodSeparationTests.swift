@@ -46,7 +46,7 @@ final class RodSeparationTests: XCTestCase {
     func testTheRodIsStackedOnTopOfTheOtherUse() {
         let point = FlowHistory(hours: hour(solar: 2000, battery: 500, grid: 500), rod: rod(2400))
             .power(.hours, in: Viewport(start: noon, end: noon + 3600), fine: FineSeries())[1]
-        for (part, watts) in [0, 100, 500, 2400, 0, 0].enumerated() { XCTAssertEqual(Double(point.watts![part]), watts, accuracy: 1) }
+        for (part, watts) in [0.0, 100, 500, 2400, 0, 0].enumerated() { XCTAssertEqual(Double(point.watts![part]), watts, accuracy: 1) }
     }
 
     func testTenMinutesAreWithoutTheRodToo() {

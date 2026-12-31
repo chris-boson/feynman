@@ -212,7 +212,7 @@ extension GraphicsContext {
     /// Stripes over a colored area, which stays visible between them.
     func hatch(_ path: Path, in plot: TimelinePlot) {
         guard !path.isEmpty else { return }
-        let gap = 6.0, week = 7 * 86400.0, area = plot.area
+        let gap: CGFloat = 6, week = 7 * 86400.0, area = plot.area
         // Tied to a nearby time, so that the stripes move along with the area.
         let shift = plot.x((plot.viewport.start / week).rounded(.down) * week).truncatingRemainder(dividingBy: gap)
         var stripes = Path()
