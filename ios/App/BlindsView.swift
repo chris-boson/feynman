@@ -122,6 +122,7 @@ private struct BlindControls: View {
     let move: (@escaping (Blind) -> BlindTarget?) -> Void
     let stop: () -> Void
     @State private var draft = BlindDraft()
+    @State private var lastDrag = Date.distantPast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -138,11 +139,18 @@ private struct BlindControls: View {
             }
             // A flick that begins on a button must never move a blind.
             if let slats { slatSlider(slats).keepsSwipes() }
-            moveButton.keepsSwipes()
+            moveButton.keepsSwipes().simultaneousGesture(flick)
             Divider()
-            presets.keepsSwipes()
+            presets.keepsSwipes().simultaneousGesture(flick)
         }
     }
+
+    /// A short flick can end on the button where it began, which would count as a tap.
+    private var flick: some Gesture {
+        DragGesture(minimumDistance: 15).onChanged { _ in lastDrag = .now }
+    }
+
+    private var isTap: Bool { abs(lastDrag.timeIntervalSinceNow) > 0.3 }
 
     private var states: [BlindState] { items.compactMap(\.state) }
     private var slats: Blind.Slats? { items.compactMap(\.blind.slats).first }
@@ -190,6 +198,7 @@ private struct BlindControls: View {
 
     private var moveButton: some View {
         Button {
+            guard isTap else { return }
             let states = states
             let sent = draft
             move { sent.target(for: $0, among: states) }
@@ -213,6 +222,7 @@ private struct BlindControls: View {
         HStack(spacing: 8) {
             ForEach(BlindPreset.allCases, id: \.self) { preset in
                 button(preset.name, preset.icon) {
+                    guard isTap else { return }
                     draft = BlindDraft()
                     move { $0.target(for: preset) }
                 }
