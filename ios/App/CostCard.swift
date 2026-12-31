@@ -166,6 +166,8 @@ struct BatteryCard: View {
                 }
             }
             .chartYScale(domain: .automatic(includesZero: false))
+            // Otherwise the last date has no room to the right of its line.
+            .chartXScale(range: .plotDimension(endPadding: 36))
             .chartYAxisLabel("kWh")
             .frame(height: 150)
             .accessibilityLabel("Battery capacity since \(first)")
