@@ -9,6 +9,10 @@ public struct PanelHeat: Equatable, Sendable {
         public let high: Double
     }
 
+    private struct Sum: Equatable, Sendable {
+        var power = 0.0, days = 0.0
+    }
+
     /// Heat for each unit of solar power, from the tank's warming on sunny days without the rod and the burner. A measured flow could narrow this down.
     private static let low = 0.25, middle = 0.5, high = 0.7
     /// So much solar power a day comes from light that is too weak to warm the water.
@@ -19,7 +23,7 @@ public struct PanelHeat: Equatable, Sendable {
     /// The beginning of every day, and of the one after the last.
     private var starts: [Double] = []
     /// Running totals of the solar power above the threshold, and of the days with values.
-    private var sums: [(power: Double, days: Double)] = [(0, 0)]
+    private var sums = [Sum()]
 
     public init(_ flows: FlowHistory = FlowHistory()) {
         guard let last = flows.days.last else { return }
@@ -45,7 +49,7 @@ public struct PanelHeat: Equatable, Sendable {
         return Estimate(low: power * Self.low, middle: power * Self.middle, high: power * Self.high)
     }
 
-    private func total(_ time: Double) -> (power: Double, days: Double) {
+    private func total(_ time: Double) -> Sum {
         guard let first = starts.first, let last = starts.last, time > first else { return sums[0] }
         guard time < last else { return sums[sums.count - 1] }
         var low = 0, high = starts.count - 1
@@ -54,8 +58,6 @@ public struct PanelHeat: Equatable, Sendable {
             if starts[middle] <= time { low = middle } else { high = middle }
         }
         let share = (time - starts[low]) / (starts[high] - starts[low]), a = sums[low], b = sums[high]
-        return (a.power + (b.power - a.power) * share, a.days + (b.days - a.days) * share)
+        return Sum(power: a.power + (b.power - a.power) * share, days: a.days + (b.days - a.days) * share)
     }
-
-    public static func == (a: PanelHeat, b: PanelHeat) -> Bool { a.starts == b.starts && a.sums.elementsEqual(b.sums, by: ==) }
 }
