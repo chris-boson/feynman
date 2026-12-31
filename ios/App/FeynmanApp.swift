@@ -3,10 +3,8 @@ import SwiftUI
 
 @main
 struct FeynmanApp: App {
-    private enum Tab { case energy, blinds, air, heating }
-
     @State private var model: HomeModel
-    @State private var tab = Tab.energy
+    @State private var tab = HomeTab.energy
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -33,8 +31,6 @@ struct FeynmanApp: App {
                 WidgetGallery()
             } else if let span = DebugLaunch.statisticsSpan {
                 StatisticsGallery(history: model.history, rod: model.rodHistory, span: span)
-            } else if DebugLaunch.scroll > 0 {
-                home.defaultScrollAnchor(UnitPoint(x: 0.5, y: DebugLaunch.scroll))
             } else {
                 home
             }
@@ -44,24 +40,30 @@ struct FeynmanApp: App {
         }
     }
 
-    private var tabs: [Tab] { [.energy, .heating, .air] + (model.hosts.blinds.isEmpty ? [] : [.blinds]) }
+    private var pages: [PagedTabs.Page] {
+        var pages = [
+            PagedTabs.Page(.energy, "Energy", "bolt.fill", HomeView(model: model)),
+            PagedTabs.Page(.heating, "Heating", "flame", heating),
+            PagedTabs.Page(.air, "Air", "aqi.medium", AirView(home: model)),
+        ]
+        if !model.hosts.blinds.isEmpty {
+            pages.append(PagedTabs.Page(.blinds, "Blinds", "blinds.horizontal.closed", BlindsView(host: model.hosts.blinds)))
+        }
+        return pages
+    }
 
-    private func flick(_ steps: Int) {
-        guard let index = tabs.firstIndex(of: tab), tabs.indices.contains(index + steps) else { return }
-        tab = tabs[index + steps]
+    @ViewBuilder private var heating: some View {
+        let view = HeatingView(boiler: model.boiler, oil: model.oil, rod: model.rodHistory)
+        #if DEBUG
+        if DebugLaunch.scroll > 0 { view.defaultScrollAnchor(UnitPoint(x: 0.5, y: DebugLaunch.scroll)) } else { view }
+        #else
+        view
+        #endif
     }
 
     private var home: some View {
-        TabView(selection: $tab) {
-            HomeView(model: model).tabItem { Label("Energy", systemImage: "bolt.fill") }.tag(Tab.energy)
-            HeatingView(boiler: model.boiler, oil: model.oil, rod: model.rodHistory).tabItem { Label("Heating", systemImage: "flame") }.tag(Tab.heating)
-            AirView(home: model).tabItem { Label("Air", systemImage: "aqi.medium") }.tag(Tab.air)
-            if !model.hosts.blinds.isEmpty {
-                BlindsView(host: model.hosts.blinds)
-                    .tabItem { Label("Blinds", systemImage: "blinds.horizontal.closed") }.tag(Tab.blinds)
-            }
-        }
-            .background(TabSwipe(flicked: flick))
+        PagedTabs(pages: pages, selection: $tab)
+            .ignoresSafeArea()
             // Polling stops in the background; the widget refreshes on its own.
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.poll() }

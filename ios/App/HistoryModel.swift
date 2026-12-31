@@ -12,8 +12,7 @@ final class HistoryModel {
     /// Nil until there are prices.
     private(set) var costs: CostSeries?
     private(set) var fine = FineSeries()
-    /// Every time the battery went from full to empty.
-    private(set) var discharges: [BatteryDischarge] = []
+    private(set) var capacity = BatteryCapacity()
     /// Counts up whenever there is something new to draw.
     private(set) var revision = 0
 
@@ -120,7 +119,7 @@ final class HistoryModel {
         stored = days
         firstDay = await history.firstDay
         await separate()
-        discharges = await history.discharges()
+        capacity = BatteryCapacity(await history.discharges())
     }
 
     /// The inverter counts the heating rod as a part of the house.

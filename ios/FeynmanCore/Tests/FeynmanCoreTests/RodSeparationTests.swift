@@ -138,10 +138,32 @@ final class BatteryTests: XCTestCase {
         XCTAssertTrue(log.discharges.isEmpty)
     }
 
-    func testTheTrendIsTheMiddleOfTheLastFive() {
-        let discharges = [7, 1, 6, 6, 5, 5, 5].enumerated().map { BatteryDischarge(time: Double($0), wattHours: $1) }
-        XCTAssertEqual(BatteryDischarge.usable(discharges), 5)
-        XCTAssertEqual(BatteryDischarge.trend(discharges).map(\.wattHours).prefix(5), [7, 7, 6, 6, 6])
-        XCTAssertNil(BatteryDischarge.usable([]))
+    private func capacity(_ values: [Double]) -> BatteryCapacity {
+        BatteryCapacity(values.enumerated().map { BatteryDischarge(time: Double($0) * 100, wattHours: $1) })
+    }
+
+    func testTheTrendIsTheMiddleOfTheFiveAround() {
+        XCTAssertEqual(capacity([7, 1, 6, 6, 5, 5, 5]).trend.map(\.wattHours), [6, 6, 6, 5, 5, 5, 5])
+        XCTAssertEqual(capacity([7, 5]).trend.map(\.wattHours), [6, 6])
+        XCTAssertTrue(capacity([]).trend.isEmpty)
+    }
+
+    func testTheCapacityFollowsTheDatesAndIsInterpolatedBetweenDischarges() throws {
+        // The trend is 7, 6.5, 6, 5.5, 5.
+        let capacity = capacity([8, 7, 6, 5, 5])
+        XCTAssertEqual(capacity.trend.map(\.wattHours), [7, 6.5, 6, 5.5, 5])
+        let between = try XCTUnwrap(capacity.estimate(from: 120, to: 160, now: 1000))
+        XCTAssertEqual(between.wattHours, 6.3, accuracy: 0.0001)
+        XCTAssertEqual(between.count, 0)
+        let around = try XCTUnwrap(capacity.estimate(from: 100, to: 300, now: 1000))
+        XCTAssertEqual(around.wattHours, 6, accuracy: 0.0001)
+        XCTAssertEqual(around.count, 3)
+        // Before the first there is nothing to go by, and time that hasn't come doesn't count.
+        XCTAssertNil(capacity.estimate(from: -200, to: -100, now: 1000))
+        XCTAssertEqual(try XCTUnwrap(capacity.estimate(from: -200, to: 100, now: 1000)).wattHours, 6.75, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(capacity.estimate(from: 300, to: 4000, now: 400)).wattHours, 5.25, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(capacity.estimate(from: 500, to: 600, now: 1000)).wattHours, 5)
+        XCTAssertNil(capacity.estimate(from: 2000, to: 3000, now: 1000))
+        XCTAssertNil(BatteryCapacity().estimate(from: 0, to: 100, now: 1000))
     }
 }

@@ -24,7 +24,7 @@ struct StatisticsView: View {
                 CostCard(costs: costs, model: model)
                 RodCard(costs: costs, flows: history.flows, model: model)
                 CarCard(costs: costs, flows: history.flows, model: model)
-                BatteryCard(costs: costs, discharges: history.discharges, model: model)
+                BatteryCard(costs: costs, capacity: history.capacity, model: model)
             }
             // A shorter page would jump, so a single day shows the whole history's highlights instead of none.
             let longer = statistics.completeDays > 1 ? statistics : history.wholeStatistics

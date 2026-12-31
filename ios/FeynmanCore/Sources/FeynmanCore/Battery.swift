@@ -10,15 +10,46 @@ public struct BatteryDischarge: Equatable, Sendable {
     /// What it would give from 100 to 0 %, worked out from the part that it went through.
     public let wattHours: Double
 
-    /// The middle one of the last five, because a single one varies by several percent.
-    public static func usable(_ discharges: [BatteryDischarge]) -> Double? {
-        let last = discharges.suffix(5).map(\.wattHours).sorted()
-        return last.isEmpty ? nil : last[last.count / 2]
+}
+
+/// How much the battery held over the years. Single discharges differ by up to a kilowatt-hour, so nothing relies on one alone.
+public struct BatteryCapacity: Equatable, Sendable {
+    public struct Estimate: Equatable, Sendable {
+        public let wattHours: Double
+        /// The discharges in that time. Without any, the value lies between those before and after it.
+        public let count: Int
     }
 
-    /// The same at each of them.
-    public static func trend(_ discharges: [BatteryDischarge]) -> [BatteryDischarge] {
-        discharges.indices.map { BatteryDischarge(time: discharges[$0].time, wattHours: usable(Array(discharges[...$0]))!) }
+    public let discharges: [BatteryDischarge]
+    /// At each discharge, the middle one of the five around it.
+    public let trend: [BatteryDischarge]
+
+    public init(_ discharges: [BatteryDischarge] = []) {
+        self.discharges = discharges
+        trend = discharges.indices.map { index in
+            let near = discharges[max(0, index - 2)...min(discharges.count - 1, index + 2)].map(\.wattHours).sorted()
+            let middle = near.count / 2
+            return BatteryDischarge(time: discharges[index].time, wattHours: near.count % 2 == 1 ? near[middle] : (near[middle - 1] + near[middle]) / 2)
+        }
+    }
+
+    /// The trend's mean over a stretch of time, up to now. Nil before the first discharge.
+    public func estimate(from start: Double, to end: Double, now: Double = Date.now.timeIntervalSince1970) -> Estimate? {
+        guard let first = trend.first else { return nil }
+        let start = max(start, first.time), end = min(end, now)
+        guard start <= end else { return nil }
+        let times = [start] + trend.map(\.time).filter { $0 > start && $0 < end } + [end]
+        var area = 0.0
+        for (a, b) in zip(times, times.dropFirst()) { area += (value(at: a) + value(at: b)) / 2 * (b - a) }
+        return Estimate(wattHours: end > start ? area / (end - start) : value(at: start), count: discharges.filter { $0.time >= start && $0.time <= end }.count)
+    }
+
+    /// On the line from one discharge to the next, and level after the last one.
+    private func value(at time: Double) -> Double {
+        guard let next = trend.firstIndex(where: { $0.time > time }) else { return trend[trend.count - 1].wattHours }
+        guard next > 0 else { return trend[0].wattHours }
+        let a = trend[next - 1], b = trend[next]
+        return a.wattHours + (b.wattHours - a.wattHours) * (time - a.time) / (b.time - a.time)
     }
 }
 
