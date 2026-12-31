@@ -65,8 +65,8 @@ final class RodSeparationTests: XCTestCase {
     func testTheCarIsAPartOfTheOtherUse() {
         let point = FlowHistory(hours: hour(solar: 2000, grid: 6000), rod: rod(1000))
             .power(.hours, in: Viewport(start: noon, end: noon + 3600), fine: FineSeries())[1]
-        XCTAssertGreaterThan(point.carW, 6000)
-        XCTAssertLessThanOrEqual(point.carW, 7000)
+        // It was recognized as 7750 W, but only so much is left beside the rod.
+        XCTAssertEqual(point.carW, 7000, accuracy: 1)
         XCTAssertEqual(point.rodW ?? 0, 1000, accuracy: 1)
     }
 
