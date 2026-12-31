@@ -178,8 +178,9 @@ struct HeatingTimelineView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
                 legend(.burner, Format.energy(heat.burnerWh))
                 legend(.rod, Format.energy(heat.rodWh))
-                legend(.panels, heat.panels.map { "about \(Format.energy($0.middle))" } ?? "–")
             }
+            // Too long for half the width.
+            legend(.panels, heat.panels.map { "about \(Format.energy($0.middle))" } ?? "–")
             Text(heat.panels.map { "Solar panels: a rough estimate, probably between \(Format.energy($0.low)) and \(Format.energy($0.high))." } ?? "Solar panels: no estimate without solar power values.")
                 .font(.caption).monospacedDigit().lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
         }
