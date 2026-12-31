@@ -124,7 +124,8 @@ final class BatteryTests: XCTestCase {
         let evening = first.adding(1).start - 3 * 300
         log.add(first, rows([(100, -500), (80, 12000), (60, 12000)], from: evening))
         log.add(first.adding(1), rows([(40, 12000), (41, -1200), (5, 12000), (4, 12000)], from: first.adding(1).start))
-        XCTAssertEqual(log.discharges.map(\.wattHours), [3900])
+        // 3900 Wh for 96 of 100 percent.
+        XCTAssertEqual(log.discharges.map(\.wattHours), [4062.5])
         XCTAssertEqual(log.days.count, 2)
     }
 

@@ -2,9 +2,12 @@ import Foundation
 
 /// The battery on its way from full to nearly empty, which shows how much it still holds.
 public struct BatteryDischarge: Equatable, Sendable {
+    /// A BYD Battery-Box Premium HVS with three modules, when new.
+    public static let originalWattHours = 7680.0
+
     /// When it was nearly empty.
     public let time: Double
-    /// What it gave, less what it took in between.
+    /// What it would give from 100 to 0 %, worked out from the part that it went through.
     public let wattHours: Double
 
     /// The middle one of the last five, because a single one varies by several percent.
@@ -29,7 +32,7 @@ struct BatteryLog {
     private(set) var days: [LocalDay] = []
     private(set) var discharges: [BatteryDischarge] = []
     /// Watt-hours out and in since it was last full. Nil while it isn't on its way down from there.
-    private var run: (out: Double, charged: Double)?
+    private var run: (from: Double, out: Double, charged: Double)?
     private var last: Date?
 
     mutating func add(_ day: LocalDay, _ rows: [LogRow]) {
@@ -39,7 +42,7 @@ struct BatteryLog {
             last = row.time
             guard let percent = row.batteryPercent, let watts = row.batteryW else { continue }
             if percent >= Self.full {
-                run = (0, 0)
+                run = (percent, 0, 0)
                 continue
             }
             guard var current = run else { continue }
@@ -47,7 +50,7 @@ struct BatteryLog {
             if energy > 0 { current.out += energy } else { current.charged -= energy }
             run = current.charged > Self.mostCharged ? nil : current
             if run != nil, percent <= Self.empty {
-                discharges.append(BatteryDischarge(time: row.time.timeIntervalSince1970, wattHours: current.out - current.charged))
+                discharges.append(BatteryDischarge(time: row.time.timeIntervalSince1970, wattHours: (current.out - current.charged) / (current.from - percent) * 100))
                 run = nil
             }
         }

@@ -83,13 +83,13 @@ enum DebugLaunch {
         })
     }
 
-    /// Three winters of a made-up house.
+    /// So many winters of a made-up house that their labels would run into each other.
     static var oilLog: OilLog? {
         guard showsHeating, environment["FEYNMAN_DEVICE_HOST"] != nil else { return nil }
-        let first = LocalDay(.now).adding(-1100)
+        let first = LocalDay(.now).adding(-6600)
         var meter = 1000.0
-        var entries = [OilEntry(id: "level", day: first.adding(700), kind: .level, litres: 3000)]
-        for week in 0..<157 {
+        var entries = [OilEntry(id: "level", day: first.adding(6200), kind: .level, litres: 3000)]
+        for week in 0..<943 {
             let day = first.adding(week * 7)
             entries.append(OilEntry(id: "\(week)", day: day, kind: .reading, litres: meter.rounded()))
             meter += 20 + 18 * cos(Double(day.month) / 6 * .pi)

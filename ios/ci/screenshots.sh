@@ -36,5 +36,6 @@ grep -q 'logdata/download 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_AWAIR_CLOUD=1 SIMCTL_CHILD_FEYNMAN_SHOW_AIR=week xcrun simctl launch --terminate-running-process "$phone" "$id"; shot air
 grep -q 'air-data/latest 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_SHOW_HEATING=1 SIMCTL_CHILD_FEYNMAN_ROD_VALUES=1 SIMCTL_CHILD_FEYNMAN_VIESSMANN=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot heating
+SIMCTL_CHILD_FEYNMAN_SCROLL=1 SIMCTL_CHILD_FEYNMAN_SHOW_HEATING=1 SIMCTL_CHILD_FEYNMAN_ROD_VALUES=1 SIMCTL_CHILD_FEYNMAN_VIESSMANN=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot heating-years
 xcrun simctl ui "$phone" appearance dark
 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app-dark

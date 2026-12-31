@@ -150,8 +150,9 @@ struct BatteryCard: View {
         return VStack(alignment: .leading, spacing: 10) {
             Divider()
             HStack(alignment: .firstTextBaseline) {
-                Text("Usable capacity").font(.subheadline)
+                Text("Capacity (est.)").font(.subheadline)
                 Spacer()
+                Text("\(Format.percent(usable.map { $0 / BatteryDischarge.originalWattHours * 100 })) of new").font(.subheadline).foregroundStyle(.secondary)
                 Text(Format.energy(usable)).font(.title3.bold())
             }
             Chart {
@@ -167,8 +168,8 @@ struct BatteryCard: View {
             .chartYScale(domain: .automatic(includesZero: false))
             .chartYAxisLabel("kWh")
             .frame(height: 150)
-            .accessibilityLabel("Usable battery capacity since \(first)")
-            Text("Each dot is one time from full to nearly empty, the line is the middle of the last five. Measured since \(first); the older daily totals don't show it.")
+            .accessibilityLabel("Battery capacity since \(first)")
+            Text("Each dot is one time from full to nearly empty, the line is the middle of the last five. Measured since \(first), and scaled from the part it went through to 100 %. New, it held \(Format.energy(BatteryDischarge.originalWattHours)) with all three modules.")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

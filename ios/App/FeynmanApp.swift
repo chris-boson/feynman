@@ -33,6 +33,8 @@ struct FeynmanApp: App {
                 WidgetGallery()
             } else if let span = DebugLaunch.statisticsSpan {
                 StatisticsGallery(history: model.history, rod: model.rodHistory, span: span)
+            } else if DebugLaunch.scroll > 0 {
+                home.defaultScrollAnchor(UnitPoint(x: 0.5, y: DebugLaunch.scroll))
             } else {
                 home
             }
@@ -40,6 +42,13 @@ struct FeynmanApp: App {
             home
             #endif
         }
+    }
+
+    private var tabs: [Tab] { [.energy, .heating, .air] + (model.hosts.blinds.isEmpty ? [] : [.blinds]) }
+
+    private func flick(_ steps: Int) {
+        guard let index = tabs.firstIndex(of: tab), tabs.indices.contains(index + steps) else { return }
+        tab = tabs[index + steps]
     }
 
     private var home: some View {
@@ -52,6 +61,7 @@ struct FeynmanApp: App {
                     .tabItem { Label("Blinds", systemImage: "blinds.horizontal.closed") }.tag(Tab.blinds)
             }
         }
+            .background(TabSwipe(flicked: flick))
             // Polling stops in the background; the widget refreshes on its own.
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.poll() }

@@ -129,16 +129,18 @@ private struct BlindControls: View {
             HStack(spacing: 20) {
                 HeightControl(height: draft.shownHeight(states), angle: draft.shownAngle(states)) { draft.height = $0 }
                     .frame(width: 150, height: 190)
+                    .keepsSwipes()
                 VStack(alignment: .leading, spacing: 18) {
                     value("Height", draft.shownHeight(states).map { $0 == 0 ? "Up" : "\($0) %" }, isEdited: draft.height != nil)
                     value("Slats", isRaised ? "–" : draft.shownAngle(states).map { "\($0)°" }, isEdited: draft.slatAngle != nil)
                     SlatPicture(angle: isRaised ? nil : draft.shownAngle(states)).frame(height: 44)
                 }
             }
-            if let slats { slatSlider(slats) }
-            moveButton
+            // A flick that begins on a button must never move a blind.
+            if let slats { slatSlider(slats).keepsSwipes() }
+            moveButton.keepsSwipes()
             Divider()
-            presets
+            presets.keepsSwipes()
         }
     }
 
