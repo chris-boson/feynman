@@ -27,11 +27,13 @@ enum HeatingSubject: CaseIterable {
 final class HeatingTimeline: TimelineContent {
     @ObservationIgnored let oil: OilModel
     @ObservationIgnored let rod: RodModel
+    @ObservationIgnored let energy: HistoryModel
     var subject = HeatingSubject.oil
 
-    init(_ oil: OilModel, _ rod: RodModel) {
+    init(_ oil: OilModel, _ rod: RodModel, _ energy: HistoryModel) {
         self.oil = oil
         self.rod = rod
+        self.energy = energy
     }
 
     var available: ClosedRange<LocalDay> {
@@ -70,7 +72,7 @@ final class HeatingTimeline: TimelineContent {
         oil.history.bars(detail(viewport), in: viewport).first { ($0.start..<$0.end).contains(time) }
     }
 
-    func heatBars(_ viewport: Viewport) -> [HeatBar] { HeatBar.bars(detail(viewport), in: viewport, oil: oil.history, rod: rod.history) }
+    func heatBars(_ viewport: Viewport) -> [HeatBar] { HeatBar.bars(detail(viewport), in: viewport, oil: oil.history, rod: rod.history, panels: energy.panels) }
 
     func heatBar(at time: Double, in viewport: Viewport) -> HeatBar? { heatBars(viewport).first { ($0.start..<$0.end).contains(time) } }
 
@@ -89,14 +91,16 @@ final class HeatingTimeline: TimelineContent {
 struct HeatingTimelineView: View {
     let oil: OilModel
     let rod: RodModel
+    let energy: HistoryModel
     @State private var content: HeatingTimeline
     @ScaledMetric(relativeTo: .caption) private var legendWidth = 140.0
     @State private var model: TimelineModel
 
-    init(oil: OilModel, rod: RodModel) {
+    init(oil: OilModel, rod: RodModel, energy: HistoryModel) {
         self.oil = oil
         self.rod = rod
-        let content = HeatingTimeline(oil, rod)
+        self.energy = energy
+        let content = HeatingTimeline(oil, rod, energy)
         _content = State(initialValue: content)
         _model = State(initialValue: TimelineModel(content, span: .year))
     }
@@ -130,7 +134,7 @@ struct HeatingTimelineView: View {
         }
         .onAppear { model.refresh() }
         .onChange(of: rod.revision, initial: true) { oil.spread(by: rod.history) }
-        .background { TimelineRefresher(model: model, revision: { oil.revision + rod.revision }) }
+        .background { TimelineRefresher(model: model, revision: { oil.revision + rod.revision + energy.revision }) }
         .onChange(of: content.subject) {
             model.selection = nil
             model.refresh()
@@ -169,11 +173,15 @@ struct HeatingTimelineView: View {
     }
 
     private var heatSources: some View {
-        let heat = HeatBar(from: model.shown.start, to: model.shown.end, oil: oil.history, rod: rod.history)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
-            legend(.burner, Format.energy(heat.burnerWh))
-            legend(.rod, Format.energy(heat.rodWh))
-            legend(.panels, "not known")
+        let heat = HeatBar(from: model.shown.start, to: model.shown.end, oil: oil.history, rod: rod.history, panels: energy.panels)
+        return VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
+                legend(.burner, Format.energy(heat.burnerWh))
+                legend(.rod, Format.energy(heat.rodWh))
+                legend(.panels, heat.panels.map { "about \(Format.energy($0.middle))" } ?? "–")
+            }
+            Text(heat.panels.map { "Solar panels: a rough estimate, probably between \(Format.energy($0.low)) and \(Format.energy($0.high))." } ?? "Solar panels: no estimate without solar power values.")
+                .font(.caption).monospacedDigit().lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
         }
     }
 
@@ -217,7 +225,7 @@ struct HeatingTimelineView: View {
         case .oil: oil.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [($0.litres, .oil)]) }
         case .rod: rod.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [(($0.wattHours ?? 0) / 1000, HeatSource.rod.color)]) }
         case .heat: content.heatBars(viewport).map {
-            .init(start: $0.start, end: $0.end, parts: [(($0.burnerWh ?? 0) / 1000, HeatSource.burner.color), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color)])
+            .init(start: $0.start, end: $0.end, parts: [(($0.burnerWh ?? 0) / 1000, HeatSource.burner.color), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color), (($0.panels?.middle ?? 0) / 1000, HeatSource.panels.color)])
         }
         case .water: rod.history.bars(detail, in: viewport).map { bar in
             .init(start: bar.start, end: bar.end, parts: HeatSource.allCases.compactMap { source in bar.hours[source].map { ($0, source.color) } })
@@ -234,7 +242,7 @@ struct HeatingTimelineView: View {
         }
         if content.subject == .heat {
             guard let bar = content.heatBar(at: time, in: model.shown) else { return nil }
-            return "\(detail.title(bar.day)): burner \(Format.energy(bar.burnerWh)), heating rod \(Format.energy(bar.rodWh))"
+            return "\(detail.title(bar.day)): burner \(Format.energy(bar.burnerWh)), heating rod \(Format.energy(bar.rodWh)), solar panels about \(Format.energy(bar.panels?.middle))"
         }
         if content.subject == .water, detail.isPower {
             guard let water = rod.history.water(at: time) else { return nil }
@@ -265,7 +273,7 @@ struct HeatingTimelineView: View {
             return "Between readings, days are estimated from the burner's hours where known, otherwise evenly."
         }
         if content.subject == .heat {
-            return "Burner: rooms and hot water, up to the last oil reading. Estimated with 10 kWh per litre and 85 % efficiency."
+            return "Burner: rooms and hot water, up to the last oil reading. Estimated with 10 kWh per litre and 85 % efficiency. Solar panels: estimated from each day's solar power, so single days are only rough."
         }
         if content.subject == .water {
             return "What heated the water is estimated from how it warms up. Solar panels count only while the rod is off. \(origin)"

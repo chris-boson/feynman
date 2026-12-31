@@ -53,7 +53,7 @@ struct FeynmanApp: App {
     }
 
     @ViewBuilder private var heating: some View {
-        let view = HeatingView(boiler: model.boiler, oil: model.oil, rod: model.rodHistory)
+        let view = HeatingView(boiler: model.boiler, oil: model.oil, rod: model.rodHistory, energy: model.history)
         #if DEBUG
         if DebugLaunch.scroll > 0 { view.defaultScrollAnchor(UnitPoint(x: 0.5, y: DebugLaunch.scroll)) } else { view }
         #else

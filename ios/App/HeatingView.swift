@@ -6,6 +6,7 @@ struct HeatingView: View {
     let boiler: BoilerModel
     let oil: OilModel
     let rod: RodModel
+    let energy: HistoryModel
     @State private var edited: OilEntry?
 
     var body: some View {
@@ -38,7 +39,7 @@ struct HeatingView: View {
             if boiler.isSignedIn { BoilerView(model: boiler) }
             if let error = oil.error { Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
             OilSummary(history: oil.history, add: add)
-            HeatingTimelineView(oil: oil, rod: rod)
+            HeatingTimelineView(oil: oil, rod: rod, energy: energy)
             HeatingYearsView(years: oil.history.years).card()
             NavigationLink {
                 OilEntriesView(oil: oil)

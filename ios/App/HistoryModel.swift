@@ -13,6 +13,7 @@ final class HistoryModel {
     private(set) var costs: CostSeries?
     private(set) var fine = FineSeries()
     private(set) var capacity = BatteryCapacity()
+    private(set) var panels = PanelHeat()
     /// Counts up whenever there is something new to draw.
     private(set) var revision = 0
 
@@ -143,6 +144,7 @@ final class HistoryModel {
         whole = nil
         self.days = days
         self.flows = flows
+        panels = PanelHeat(flows)
         revision += 1
         await updateCosts()
     }
