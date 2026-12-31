@@ -66,7 +66,10 @@ public struct SharedStore {
     /// Like the addresses, once per change.
     public func prefill(_ prices: EnergyPrices) {
         guard readPrices("prefilledPrices") != prices else { return }
-        self.prices = prices
+        var new = prices
+        // Builds didn't always know it, but its owner may have typed it.
+        new.oilPerLitre = prices.oilPerLitre ?? self.prices.oilPerLitre
+        self.prices = new
         defaults.set(try? JSONEncoder().encode(prices), forKey: "prefilledPrices")
     }
 

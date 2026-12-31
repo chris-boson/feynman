@@ -114,11 +114,27 @@ public struct RodHistory: Equatable, Sendable {
     /// Rounded to whole quarter hours.
     public func sum(from start: Double, to end: Double) -> RodBar { Self.bar(totals, series.first, start, end) }
 
+    /// Nil where nothing was measured. Quicker than `sum`, because it is asked for every hour of years.
+    func wattHours(from start: Double, to end: Double) -> Double? {
+        let a = total(start), b = total(max(start, end))
+        return b.measured > a.measured ? b.wattHours - a.wattHours : nil
+    }
+
+    private func total(_ time: Double) -> Sum {
+        totals[min(totals.count - 1, max(0, Int((time / RodSeries.length).rounded()) - series.first))]
+    }
+
     /// How much of the burner's time between two moments was over at a third. Nil where the water's history has holes, or misses too much of the burner for that much oil.
     func burnerShare(from start: Double, to end: Double, until time: Double, litres: Double) -> Double? {
         // It burns about a litre an hour. In a cold week it can run without the water rising much, as in January 2023.
         guard coverage(from: start, to: end) >= 0.95, let hours = sum(from: start, to: end).hours[.burner], litres <= 2 * hours else { return nil }
         return min(1, (sum(from: start, to: time).hours[.burner] ?? 0) / hours)
+    }
+
+    /// The share of a stretch for which the energy is known.
+    func measuredShare(from start: Double, to end: Double) -> Double {
+        guard end > start else { return 0 }
+        return min(1, Double(total(end).measured - total(start).measured) * RodSeries.length / (end - start))
     }
 
     private func coverage(from start: Double, to end: Double) -> Double {

@@ -149,6 +149,9 @@ struct EnergyDrawing: SteppedDrawing {
             }
             context.stroke(line(xs, levels[2]), with: .color(.primary), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
         }
+        for run in points.split(whereSeparator: { ($0.rodW ?? 0) < 1 }) {
+            context.stroke(line(run.map { plot.x($0.time) }, run.map { plot.y($0.rodW! / 1000) }), with: .color(.rod), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+        }
         for run in points.split(whereSeparator: { $0.batteryPercent == nil }) {
             let path = line(run.map { plot.x($0.time) }, run.map { plot.area.maxY - plot.area.height * $0.batteryPercent! / 100 })
             context.stroke(path, with: .color(.level), style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))

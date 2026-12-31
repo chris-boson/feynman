@@ -32,7 +32,7 @@ struct FeynmanApp: App {
             if DebugLaunch.showsWidgets {
                 WidgetGallery()
             } else if let span = DebugLaunch.statisticsSpan {
-                StatisticsGallery(history: model.history, span: span)
+                StatisticsGallery(history: model.history, rod: model.rodHistory, span: span)
             } else {
                 home
             }
@@ -72,5 +72,6 @@ struct FeynmanApp: App {
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.rodHistory.run() }
             }
+            .task(id: model.rodHistory.revision) { await model.history.use(model.rodHistory.history) }
     }
 }

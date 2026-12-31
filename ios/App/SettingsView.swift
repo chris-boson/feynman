@@ -31,7 +31,7 @@ struct SettingsView: View {
                     Text("The app only reads from the inverter and heating rod. The password stays in this iPhone's keychain.")
                 }
                 Section {
-                    NavigationLink("Electricity prices") { PricesView(draft: $prices) }
+                    NavigationLink("Energy prices") { PricesView(draft: $prices) }
                 } footer: {
                     Text("For the cost and savings in the Energy tab. They stay on this iPhone.")
                 }
@@ -104,7 +104,7 @@ struct SettingsView: View {
             }
             .sheet(isPresented: $showsViessmann) { ViessmannLoginView(boiler: model.boiler, clientID: boilerClientID) }
             .sheet(isPresented: $showsPorsche) { PorscheLoginView(car: model.car) }
-            .alert("One of the electricity prices isn't a number", isPresented: $pricesFailed) {}
+            .alert("One of the energy prices isn't a number", isPresented: $pricesFailed) {}
             .alert("The password, token or key couldn't be saved", isPresented: $passwordFailed) {}
         }
     }

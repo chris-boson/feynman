@@ -18,6 +18,7 @@ struct PricesDraft {
 
     var entries: [Entry]
     var feedIn: String
+    var oil: String
 
     init(_ prices: EnergyPrices) {
         func text(_ value: Double?) -> String { value.map { "\($0)" } ?? "" }
@@ -29,6 +30,7 @@ struct PricesDraft {
             )
         }
         feedIn = text(prices.feedInPerKWh)
+        oil = text(prices.oilPerLitre)
     }
 
     /// Nil if something isn't a number.
@@ -43,8 +45,8 @@ struct PricesDraft {
             }
             tariffs.append(tariff)
         }
-        guard isValid(feedIn) else { return nil }
-        return EnergyPrices(tariffs: tariffs, feedInPerKWh: EnergyPrices.number(feedIn))
+        guard isValid(feedIn), isValid(oil) else { return nil }
+        return EnergyPrices(tariffs: tariffs, feedInPerKWh: EnergyPrices.number(feedIn), oilPerLitre: EnergyPrices.number(oil))
     }
 
     /// An empty field is fine, but one with something else than a number isn't.
@@ -84,12 +86,15 @@ struct PricesView: View {
             }
             Section {
                 number("Per kWh fed in", $draft.feedIn)
+            }
+            Section {
+                number("Heating oil per litre", $draft.oil)
             } footer: {
-                Text("In euros. Tap Save in the settings to use the prices.")
+                Text("In euros. The oil price shows what the heating rod saves. Tap Save in the settings to use the prices.")
             }
         }
         .environment(\.timeZone, LocalDay.calendar.timeZone)
-        .navigationTitle("Electricity prices")
+        .navigationTitle("Energy prices")
         .navigationBarTitleDisplayMode(.inline)
     }
 

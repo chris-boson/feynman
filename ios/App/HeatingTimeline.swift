@@ -324,7 +324,7 @@ private extension HeatSource {
     var color: Color {
         switch self {
         case .burner: .oil
-        case .rod: .discharging
+        case .rod: .rod
         case .panels: .solarHeat
         case .unknown: .grid
         }

@@ -34,6 +34,15 @@ final class HomeConfigTests: XCTestCase {
         XCTAssertEqual(store.prices, entered)
         store.prefill(EnergyPrices(tariffs: [Tariff(perKWh: 0.3)]))
         XCTAssertEqual(store.prices.tariffs[0].perKWh, 0.3)
+
+        // A build without an oil price keeps the entered one, also at the next start.
+        store.prices.oilPerLitre = 1.2
+        let later = EnergyPrices(tariffs: [Tariff(perKWh: 0.2)])
+        store.prefill(later)
+        XCTAssertEqual(store.prices.oilPerLitre, 1.2)
+        store.prices.tariffs[0].perKWh = 0.25
+        store.prefill(later)
+        XCTAssertEqual(store.prices.tariffs[0].perKWh, 0.25)
     }
 
     func testReadsTheViessmannClient() throws {

@@ -6,6 +6,9 @@ import SwiftUI
 enum DebugLaunch {
     private static let environment = ProcessInfo.processInfo.environment
 
+    /// How far down the statistics start, from 0 to 1.
+    static var scroll: Double { environment["FEYNMAN_SCROLL"].flatMap(Double.init) ?? 0 }
+
     static var showsWidgets: Bool { environment["FEYNMAN_SHOW_WIDGETS"] != nil }
 
     static var showsBlinds: Bool { environment["FEYNMAN_SHOW_BLINDS"] != nil }
@@ -61,13 +64,13 @@ enum DebugLaunch {
 
     /// Stands in for my-PV's values: the rod heats at noon, more so in summer.
     static var rodValues: [Int: RodSample]? {
-        guard environment["FEYNMAN_ROD_VALUES"] != nil else { return nil }
+        guard let kind = environment["FEYNMAN_ROD_VALUES"] else { return nil }
         let last = Int(Date.now.timeIntervalSince1970 / 900)
         return Dictionary(uniqueKeysWithValues: (last - 500 * 96..<last).map { slot -> (Int, RodSample) in
             let time = Double(slot) * 900
             let hour = Int(time / 900) % 96, summer = 0.5 - 0.5 * cos((time / 86400 / 365.25 + 0.03) * 2 * .pi), isWinter = summer < 0.35
             // The burner at four in winter, the rod before noon and the panels after it in summer.
-            let power = !isWinter && (36..<48).contains(hour) ? Int(3000 * summer) : 0
+            let power = !(36..<48).contains(hour) ? 0 : kind == "always" ? 1200 : isWinter ? 0 : Int(3000 * summer)
             let water: Double = switch hour {
             case ..<16: 25
             case ..<22: isWinter ? 25 + 6 * Double(hour - 15) : 25
@@ -109,19 +112,23 @@ enum DebugLaunch {
                 Tariff(perKWh: 0.4, isEstimate: true),
                 Tariff(from: LocalDay(.now).adding(-30), perKWh: 0.35, night: Tariff.Night(perKWh: 0.2, fromHour: 0, untilHour: 6), perMonth: 10),
             ],
-            feedInPerKWh: 0.1
+            feedInPerKWh: 0.1, oilPerLitre: 1.2
         )
     }
 }
 
 struct StatisticsGallery: View {
     let history: HistoryModel
+    let rod: RodModel
     let span: StatisticsSpan
 
     var body: some View {
         ScrollView { StatisticsView(history: history, span: span).padding() }
+            .defaultScrollAnchor(UnitPoint(x: 0.5, y: DebugLaunch.scroll))
             .background(Color(.systemGroupedBackground))
             .task { await history.run() }
+            .task { await rod.run() }
+            .task(id: rod.revision) { await history.use(rod.history) }
     }
 }
 

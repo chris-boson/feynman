@@ -98,11 +98,12 @@ function logdata({ begin, end }) {
     const hour = (local % 86400) / 3600
     const sun = Math.max(0, Math.sin(((hour - 7) / 11) * Math.PI)) * (hour > 7 && hour < 18 ? 1 : 0)
     const solar = Math.round(sun * (2500 + 1100 * (day % 5)))
-    const house = day % 4 === 0 && hour > 1 && hour < 4 ? 8600 : Math.round(450 + 500 * Math.max(0, Math.sin(((hour - 5) / 19) * Math.PI)))
+    const rod = hour >= 9 && hour < 12 ? Math.min(1200, Math.round(solar * 0.7)) : 0
+    const house = rod + (day % 4 === 0 && hour > 1 && hour < 4 ? 8600 : Math.round(450 + 500 * Math.max(0, Math.sin(((hour - 5) / 19) * Math.PI))))
     const direct = Math.min(solar, house)
-    const battery = hour >= 18 ? Math.min(house, 700) : 0
+    const battery = hour >= 18 ? Math.min(house, 600 + 40 * (day % 6)) : 0
     const charge = hour < 14 ? Math.min(1800, solar - direct) : 0
-    const percent = hour < 8 ? 12 : hour < 14 ? Math.round(12 + ((hour - 8) / 6) * 75) : hour < 18 ? 87 : Math.round(87 - ((hour - 18) / 6) * 75)
+    const percent = hour < 8 ? 5 : hour < 14 ? Math.round(5 + ((hour - 8) / 6) * 95) : hour < 18 ? 100 : Math.round(100 - ((hour - 18) / 6) * 95)
     lines.push([t, solar, '-', battery - charge, percent, battery, direct, house - direct - battery, solar - charge + battery, 0, 0, house].join('\t'))
   }
   return lines.join('\n')

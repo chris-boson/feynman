@@ -22,7 +22,9 @@ struct StatisticsView: View {
             UsageCard(energy: energy, model: model, statistics: statistics)
             if let costs = history.costs {
                 CostCard(costs: costs, model: model)
+                RodCard(costs: costs, flows: history.flows, model: model)
                 CarCard(costs: costs, flows: history.flows, model: model)
+                BatteryCard(costs: costs, discharges: history.discharges, model: model)
             }
             // A shorter page would jump, so a single day shows the whole history's highlights instead of none.
             let longer = statistics.completeDays > 1 ? statistics : history.wholeStatistics
@@ -68,22 +70,31 @@ enum UsageSubject: CaseIterable {
             UsagePart(name: "From solar", color: .direct) { $0.houseFromSolar },
             UsagePart(name: "From battery", color: .discharging) { $0.houseFromBattery },
             UsagePart(name: "From grid", color: .grid) { $0.houseFromGrid },
+            UsagePart(name: "Heating rod", color: .rod, isApart: true) { $0.rod },
         ]
         case .solar: [
             UsagePart(name: "Direct use", color: .direct) { $0.houseFromSolar },
             // Includes what is lost on the way.
             UsagePart(name: "To battery", color: .charging) { $0.solarToBattery },
             UsagePart(name: "Fed in", color: .fedIn) { $0.fedIn },
+            UsagePart(name: "Heating rod", color: .rod) { $0.rodFromSolar },
         ]
         }
     }
 
-    func total(_ amounts: EnergyAmounts) -> Double { parts.reduce(0) { $0 + $1.value(amounts) } }
+    /// What the headline says.
+    func total(_ amounts: EnergyAmounts) -> Double { sum(parts.filter { !$0.isApart }, amounts) }
+    /// As high as the bars are.
+    func stacked(_ amounts: EnergyAmounts) -> Double { sum(parts, amounts) }
+
+    private func sum(_ parts: [UsagePart], _ amounts: EnergyAmounts) -> Double { parts.reduce(0) { $0 + $1.value(amounts) } }
 }
 
 struct UsagePart: Identifiable {
     let name: String
     let color: Color
+    /// It isn't a part of the total.
+    var isApart = false
     let value: (EnergyAmounts) -> Double
     var id: String { name }
 }
@@ -132,7 +143,7 @@ private struct UsageCard: View {
         VStack(spacing: 5) {
             Text(part.name).font(.subheadline).foregroundStyle(.secondary)
             Text(Format.energy(amounts.map(part.value))).font(.headline)
-            Text(Format.percent(share(amounts.map(part.value), of: total))).font(.subheadline)
+            Text(part.isApart ? "apart" : Format.percent(share(amounts.map(part.value), of: total))).font(.subheadline)
         }
         .monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
         .padding(.horizontal, 4).frame(maxWidth: .infinity)
@@ -295,7 +306,8 @@ private struct EnergyChart: View {
         var items = PowerFlow.all.enumerated().map { index, flow in
             LegendItem(name: flow.name, color: flow.color, value: watts.map { Format.power(Double($0[index])) })
         }
-        items.append(LegendItem(name: "House", color: .primary, value: watts.map { Format.power(Double($0[0] + $0[1] + $0[2])) }))
+        items.append(LegendItem(name: "House", color: .primary, value: watts.map { Format.power(max(0, Double($0[0] + $0[1] + $0[2]) - (selected?.point?.rodW ?? 0))) }))
+        items.append(LegendItem(name: "Heating rod", color: .rod, value: watts.map { _ in Format.power(selected?.point?.rodW) }))
         items.append(LegendItem(name: "Battery level", color: .level, value: selected?.point.map { Format.percent($0.batteryPercent) }))
         return items
     }
