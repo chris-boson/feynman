@@ -105,7 +105,7 @@ final class WeatherTests: XCTestCase {
         let levels = await reopened.levels
         XCTAssertEqual(levels.first, noon - 86400)
         // The first quarter of an answer may have begun before it.
-        XCTAssertNil(levels.summary(.wind, in: Viewport(start: noon - 900, end: noon)))
+        XCTAssertNil(levels.summary(.wind, in: Viewport(start: noon - Viewport.shortest, end: noon)))
         XCTAssertEqual(levels.summary(.wind, in: Viewport(start: noon, end: noon + 1800))?.high, 3.5)
     }
 
