@@ -7,7 +7,7 @@ private let access = WeatherAccess(key: key, eui: 42)
 private let noon = 1_782_900_000.0
 
 /// A record as the hub sends it. Its time is the clock on its wall, counted from 2000.
-private func record(_ time: Double, offset: Double = 7200, wind: UInt8 = 7, light: UInt8 = 41, rain: UInt8 = 0, temperature: UInt8 = 120, flag: UInt8 = 0) -> Data {
+private func stationRow(_ time: Double, offset: Double = 7200, wind: UInt8 = 7, light: UInt8 = 41, rain: UInt8 = 0, temperature: UInt8 = 120, flag: UInt8 = 0) -> Data {
     var data = withUnsafeBytes(of: UInt32(time + offset - 946_684_800).littleEndian) { Data($0) }
     var values = [UInt8](repeating: 0xFF, count: 32)
     values[0] = wind
@@ -20,20 +20,20 @@ private func record(_ time: Double, offset: Double = 7200, wind: UInt8 = 7, ligh
 
 final class WeatherTests: XCTestCase {
     func testReadsARecord() {
-        let samples = WeatherSample.parse(record(noon) + Data([0]))
+        let samples = WeatherSample.parse(stationRow(noon) + Data([0]))
         XCTAssertEqual(samples, [WeatherSample(time: noon, wind: 3.5, light: 20.5, temperature: 20, isRaining: false)])
     }
 
     func testKnowsWinterTimeAndMissingValues() {
         let winter = noon + 183 * 86400
-        let samples = WeatherSample.parse(record(winter, offset: 3600, wind: 0xFF, rain: 1))
+        let samples = WeatherSample.parse(stationRow(winter, offset: 3600, wind: 0xFF, rain: 1))
         XCTAssertEqual(samples, [WeatherSample(time: winter, wind: nil, light: 20.5, temperature: 20, isRaining: true)])
     }
 
     func testSkipsUnusableRecordsAndSorts() {
-        var unset = record(noon)
+        var unset = stationRow(noon)
         unset.replaceSubrange(0..<4, with: [0xFF, 0xFF, 0xFF, 0xFF])
-        let data = record(noon + 60) + unset + record(noon, flag: 30) + record(noon) + record(noon + 60)
+        let data = stationRow(noon + 60) + unset + stationRow(noon, flag: 30) + stationRow(noon) + stationRow(noon + 60)
         XCTAssertEqual(WeatherSample.parse(data).map(\.time), [noon, noon + 60])
     }
 
@@ -41,7 +41,7 @@ final class WeatherTests: XCTestCase {
         let fake = FakeDevice(["/postMessage": []])
         let station = WeatherStation(host: "hub", access: access, now: { Date(timeIntervalSince1970: noon) }) { request in
             _ = try await fake.send(request)
-            return (record(noon), 200)
+            return (stationRow(noon), 200)
         }
         let samples = try await station.read(.week)
         XCTAssertEqual(samples.count, 1)
@@ -90,7 +90,7 @@ final class WeatherTests: XCTestCase {
         let clock: @Sendable () -> Date = { Date(timeIntervalSince1970: noon + 1800) }
         let station = WeatherStation(host: "hub", access: access, now: clock) { request in
             asked.count += 1
-            return (record(noon - 900) + record(noon) + record(noon + 900), 200)
+            return (stationRow(noon - 900) + stationRow(noon) + stationRow(noon + 900), 200)
         }
         let history = try WeatherHistory(directory: directory, seed: { seed }, now: clock)
         let first = await history.levels.first
