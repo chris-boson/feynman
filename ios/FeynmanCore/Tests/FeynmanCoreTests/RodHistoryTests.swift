@@ -83,11 +83,11 @@ final class RodStoreTests: XCTestCase {
 
 final class HeatSourceTests: XCTestCase {
     /// Quarter hours from the given time on: temperature, and the rod's power in watts.
-    private func history(_ start: String, _ samples: [(Double?, Double)]) -> RodHistory {
+    private func history(_ start: String, _ samples: [(Double?, Double)], sun: Sunshine = Sunshine()) -> RodHistory {
         var series = RodSeries()
         let first = Int((try! Date(start, strategy: .iso8601)).timeIntervalSince1970 / 900)
         series.merge(Dictionary(uniqueKeysWithValues: samples.enumerated().map { (first + $0, RodSample(wattHours: $1.1 / 4, waterC: $1.0)) }))
-        return RodHistory(series)
+        return RodHistory(series, sun: sun)
     }
 
     private func sources(_ history: RodHistory) -> [HeatSource?] {
@@ -111,6 +111,59 @@ final class HeatSourceTests: XCTestCase {
     func testPanelsHeatSlowlyByDay() {
         XCTAssertEqual(sources(history("2026-06-10T09:00:00Z", [(20, 0), (20.3, 0), (21, 0), (21.2, 0)])), [nil, .panels, .panels, nil])
         XCTAssertEqual(sources(history("2026-06-10T23:00:00Z", [(20, 0), (20.3, 0)])), [nil, .unknown])
+    }
+
+    /// The inverter's log with that much solar power in some hours.
+    private func sun(_ hours: [(String, Double)]) -> Sunshine {
+        let rows = hours.flatMap { start, watts in
+            (1...12).map { LogRow(time: try! Date(start, strategy: .iso8601) + Double($0) * 300, solarW: watts, houseFromSolarW: watts, inverterW: watts, houseW: watts) }
+        }
+        var series = HourlySeries()
+        series.merge(FlowSum.bins(rows, seconds: 3600))
+        return Sunshine(FlowHistory(hours: series))
+    }
+
+    func testPanelsNeedSunInThisHourOrTheOneBefore() {
+        let slow: [(Double?, Double)] = [(20, 0), (21, 0)]
+        XCTAssertEqual(sources(history("2026-06-10T09:00:00Z", slow, sun: sun([("2026-06-10T08:00:00Z", 100), ("2026-06-10T09:00:00Z", 620)]))), [nil, .panels])
+        XCTAssertEqual(sources(history("2026-06-10T09:00:00Z", slow, sun: sun([("2026-06-10T08:00:00Z", 620), ("2026-06-10T09:00:00Z", 100)]))), [nil, .panels])
+        XCTAssertEqual(sources(history("2026-06-10T09:00:00Z", slow, sun: sun([("2026-06-10T07:00:00Z", 620), ("2026-06-10T08:00:00Z", 100), ("2026-06-10T09:00:00Z", 580)]))), [nil, .unknown])
+    }
+
+    func testWithoutHoursTheSunMustBeHighOnASunnyDay() {
+        func sources(_ start: String, solar: Double) -> [HeatSource?] {
+            var amounts = EnergyAmounts()
+            amounts.solar = solar
+            amounts.houseFromSolar = solar
+            // Any log makes the days before it daily totals.
+            var log = HourlySeries()
+            log.merge(FlowSum.bins([LogRow(time: Date(timeIntervalSince1970: day("2025-05-16").start + 300), solarW: 0, houseFromSolarW: 0, inverterW: 0, houseW: 0)], seconds: 3600))
+            let flows = FlowHistory(hours: log, totals: [LocalDay(String(start.prefix(10)))!: amounts])
+            return self.sources(history(start, [(20, 0), (21, 0)], sun: Sunshine(flows)))
+        }
+        XCTAssertEqual(sources("2024-12-20T11:00:00Z", solar: 4900), [nil, .panels])
+        XCTAssertEqual(sources("2024-12-20T11:00:00Z", solar: 4800), [nil, .unknown])
+        // Still light, but the sun is low.
+        XCTAssertEqual(sources("2024-12-20T14:30:00Z", solar: 9000), [nil, .unknown])
+    }
+
+    func testAHotTankGoesOnWarmingAfterTheBurner() {
+        func last(_ water: Double, quartersLater: Int) -> HeatSource? {
+            let burner: [(Double?, Double)] = [(45, 0), (water + 3, 0)]
+            let pause = Array(repeating: (Optional(water), 0.0), count: quartersLater - 1)
+            let all = history("2026-06-10T09:00:00Z", burner + pause + [(water + 0.5, 0)])
+            return all.water(at: all.days[0].start + 11 * 3600 + Double(quartersLater + 1) * 900)?.source
+        }
+        XCTAssertEqual(last(55, quartersLater: 96), .unknown)
+        XCTAssertEqual(last(54.9, quartersLater: 96), .panels)
+        XCTAssertEqual(last(55, quartersLater: 192), .unknown)
+        XCTAssertEqual(last(55, quartersLater: 193), .panels)
+    }
+
+    func testKnowsHowHighTheSunIs() {
+        func height(_ time: String) -> Double { Sunshine.height(at: try! Date(time, strategy: .iso8601).timeIntervalSince1970 + 450) }
+        XCTAssertEqual(height("2026-12-21T12:00:00Z"), 18.01, accuracy: 0.01)
+        XCTAssertEqual(height("2024-03-20T16:00:00Z"), 12.93, accuracy: 0.01)
     }
 
     func testAGapEndsTheBurner() {

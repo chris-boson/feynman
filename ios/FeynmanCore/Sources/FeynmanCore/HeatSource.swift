@@ -4,13 +4,14 @@ import Foundation
 public enum HeatSource: Int, CaseIterable, Sendable {
     case burner, rod, panels, unknown
 
-    /// Solar panels heat slowly and by day. On 13 months this agrees with real sunshine data in all but about 2 % of their hours.
-    private static let daytime = 8..<19
+    /// For up to two days after the burner, a hot tank goes on getting slowly warmer, in the dark too.
+    private static let hotC = 55.0, burnerLasts = 192
 
     /// The burner heats much faster than the panels ever do. Checked against the oil meter: its hours fit the oil used (r = 0.99).
-    static func label(_ series: RodSeries) -> [HeatSource?] {
+    static func label(_ series: RodSeries, _ sun: Sunshine) -> [HeatSource?] {
         var labels = [HeatSource?](repeating: nil, count: series.waterC.count)
         var burns = false
+        var lastBurnt: Int?
         for index in labels.indices.dropFirst() {
             guard let now = series.waterC[index], let before = series.waterC[index - 1] else { burns = false; continue }
             // Float leaves 0.3 slightly above or below.
@@ -23,13 +24,15 @@ public enum HeatSource: Int, CaseIterable, Sendable {
             }
             if burns {
                 labels[index] = .burner
+                lastBurnt = index
                 // Its first quarter hour can be slow.
                 if labels[index - 1] == .panels || labels[index - 1] == .unknown { labels[index - 1] = .burner }
             } else if watts >= 200 {
                 labels[index] = .rod
             } else if rise >= 0.3 {
-                let time = Date(timeIntervalSince1970: Double(series.first + index) * RodSeries.length)
-                labels[index] = daytime.contains(LocalDay.calendar.component(.hour, from: time)) ? .panels : .unknown
+                let isAfterBurner = Double(before) >= hotC && lastBurnt.map { index - $0 <= burnerLasts } ?? false
+                let middle = (Double(series.first + index) + 0.5) * RodSeries.length
+                labels[index] = !isAfterBurner && sun.reached(middle) ? .panels : .unknown
             }
         }
         return labels

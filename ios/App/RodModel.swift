@@ -16,6 +16,8 @@ final class RodModel {
         try? RodStore(directory: .applicationSupportDirectory.appending(path: "rod-values"), measured: RodModel.measured)
     }
     @ObservationIgnored private var shown: RodSeries?
+    @ObservationIgnored private var sun = Sunshine()
+    @ObservationIgnored private var labelling = 0
 
     private nonisolated static var measured: [Int: RodSample] {
         #if DEBUG
@@ -43,7 +45,25 @@ final class RodModel {
     private func show(_ series: RodSeries) async {
         guard series != shown else { return }
         shown = series
-        history = await Task.detached(priority: .userInitiated) { RodHistory(series) }.value
+        await label()
+    }
+
+    /// Tells the solar panels from other causes.
+    func use(_ flows: FlowHistory) async {
+        let sun = await Task.detached(priority: .userInitiated) { Sunshine(flows) }.value
+        guard sun != self.sun else { return }
+        self.sun = sun
+        await label()
+    }
+
+    private func label() async {
+        guard let series = shown else { return }
+        labelling += 1
+        let started = labelling, sun = sun
+        let history = await Task.detached(priority: .userInitiated) { RodHistory(series, sun: sun) }.value
+        // Newer values or sunshine may have overtaken it.
+        guard started == labelling else { return }
+        self.history = history
         revision += 1
     }
 }
