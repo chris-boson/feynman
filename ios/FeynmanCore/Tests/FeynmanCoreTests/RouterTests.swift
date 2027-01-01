@@ -91,6 +91,20 @@ final class RouterTests: XCTestCase {
         XCTAssertTrue(low.countsTooLittle)
     }
 
+    func testNoticesWhenItOnlySeesTheAccessPoints() {
+        func traffic(_ first: Int, _ second: Int) -> String {
+            "[1,0,0,0,0,0]0\nmacAddress=00:00:5E:00:53:01\ntotalBytesRx=\(first)\ntotalBytesTx=0\n"
+                + "[2,0,0,0,0,0]0\nmacAddress=00:00:5E:00:53:02\ntotalBytesRx=\(second)\ntotalBytesTx=0\n[error]0"
+        }
+        func report(_ first: Int, _ second: Int) -> RouterReport {
+            let hosts = "[1,0,0,0,0,0]0\nMACAddress=00:00:5E:00:53:01\nhostName=Deco-X\n[2,0,0,0,0,0]0\nMACAddress=00:00:5E:00:53:02\nhostName=phone\n[error]0"
+            return RouterReport(model: nil, mobile: nil, hosts: RouterAnswers(hosts), traffic: RouterAnswers(traffic(first, second)), known: [:])
+        }
+        XCTAssertTrue(report(900, 100).seesAccessPoints)
+        XCTAssertFalse(report(100, 900).seesAccessPoints)
+        XCTAssertFalse(RouterReport().seesAccessPoints)
+    }
+
     func testZeroIsNoSignalValue() {
         let report = report(signal: "sigLevel=0\nrfInfoRsrp=0\nrfInfoRsrq=0", traffic: "")
         XCTAssertNil(report.signal)

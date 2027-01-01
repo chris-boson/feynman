@@ -34,6 +34,15 @@ public struct RouterReport: Codable, Equatable, Sendable {
         return strength >= -80 ? .excellent : strength >= -90 ? .good : strength >= -100 ? .fair : .weak
     }
 
+    /// Most of the traffic is counted for the Deco access points instead of the devices that use their Wi-Fi.
+    public var seesAccessPoints: Bool {
+        let devices = devices ?? []
+        let points = devices.filter { device in
+            device.names.count == 1 && device.names.contains { $0.range(of: "deco", options: .caseInsensitive) != nil }
+        }
+        return points.map(\.total).reduce(0, +) > devices.map(\.total).reduce(0, +) / 2
+    }
+
     /// The router can forward packets past its own counters, which shows as a large gap to the total.
     public var countsTooLittle: Bool {
         guard let used, used > 0, let devices, !devices.isEmpty else { return false }
@@ -55,14 +64,16 @@ public enum RouterError: Error, Equatable, LocalizedError {
         case visitors = "asking who is signed in", key = "getting its key", login = "signing in", token = "opening its page", answers = "reading the values"
     }
 
+    private static func attempts(_ count: Int) -> String { count == 1 ? "1 wrong attempt" : "\(count) wrong attempts" }
+
     public var errorDescription: String? {
         switch self {
         case .wrongPassword(let attempts):
-            let count = attempts.map { " It has counted \($0) wrong attempts and blocks the login for ten minutes after a few more." } ?? ""
+            let count = attempts.map { " It has counted \(Self.attempts($0)) and blocks the login for ten minutes after a few more." } ?? ""
             return "The router didn't accept the password.\(count) Please check it in the settings."
         case .earlierAttempts(let count): 
             let advice = count > 3 ? "Another one could block it, so please sign in on the router's own page first." : "Pull down if the app should try anyway."
-            return "The router has already counted \(count) wrong attempts to sign in. \(advice)"
+            return "The router has already counted \(Self.attempts(count)) to sign in. \(advice)"
         case .someoneSignedIn: return "Someone is signed in to the router. Sign out there, or try again later."
         case .refused(let code): return "The router refused the login with error \(code)."
         case .failed(let step, let reason): return "This router works differently than expected. It failed at \(step.rawValue): \(reason.localizedDescription)"

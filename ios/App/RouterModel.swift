@@ -14,6 +14,7 @@ final class RouterModel {
     private(set) var log: UsageLog?
 
     @ObservationIgnored private let store = SharedStore.shared
+    @ObservationIgnored private var knownPassword: String?
     @ObservationIgnored private var triedAt = Date.distantPast
 
     private static let logFile = URL.applicationSupportDirectory.appending(path: "data-use.json")
@@ -35,14 +36,20 @@ final class RouterModel {
             error = nil
             return
         }
+        // Whoever just corrected the password wants to see whether it works.
+        let isAsked = isAsked || knownPassword.map { $0 != password } ?? false
         // The router blocks the login after a few wrong attempts.
-        guard !store.routerRefusedPassword else { return error = RouterError.wrongPassword(attempts: nil).localizedDescription }
+        guard !store.routerRefusedPassword else {
+            knownPassword = password
+            return error = RouterError.wrongPassword(attempts: nil).localizedDescription
+        }
         guard !isReading, isAsked || triedAt.timeIntervalSinceNow < -60 else { return }
         let host = store.routerHost.isEmpty ? HomeNetworkSearch.router(near: hosts.inverter) ?? "" : store.routerHost
         guard !host.isEmpty else { return }
 
         isReading = true
         triedAt = .now
+        knownPassword = password
         defer { isReading = false }
         let known = Dictionary([
             (hosts.inverter, "Inverter"), (hosts.heatingRod, "Heating rod"), (hosts.blinds, "Blinds hub"), (store.airHost, "Air monitor"),
