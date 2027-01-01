@@ -30,13 +30,40 @@ public enum HTTP {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
+    /// For devices at home that speak HTTPS with a certificate they made themselves.
+    public static let liveAtHome: HTTPSend = { request in
+        let (data, response) = try await homeSession.data(for: request)
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
     // No cache or cookies on disk: responses carry session tokens.
     private static let session = URLSession(configuration: .ephemeral)
+    private static let homeSession = URLSession(configuration: .ephemeral, delegate: HomeTrust(), delegateQueue: nil)
 
-    static func url(host: String, path: String) throws -> URL {
+    /// Nobody can vouch for a device at a private address. Everywhere else the usual check stays.
+    private final class HomeTrust: NSObject, URLSessionDelegate {
+        func urlSession(
+            _ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        ) {
+            let space = challenge.protectionSpace
+            guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = space.serverTrust, HTTP.isPrivate(space.host) else {
+                return completionHandler(.performDefaultHandling, nil)
+            }
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        }
+    }
+
+    static func isPrivate(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).map { UInt8($0) }
+        guard parts.count == 4, !parts.contains(nil), let first = parts[0], let second = parts[1] else { return false }
+        return first == 10 || first == 127 || first == 192 && second == 168 || first == 172 && (16...31).contains(second)
+    }
+
+    static func url(host: String, path: String, scheme: String = "http") throws -> URL {
         let host = host.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !host.isEmpty, host.rangeOfCharacter(from: CharacterSet(charactersIn: "/@?# ")) == nil,
-              let url = URL(string: "http://\(host)\(path)"), url.host != nil
+              let url = URL(string: "\(scheme)://\(host)\(path)"), url.host != nil
         else { throw DeviceError.invalidHost }
         return url
     }

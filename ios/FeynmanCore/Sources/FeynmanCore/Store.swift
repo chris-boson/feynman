@@ -118,6 +118,16 @@ public struct SharedStore {
         return writeSecret(password, "feynman.router")
     }
 
+    /// The password of the Decos' owner.
+    public var decoPassword: String { readSecret("feynman.deco") }
+
+    @discardableResult
+    public func saveDecoPassword(_ password: String) -> Bool {
+        guard password != decoPassword else { return true }
+        decoRefusedPassword = false
+        return writeSecret(password, "feynman.deco")
+    }
+
     /// Porsche's long-lived token. The password isn't stored at all.
     public var carToken: String { readSecret("feynman.porsche") }
 

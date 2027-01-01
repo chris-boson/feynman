@@ -8,7 +8,7 @@ private let key = "1234567890123456"
 final class RouterTests: XCTestCase {
     // The expected values were computed separately, in Python.
     func testEncryptsLikeTheLoginPage() throws {
-        let cipher = RouterCipher(router: try RouterKey(parameters), password: "secret", key: key, iv: "6543210987654321")
+        let cipher = RouterCipher(router: try RouterKey(parameters), password: "secret", secret: SessionKey(key: key, iv: "6543210987654321"))
         let login = try cipher.seal("admin\nsecret", isLogin: true)
         XCTAssertEqual(login.data, "BYpskoGQYf7jUQRJ82x8KQ==")
         XCTAssertEqual(login.sign, "7c5f3445d311820ef678845872cc9d6137e8e433b2d16eac0b784fd17ef543e30eab171e3d9979bfdaf4f1d75f1834291438245217eb22e7c03d3499ceba4e7f"

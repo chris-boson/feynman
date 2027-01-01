@@ -5,6 +5,7 @@ struct NetworkView: View {
     let home: HomeModel
     @State private var model = NetworkModel()
     @State private var showsSettings = false
+    @State private var showsClients = false
     @Environment(\.scenePhase) private var scenePhase
 
     private var router: RouterModel { home.router }
@@ -18,6 +19,7 @@ struct NetworkView: View {
                     NetworkHeadline(diagnosis: model.diagnosis).card()
                     section("Connection", model.places.filter { !$0.isDevice })
                     RouterSection(model: router) { showsSettings = true }
+                    DecoSection(model: home.decos, open: { showsClients = true }, openSettings: { showsSettings = true })
                     if !model.devices.isEmpty { section("Devices", model.devices) }
                     Text("Checked only while this tab is open. The time is how long a device takes to answer.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -30,8 +32,15 @@ struct NetworkView: View {
             .background(Color(.systemGroupedBackground))
             .withoutTitleBar()
             .floatingSettings { showsSettings = true }
-            .sheet(isPresented: $showsSettings, onDismiss: { Task { await router.read(home.hosts) } }) { SettingsView(model: home) }
+            .sheet(isPresented: $showsSettings, onDismiss: {
+                home.decos.updatePassword()
+                Task { await router.read(home.hosts) }
+            }) { SettingsView(model: home) }
+            .sheet(isPresented: $showsClients) { DecoClientsView(home: home) }
         }
+        #if DEBUG
+        .onAppear { if DebugLaunch.showsClients { showsClients = true } }
+        #endif
         .task(id: scenePhase) {
             if scenePhase == .active { await model.run { home.hosts } }
         }
