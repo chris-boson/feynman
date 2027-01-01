@@ -32,23 +32,31 @@ struct RouterCipher: Sendable {
         let data: String
     }
 
-    private let key: String
-    private let iv: String
+    private let secret: SessionKey
     private let router: RouterKey
     private let identity: String
 
-    init(router: RouterKey, password: String, key: String = Self.digits(), iv: String = Self.digits()) {
-        self.key = key
-        self.iv = iv
+    init(router: RouterKey, password: String, secret: SessionKey = SessionKey()) {
+        self.secret = secret
         self.router = router
         identity = Insecure.MD5.hash(data: Data("admin\(password)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     func seal(_ text: String, isLogin: Bool = false) throws -> Sealed {
-        let data = try crypt(Data(text.utf8), CCOperation(kCCEncrypt)).base64EncodedString()
-        let signed = (isLogin ? "key=\(key)&iv=\(iv)&" : "") + "h=\(identity)&s=\(router.sequence + data.utf8.count)"
+        let data = try secret.seal(text)
+        let signed = (isLogin ? "key=\(secret.key)&iv=\(secret.iv)&" : "") + "h=\(identity)&s=\(router.sequence + data.utf8.count)"
         return Sealed(sign: try RawRSA.encrypt(signed, modulus: router.modulus, exponent: router.exponent), data: data)
     }
+
+    func open(_ text: String) throws -> String { try secret.open(text) }
+}
+
+/// The AES key of one visit. TP-Link's devices expect it as text, and it has to be a number without leading zeros.
+struct SessionKey: Equatable, Sendable {
+    var key = SessionKey.digits()
+    var iv = SessionKey.digits()
+
+    func seal(_ text: String) throws -> String { try crypt(Data(text.utf8), CCOperation(kCCEncrypt)).base64EncodedString() }
 
     func open(_ text: String) throws -> String {
         guard let data = Data(base64Encoded: text.trimmingCharacters(in: .whitespacesAndNewlines)), !data.isEmpty else {
@@ -57,8 +65,7 @@ struct RouterCipher: Sendable {
         return String(decoding: try crypt(data, CCOperation(kCCDecrypt)), as: UTF8.self)
     }
 
-    /// The router expects text, so the key is made of digits.
-    private static func digits() -> String { (0..<16).map { _ in String(Int.random(in: 0...9)) }.joined() }
+    private static func digits() -> String { (0..<16).map { String(Int.random(in: ($0 == 0 ? 1 : 0)...9)) }.joined() }
 
     private func crypt(_ input: Data, _ operation: CCOperation) throws -> Data {
         var output = [UInt8](repeating: 0, count: input.count + kCCBlockSizeAES128)
@@ -72,15 +79,30 @@ struct RouterCipher: Sendable {
     }
 }
 
-/// RSA without padding and with a 512-bit key. That is weak, but it is what the router speaks, and iOS offers neither.
+/// RSA with keys as short as 512 bits. That is weak, but it is what TP-Link's devices speak, and iOS doesn't offer it.
 enum RawRSA {
+    /// Without padding, as the router wants it.
     static func encrypt(_ text: String, modulus: String, exponent: String) throws -> String {
-        guard let n = words(modulus), let e = UInt32(exponent, radix: 16), e > 0 else { throw DeviceError.unexpectedResponse }
-        let size = modulus.count / 2
-        let bytes = Array(text.utf8)
-        return stride(from: 0, to: bytes.count, by: size).map { start in
-            let chunk = Array(bytes[start..<min(start + size, bytes.count)])
-            let padded = chunk + [UInt8](repeating: 0, count: size - chunk.count)
+        try encrypt(Array(text.utf8), modulus, exponent, room: modulus.count / 2) { chunk, size in
+            chunk + [UInt8](repeating: 0, count: size - chunk.count)
+        }
+    }
+
+    /// With the usual random padding (PKCS #1 v1.5), as the Decos want it.
+    static func encryptPadded(
+        _ text: String, modulus: String, exponent: String, filler: () -> UInt8 = { .random(in: 1...255) }
+    ) throws -> String {
+        try encrypt(Array(text.utf8), modulus, exponent, room: modulus.count / 2 - 11) { chunk, size in
+            [0, 2] + (0..<(size - chunk.count - 3)).map { _ in filler() } + [0] + chunk
+        }
+    }
+
+    private static func encrypt(
+        _ bytes: [UInt8], _ modulus: String, _ exponent: String, room: Int, pad: ([UInt8], Int) -> [UInt8]
+    ) throws -> String {
+        guard room > 0, let n = words(modulus), let e = UInt32(exponent, radix: 16), e > 0 else { throw DeviceError.unexpectedResponse }
+        return stride(from: 0, to: bytes.count, by: room).map { start in
+            let padded = pad(Array(bytes[start..<min(start + room, bytes.count)]), modulus.count / 2)
             return hex(power(reduced(words(padded), n), e, n))
         }.joined()
     }

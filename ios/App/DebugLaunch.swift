@@ -21,6 +21,8 @@ enum DebugLaunch {
 
     static var showsNetwork: Bool { environment["FEYNMAN_SHOW_NETWORK"] != nil }
 
+    static var showsClients: Bool { environment["FEYNMAN_SHOW_CLIENTS"] != nil }
+
     /// Stands in for the internet.
     static var internetHost: String? { environment["FEYNMAN_INTERNET_HOST"] }
 
@@ -113,6 +115,8 @@ enum DebugLaunch {
         )
         if let router = environment["FEYNMAN_ROUTER_HOST"] { SharedStore.shared.routerHost = router }
         if let password = environment["FEYNMAN_ROUTER_PASSWORD"] { SharedStore.shared.saveRouterPassword(password) }
+        if let deco = environment["FEYNMAN_DECO_HOST"] { SharedStore.shared.decoHost = deco }
+        if let password = environment["FEYNMAN_DECO_PASSWORD"] { SharedStore.shared.saveDecoPassword(password) }
         if viessmann != nil {
             SharedStore.shared.boilerClientID = "simulated"
             SharedStore.shared.saveBoilerToken("simulated")

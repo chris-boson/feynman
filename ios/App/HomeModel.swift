@@ -17,6 +17,7 @@ final class HomeModel {
     @ObservationIgnored let oil = OilModel()
     @ObservationIgnored let rodHistory = RodModel()
     @ObservationIgnored let router = RouterModel()
+    @ObservationIgnored let decos = DecoModel()
     @ObservationIgnored let weather = WeatherModel()
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private var kostal: KostalClient
@@ -44,6 +45,9 @@ final class HomeModel {
     var now: EnergyNow? {
         inverter.map { EnergyNow(inverter: $0.state, rodW: rodError == nil ? rod?.state.powerW : nil) }
     }
+
+    /// The inverter answers only at home, so other networks can't pose as it.
+    var isAtHome: Bool { inverterError == nil && inverter.map { $0.at.timeIntervalSinceNow > -60 } ?? false }
 
     /// Runs until its task is cancelled.
     func poll() async {

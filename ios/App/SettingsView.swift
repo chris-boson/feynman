@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var boilerClientID = SharedStore.shared.boilerClientID
     @State private var routerHost = SharedStore.shared.routerHost
     @State private var routerPassword = SharedStore.shared.routerPassword
+    @State private var decoHost = SharedStore.shared.decoHost
+    @State private var decoPassword = SharedStore.shared.decoPassword
     @State private var showsViessmann = false
     @State private var showsPorsche = false
     @State private var pricesFailed = false
@@ -60,6 +62,14 @@ struct SettingsView: View {
                     Text("For the Network tab. Without an address, the app tries the first one of your home network. The password is the one for the router's own page, not your TP-Link account. It stays in this iPhone's keychain, and the app only reads.")
                 }
                 Section {
+                    address("Address", text: $decoHost)
+                    SecureField("Owner's password", text: $decoPassword)
+                } header: {
+                    Text("Decos (optional)")
+                } footer: {
+                    Text("For the list of connected devices in the Network tab. Without an address, the app searches for a Deco. It has to be the TP-Link password of the Decos' owner; a manager's doesn't work. It stays in this iPhone's keychain, and the app only reads. While the list is open, the Deco app is signed out.")
+                }
+                Section {
                     SecureField("Access token", text: $airToken)
                 } header: {
                     Text("Awair cloud (optional)")
@@ -108,7 +118,8 @@ struct SettingsView: View {
                         guard let prices = prices.prices else { return pricesFailed = true }
                         model.save(prices)
                         SharedStore.shared.routerHost = routerHost
-                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.saveRouterPassword(routerPassword), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
+                        SharedStore.shared.decoHost = decoHost
+                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.saveRouterPassword(routerPassword), SharedStore.shared.saveDecoPassword(decoPassword), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
                         if saved.allSatisfy({ $0 }) { dismiss() } else { passwordFailed = true }
                     }
                 }
