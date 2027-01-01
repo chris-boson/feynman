@@ -56,7 +56,7 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
     /// Runs for every frame.
     let drawing: (Viewport, ClosedRange<Double>) -> Drawing
 
-    private let left: CGFloat = 32, above: CGFloat = 18, below: CGFloat = 22
+    private let left: CGFloat = 36, above: CGFloat = 18, below: CGFloat = 22
 
     var body: some View {
         // Read here, because what the canvas reads while drawing isn't observed.

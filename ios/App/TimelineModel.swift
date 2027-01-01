@@ -17,9 +17,9 @@ final class TimelineModel {
     /// The period that the picker marks; nil after a pinch.
     private(set) var span: StatisticsSpan?
     var selection: Double?
-    /// Counts how often it came to rest after someone moved it.
-    private(set) var arrivals = 0
 
+    /// It came to rest after someone moved it. Not observed, because a page that is out of sight would hear of it too late.
+    @ObservationIgnored var arrived: () -> Void = {}
     @ObservationIgnored let content: any TimelineContent
     @ObservationIgnored private let clock = FrameClock()
     @ObservationIgnored private var motion = Motion.none
@@ -208,7 +208,7 @@ final class TimelineModel {
             sinceShown = 0
             if wasMoved {
                 wasMoved = false
-                arrivals += 1
+                arrived()
             }
             return false
         }

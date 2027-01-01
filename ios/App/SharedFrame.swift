@@ -72,9 +72,11 @@ struct TimelineLock: View {
         .accessibilityLabel("Same period in all tabs")
         .accessibilityValue(frame.isLocked ? "On" : "Off")
         .sensoryFeedback(.selection, trigger: frame.isLocked)
-        .onChange(of: model.arrivals) { frame.keep(model) }
         // Another tab may have moved on while this one was out of sight.
         .onChange(of: frame.viewport, initial: true) { frame.apply(to: model) }
-        .onAppear { frame.apply(to: model) }
+        .onAppear {
+            model.arrived = { [weak model] in if let model { frame.keep(model) } }
+            frame.apply(to: model)
+        }
     }
 }
