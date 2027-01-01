@@ -4,6 +4,8 @@ import SwiftUI
 /// Mobile signal, data use and who used it.
 struct RouterSection: View {
     let model: RouterModel
+    /// Then it's no news that the router doesn't know them.
+    let seesDevicesElsewhere: Bool
     let openSettings: () -> Void
     @State private var showsAll = false
 
@@ -31,7 +33,7 @@ struct RouterSection: View {
             }
         }
         .card()
-        if let report = model.reading?.state { usage(report) }
+        if let report = model.reading?.state, report.devices != nil || !seesDevicesElsewhere { usage(report) }
         if let log = model.log, !log.rows.isEmpty { UsageHistoryView(log: log) }
     }
 

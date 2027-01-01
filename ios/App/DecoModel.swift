@@ -3,10 +3,10 @@ import Foundation
 import Observation
 
 /// Who is connected to the Decos. Signing in puts the owner out of the Deco app, so it only happens while someone has the
-/// list open, at most once each time, and the app stays signed in for the next time.
+/// page open, at most once each time, and the app stays signed in for the next time.
 @MainActor @Observable
 final class DecoModel {
-    enum Phase: Equatable { case idle, searching, signingIn, reading, live, ended }
+    enum Phase: Equatable { case idle, waiting, searching, signingIn, reading, live, ended }
 
     private(set) var report: DecoReport?
     private(set) var readAt: Date?
@@ -16,6 +16,15 @@ final class DecoModel {
     private(set) var firstReadTook: TimeInterval?
     private(set) var error: String?
     private(set) var hasPassword: Bool
+    private(set) var isRefused = false
+    private(set) var trace: [Speed] = []
+
+    struct Speed: Identifiable {
+        let at: Date
+        let down: Double
+        let up: Double
+        var id: Date { at }
+    }
 
     @ObservationIgnored private let store = SharedStore.shared
     @ObservationIgnored private var session: Session?
@@ -27,25 +36,38 @@ final class DecoModel {
         let password: String
     }
 
+    /// After a sign-out on either side, only a tap signs in again. Otherwise this app and the Deco app would push each other out.
+    @ObservationIgnored private var isPaused = false
+
     private static let pause = 5.0
+    static let traceLength: TimeInterval = 300
 
     init() { hasPassword = !store.decoPassword.isEmpty }
 
     func updatePassword() { hasPassword = !store.decoPassword.isEmpty }
 
+    func resume() { isPaused = false }
+
     /// Runs until its task is cancelled or the Deco ends the visit.
     func run(_ home: HomeModel) async {
         updatePassword()
+        isRefused = store.decoRefusedPassword
+        guard hasPassword, !isPaused else { return }
         error = nil
         signInTook = nil
         firstReadTook = nil
-        // The last list stays until there is a new one.
+        // The last list stays until there is a new one, but not half a list.
+        if readAt == nil { report = nil }
         do {
             try await visit(home)
         } catch {
-            if case DecoError.wrongPassword = error { store.decoRefusedPassword = true }
+            if case DecoError.wrongPassword = error {
+                store.decoRefusedPassword = true
+                isRefused = true
+            }
             // The next visit may already be under way.
             guard !Task.isCancelled else { return }
+            if case DecoError.signedOut = error { isPaused = true }
             self.error = error.localizedDescription
         }
         phase = .ended
@@ -56,10 +78,15 @@ final class DecoModel {
         guard !password.isEmpty else { return }
         guard !store.decoRefusedPassword else { throw DecoError.wrongPassword(left: nil) }
         phase = .searching
-        if let session, session.password != password || !store.decoHost.isEmpty && store.decoHost != session.host { signOut() }
+        // Someone may only be swiping past.
+        try await Task.sleep(for: .seconds(0.7))
+        if let session, session.password != password || !store.decoHost.isEmpty && store.decoHost != session.host { endSession() }
         // The password must not go to a Deco in someone else's network.
-        for _ in 0..<5 where !home.isAtHome { try await Task.sleep(for: .seconds(1)) }
-        guard home.isAtHome else { throw DeviceError.unreachable }
+        while !home.isAtHome {
+            phase = .waiting
+            try await Task.sleep(for: .seconds(1))
+        }
+        phase = .searching
         if let session, await session.visit.isSignedIn {
             phase = .reading
             do {
@@ -94,7 +121,14 @@ final class DecoModel {
         try await follow(session.visit, home.hosts)
     }
 
-    func signOut() {
+    /// Until someone asks for the devices again.
+    func pause() {
+        isPaused = true
+        phase = .ended
+        endSession()
+    }
+
+    private func endSession() {
         guard let visit = session?.visit else { return }
         session = nil
         Task { await visit.signOut() }
@@ -107,7 +141,10 @@ final class DecoModel {
         let start = Date.now, showsParts = report == nil
         while true {
             do {
-                report = try await visit.report(known: known) { [weak self] in await self?.show($0, showsParts) }
+                let report = try await visit.report(known: known) { [weak self] in await self?.show($0, showsParts) }
+                try Task.checkCancellation()
+                self.report = report
+                trace = trace.filter { $0.at.timeIntervalSinceNow > -Self.traceLength } + [Speed(at: .now, down: report.down, up: report.up)]
                 if phase != .live { firstReadTook = -start.timeIntervalSinceNow }
                 // The next visit goes straight to the main one.
                 if phase != .live, store.decoHost.isEmpty, let main = await visit.mainAddress { store.foundDeco = main }

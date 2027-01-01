@@ -67,7 +67,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Decos (optional)")
                 } footer: {
-                    Text("For the list of connected devices in the Network tab. Without an address, the app searches for a Deco. It has to be the TP-Link password of the Decos' owner; a manager's doesn't work. It stays in this iPhone's keychain, and the app only reads. Opening the list signs you out of the Deco app.")
+                    Text("For the live data use in the Network tab. Without an address, the app searches for a Deco. It has to be the TP-Link password of the Decos' owner; a manager's doesn't work. It stays in this iPhone's keychain, and the app only reads. Opening the Network tab signs you out of the Deco app.")
                 }
                 Section {
                     SecureField("Access token", text: $airToken)

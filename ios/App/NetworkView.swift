@@ -5,7 +5,7 @@ struct NetworkView: View {
     let home: HomeModel
     @State private var model = NetworkModel()
     @State private var showsSettings = false
-    @State private var showsClients = false
+    @State private var decoVisit = 0
     @Environment(\.scenePhase) private var scenePhase
 
     private var router: RouterModel { home.router }
@@ -17,9 +17,15 @@ struct NetworkView: View {
                     // As high as the gear beside it.
                     Text("Network").font(.title2.bold()).frame(height: 44)
                     NetworkHeadline(diagnosis: model.diagnosis).card()
+                    DecoSection(model: home.decos, start: {
+                        home.decos.resume()
+                        decoVisit += 1
+                    }, stop: {
+                        decoVisit += 1
+                        home.decos.pause()
+                    }, openSettings: { showsSettings = true })
                     section("Connection", model.places.filter { !$0.isDevice })
-                    RouterSection(model: router) { showsSettings = true }
-                    DecoSection(model: home.decos, open: { showsClients = true }, openSettings: { showsSettings = true })
+                    RouterSection(model: router, seesDevicesElsewhere: home.decos.hasPassword) { showsSettings = true }
                     if !model.devices.isEmpty { section("Devices", model.devices) }
                     Text("Checked only while this tab is open. The time is how long a device takes to answer.")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -33,20 +39,24 @@ struct NetworkView: View {
             .withoutTitleBar()
             .floatingSettings { showsSettings = true }
             .sheet(isPresented: $showsSettings, onDismiss: {
-                home.decos.updatePassword()
+                decoVisit += 1
                 Task { await router.read(home.hosts) }
             }) { SettingsView(model: home) }
-            .sheet(isPresented: $showsClients) { DecoClientsView(home: home) }
         }
-        #if DEBUG
-        .onAppear { if DebugLaunch.showsClients { showsClients = true } }
-        #endif
+        .task(id: LiveVisit(number: decoVisit, isActive: scenePhase != .background)) {
+            if scenePhase != .background { await home.decos.run(home) }
+        }
         .task(id: scenePhase) {
             if scenePhase == .active { await model.run { home.hosts } }
         }
         .task(id: scenePhase) {
             if scenePhase == .active { await router.read(home.hosts) }
         }
+    }
+
+    private struct LiveVisit: Equatable {
+        let number: Int
+        let isActive: Bool
     }
 
     private func section(_ title: String, _ places: [NetworkModel.Place]) -> some View {

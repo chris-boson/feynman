@@ -21,8 +21,6 @@ enum DebugLaunch {
 
     static var showsNetwork: Bool { environment["FEYNMAN_SHOW_NETWORK"] != nil }
 
-    static var showsClients: Bool { environment["FEYNMAN_SHOW_CLIENTS"] != nil }
-
     /// Stands in for the internet.
     static var internetHost: String? { environment["FEYNMAN_INTERNET_HOST"] }
 
