@@ -62,6 +62,9 @@ public actor WeatherHistory {
         levels = AirLevels(series)
     }
 
+    /// What is worth a backup. Nil before the hub's first answer, because that replaces the coarser values a build brings along.
+    public var measured: AirSeries? { FileManager.default.fileExists(atPath: file.path) ? series : nil }
+
     /// Adds what the hub knows since the last time. Returns whether it was asked.
     public func update(from station: WeatherStation) async throws -> Bool {
         let time = now()

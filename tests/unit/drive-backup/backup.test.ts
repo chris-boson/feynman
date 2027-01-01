@@ -564,3 +564,59 @@ describe('heating values from the app', () => {
     ])
   })
 })
+
+describe('weather and data use from the app', () => {
+  const at = Date.UTC(2027, 0, 1, 12)
+  const send = (kind: string, rows: unknown[]) =>
+    w.post({ key: w.properties.get('KEY'), kind, rows })
+
+  beforeEach(() => w.setup())
+
+  it('stores the weather by month', () => {
+    const rows = [
+      [at, 3.5, 20.5, 4, 0],
+      [at + QUARTER, 6, null, null, 1],
+    ]
+    expect(send('weather', rows)).toEqual({ ok: true, stored: 2 })
+    expect(w.lines('weather-2027-01.csv')).toEqual([
+      'time_utc,wind_m_s,light_klx,temperature_c,rain',
+      '2027-01-01T12:00:00Z,3.5,20.5,4,0',
+      '2027-01-01T12:15:00Z,6,,,1',
+    ])
+  })
+
+  it('stores a row for every device at the same time, once', () => {
+    const rows = [
+      [at, 'total', 5000, ''],
+      [at, '0a1b2c3d', 3000, 'Tablet, old + "TV"'],
+      [at, 'ffffffff', 2000, '=1+1'],
+    ]
+    expect(send('usage', rows)).toEqual({ ok: true, stored: 3 })
+    const lines = [
+      'time_utc,device,bytes,names',
+      '2027-01-01T12:00:00Z,0a1b2c3d,3000,"Tablet, old + ""TV"""',
+      "2027-01-01T12:00:00Z,ffffffff,2000,'=1+1",
+      '2027-01-01T12:00:00Z,total,5000,',
+    ]
+    expect(w.lines('data-use-2027-01.csv')).toEqual(lines)
+    expect(send('usage', rows).ok).toBe(true)
+    expect(w.lines('data-use-2027-01.csv')).toEqual(lines)
+    expect(send('usage', [[at + QUARTER, 'total', 10, '']]).ok).toBe(true)
+    expect(w.lines('data-use-2027-01.csv')).toEqual([
+      ...lines,
+      '2027-01-01T12:15:00Z,total,10,',
+    ])
+  })
+
+  it('refuses data use it does not understand, such as a hardware address', () => {
+    const bad = [
+      [at, 'AABBCCDDEEFF', 1, ''],
+      [at, 'total', null, ''],
+      [at, 'total', -1, ''],
+      [at, 'total', 1, null],
+      [at, 'total', 1],
+    ]
+    for (const row of bad) expect(send('usage', [row]).ok).toBe(false)
+    expect(w.files.some((f) => f.name.startsWith('data-use'))).toBe(false)
+  })
+})

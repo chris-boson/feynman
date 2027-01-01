@@ -49,7 +49,7 @@ struct FeynmanApp: App {
             PagedTabs.Page(.air, "Air", "aqi.medium", AirView(home: model).environment(frame)),
         ]
         if !model.hosts.blinds.isEmpty {
-            pages.append(PagedTabs.Page(.blinds, "Blinds", "blinds.horizontal.closed", BlindsView(host: model.hosts.blinds).environment(frame)))
+            pages.append(PagedTabs.Page(.blinds, "Blinds", "blinds.horizontal.closed", BlindsView(host: model.hosts.blinds, weather: model.weather).environment(frame)))
         }
         pages.append(PagedTabs.Page(.network, "Network", "wifi.router", NetworkView(home: model)))
         return pages
@@ -75,7 +75,7 @@ struct FeynmanApp: App {
                 if scenePhase == .active, model.hosts.isConfigured { await model.history.run() }
             }
             .task(id: scenePhase) {
-                if scenePhase == .active { await model.backup.run(model.history, model.oil, model.boiler, model.rodHistory) }
+                if scenePhase == .active { await model.backup.run(model) }
             }
             .task(id: scenePhase) {
                 if scenePhase == .active { await model.car.run() }

@@ -55,6 +55,11 @@ final class WeatherModel: TimelineContent {
         }
     }
 
+    func send(to target: BackupTarget, with backup: Backup) async throws {
+        guard let values = await opening.value?.measured else { return }
+        try await backup.run(weather: values, to: target)
+    }
+
     private func readNow(_ station: WeatherStation) async {
         do {
             guard let sample = try await station.read(.now).last, !Task.isCancelled else { return }
