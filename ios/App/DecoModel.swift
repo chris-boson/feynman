@@ -23,6 +23,8 @@ final class DecoModel {
         let at: Date
         let down: Double
         let up: Double
+        /// Nothing is known about the time between two visits, so the curve has a gap there.
+        let visit: Int
         var id: Date { at }
     }
 
@@ -138,13 +140,13 @@ final class DecoModel {
         let known = Dictionary([
             (hosts.inverter, "Inverter"), (hosts.heatingRod, "Heating rod"), (hosts.blinds, "Blinds hub"), (store.airHost, "Air monitor"),
         ]) { first, _ in first }
-        let start = Date.now, showsParts = report == nil
+        let start = Date.now, showsParts = report == nil, number = (trace.last?.visit ?? 0) + 1
         while true {
             do {
                 let report = try await visit.report(known: known) { [weak self] in await self?.show($0, showsParts) }
                 try Task.checkCancellation()
                 self.report = report
-                trace = trace.filter { $0.at.timeIntervalSinceNow > -Self.traceLength } + [Speed(at: .now, down: report.down, up: report.up)]
+                trace = trace.filter { $0.at.timeIntervalSinceNow > -Self.traceLength } + [Speed(at: .now, down: report.down, up: report.up, visit: number)]
                 if phase != .live { firstReadTook = -start.timeIntervalSinceNow }
                 // The next visit goes straight to the main one.
                 if phase != .live, store.decoHost.isEmpty, let main = await visit.mainAddress { store.foundDeco = main }

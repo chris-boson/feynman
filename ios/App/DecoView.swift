@@ -112,8 +112,13 @@ private struct SpeedChart: View {
         let end = trace.last?.at ?? .now
         VStack(alignment: .leading, spacing: 4) {
             Chart {
-                ForEach(trace) { LineMark(x: .value("Time", $0.at), y: .value("Speed", $0.down), series: .value("Direction", "Down")).foregroundStyle(.green) }
-                ForEach(trace) { LineMark(x: .value("Time", $0.at), y: .value("Speed", $0.up), series: .value("Direction", "Up")).foregroundStyle(.orange) }
+                ForEach(trace) { line($0, $0.down, "Down", .green) }
+                ForEach(trace) { line($0, $0.up, "Up", .orange) }
+                // One reading draws no line yet.
+                if let last = trace.last {
+                    PointMark(x: .value("Time", last.at), y: .value("Speed", last.down)).foregroundStyle(.green).symbolSize(24)
+                    PointMark(x: .value("Time", last.at), y: .value("Speed", last.up)).foregroundStyle(.orange).symbolSize(24)
+                }
             }
             .chartXScale(domain: end.addingTimeInterval(-DecoModel.traceLength)...end)
             .chartYScale(domain: 0...max(100, trace.map { max($0.down, $0.up) }.max() ?? 0))
@@ -128,6 +133,10 @@ private struct SpeedChart: View {
             .accessibilityLabel("Speed in the last five minutes")
             Text("Last 5 minutes").font(.caption).foregroundStyle(.secondary)
         }
+    }
+
+    private func line(_ speed: DecoModel.Speed, _ value: Double, _ direction: String, _ color: Color) -> some ChartContent {
+        LineMark(x: .value("Time", speed.at), y: .value("Speed", value), series: .value("Direction", "\(direction) \(speed.visit)")).foregroundStyle(color)
     }
 }
 
