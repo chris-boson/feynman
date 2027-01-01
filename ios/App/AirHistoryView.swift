@@ -39,11 +39,10 @@ struct AirHistoryView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(metric.name).font(.headline).lineLimit(1).minimumScaleFactor(0.6).layoutPriority(1)
-                        Spacer(minLength: 0)
-                        Text(selected(metric) ?? average(metric))
-                            .font(.subheadline).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                        Spacer(minLength: 8)
+                        value(metric).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
                     }
-                    TimelineChart(model: model, lane: lane, height: 120, showsTimes: metric == AirHistoryModel.metrics.last) { viewport, _ in
+                    TimelineChart(model: model, lane: lane, height: 138) { viewport, _ in
                         AirDrawing(points: history.levels.points(metric, in: viewport), metric: metric, selection: model.selection)
                     }
                     .accessibilityElement()
@@ -55,8 +54,21 @@ struct AirHistoryView: View {
         .sensoryFeedback(.selection, trigger: model.selection)
     }
 
-    private func average(_ metric: AirMetric) -> String {
-        history.levels.summary(metric, in: model.shown).map { "Average \(metric.text($0.mean)), \(Format.percent($0.goodShare * 100)) good" } ?? "–"
+    @ViewBuilder
+    private func value(_ metric: AirMetric) -> some View {
+        if let selected = selected(metric) {
+            Text(selected).font(.subheadline).minimumScaleFactor(0.6)
+        } else if let summary = history.levels.summary(metric, in: model.shown) {
+            let average = "Average \(metric.text(summary.mean))", full = "\(average), \(Format.percent(summary.goodShare * 100)) good"
+            // As much as fits beside the name.
+            ViewThatFits(in: .horizontal) {
+                Text(full).font(.subheadline)
+                Text(full).font(.caption)
+                Text(average).font(.subheadline).minimumScaleFactor(0.6)
+            }
+        } else {
+            Text("–").font(.subheadline)
+        }
     }
 
     private var selectedTime: String? {
