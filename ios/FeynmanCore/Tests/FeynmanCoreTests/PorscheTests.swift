@@ -172,7 +172,7 @@ final class PorscheClientTests: XCTestCase {
     func testChangesTheTargetAndWaitsForTheCar() async throws {
         func command(_ result: String) -> FakePorsche.Answer { .init(body: #"{"status":{"id":"c1","result":"\#(result)"}}"#) }
         let porsche = FakePorsche([tokens, cars, command("ACCEPTED"), command("ACCEPTED"), command("PERFORMED")])
-        try await client(porsche).setTarget(55)
+        try await client(porsche).perform(.target(55))
         let paths = await porsche.paths, body = await porsche.requests[2].httpBody!
         XCTAssertEqual(paths.suffix(3), ["POST /app/connect/v1/vehicles/TESTCAR/commands", "GET /app/connect/v1/vehicles/TESTCAR/commands/c1", "GET /app/connect/v1/vehicles/TESTCAR/commands/c1"])
         let sent = try JSONSerialization.jsonObject(with: body) as! [String: Any]
@@ -181,9 +181,75 @@ final class PorscheClientTests: XCTestCase {
 
         for (answers, expected) in [([command("ERROR")], PorscheError.refused), ([command("ACCEPTED"), .init(status: 500)], .unconfirmed)] {
             do {
-                try await client(FakePorsche([tokens, cars] + answers)).setTarget(55)
+                try await client(FakePorsche([tokens, cars] + answers)).perform(.target(55))
                 XCTFail("Should fail")
             } catch { XCTAssertEqual(error as? PorscheError, expected) }
+        }
+    }
+
+    func testReadsWhatTheCarOffersAndHowItIs() {
+        let car = CarState(overview: [
+            "measurements": [
+                ["key": "HVAC_SUMMARY", "value": ["status": "HEATING", "targetTemperature": 294.15, "remainingTime": 12]],
+                ["key": "LOCK_STATE_VEHICLE", "value": ["isLocked": false]],
+                ["key": "OPEN_STATE_LID_REAR", "value": ["isOpen": true]], ["key": "OPEN_STATE_LID_FRONT", "value": ["isOpen": false]],
+                ["key": "TIRE_PRESSURE_REAR_LEFT", "value": ["actualPressureBar": 2.5, "differenceBar": -0.4]],
+                ["key": "MILEAGE", "value": ["kilometers": 12345]], ["key": "CHARGING_SUMMARY", "value": ["mode": "DIRECT"]],
+            ],
+            "commands": [
+                ["key": "REMOTE_CLIMATIZER_START", "status": ["isEnabled": true], "metadata": ["minTemperature": 288.65, "maxTemperature": 299.15]],
+                ["key": "LOCK", "isEnabled": true], ["key": "HONK_FLASH", "status": ["isEnabled": false]],
+            ],
+        ])
+        XCTAssertTrue(car.isClimateOn)
+        XCTAssertEqual(car.climateTargetC ?? 0, 21, accuracy: 0.01)
+        XCTAssertEqual(car.climateMinutesLeft, 12)
+        XCTAssertEqual(car.climateRange, 16...26)
+        XCTAssertEqual(car.isLocked, false)
+        XCTAssertEqual(car.openParts, ["tailgate"])
+        XCTAssertEqual(car.tires?.map(\.name), ["Rear left"])
+        XCTAssertEqual(car.tires?.first?.isOff, true)
+        XCTAssertEqual(car.odometerKm, 12345)
+        XCTAssertTrue(car.chargesDirectly)
+        XCTAssertTrue(car.offers(.climateOn(celsius: 21)))
+        XCTAssertTrue(car.offers(.lock))
+        XCTAssertFalse(car.offers(.flash))
+        XCTAssertFalse(car.offers(.chargeNow))
+        XCTAssertEqual(CarState(overview: [:]).offers, [])
+        XCTAssertNil(CarState(overview: [:]).openParts)
+    }
+
+    func testAsksForTheCommandsWithoutSendingOne() async throws {
+        let porsche = FakePorsche([tokens, cars, overview])
+        _ = try await client(porsche).car()
+        let query = await porsche.requests[2].url!.query!
+        XCTAssertTrue(query.contains("cf=REMOTE_CLIMATIZER_START"))
+        XCTAssertFalse(query.contains("GPS"))
+    }
+
+    func testSendsEachCommandInPorschesForm() async throws {
+        func sent(_ command: CarCommand) async throws -> (key: String?, payload: [String: Any]?) {
+            let porsche = FakePorsche([tokens, cars, .init(body: #"{"status":{"id":"c1","result":"PERFORMED"}}"#)])
+            try await client(porsche).perform(command)
+            let body = try JSONSerialization.jsonObject(with: await porsche.requests[2].httpBody!) as? [String: Any]
+            return (body?["key"] as? String, body?["payload"] as? [String: Any])
+        }
+        let warm = try await sent(.climateOn(celsius: 21))
+        XCTAssertEqual(warm.key, "REMOTE_CLIMATIZER_START")
+        XCTAssertEqual(warm.payload?["targetTemperature"] as? Double ?? 0, 294.15, accuracy: 0.001)
+        XCTAssertEqual((warm.payload?["climateZonesEnabled"] as? [String: Bool])?["frontLeft"], false)
+        let stop = try await sent(.climateOff)
+        XCTAssertEqual(stop.key, "REMOTE_CLIMATIZER_STOP")
+        XCTAssertEqual(stop.payload?.count, 0)
+        let flash = try await sent(.flash)
+        XCTAssertEqual(flash.payload?["mode"] as? String, "FLASH")
+        for (command, key) in [(CarCommand.chargeNow, "DIRECT_CHARGING_START"), (.followSchedule, "DIRECT_CHARGING_STOP"), (.lock, "LOCK")] {
+            let result = try await sent(command)
+            XCTAssertEqual(result.key, key)
+            XCTAssertTrue(result.payload?["spin"] is NSNull)
+        }
+        for command in [CarCommand.target(55), .climateOn(celsius: 21), .climateOff, .chargeNow, .followSchedule, .lock, .flash] {
+            XCTAssertTrue(CarCommand.keys.contains(command.key))
         }
     }
 
@@ -191,10 +257,14 @@ final class PorscheClientTests: XCTestCase {
         let porsche = FakePorsche([tokens, cars])
         for target in [0, 20, 101] {
             do {
-                try await client(porsche).setTarget(target)
+                try await client(porsche).perform(.target(target))
                 XCTFail("Should fail")
             } catch { XCTAssertEqual(error as? PorscheError, .refused) }
         }
+        do {
+            try await client(porsche).perform(.climateOn(celsius: 60))
+            XCTFail("Should fail")
+        } catch { XCTAssertEqual(error as? PorscheError, .refused) }
         let count = await porsche.requests.count
         XCTAssertEqual(count, 0)
     }

@@ -14,8 +14,44 @@ public struct CarState: Codable, Equatable, Sendable {
     public var reportedAt: Date?
     /// Older cars keep the target in charging profiles, which this app can't change.
     public var canChangeTarget = false
+    /// Porsche's names of the commands that this car accepts at the moment. Nil in a copy from an older version of the app, which didn't ask.
+    public var offers: Set<String>?
+    /// Porsche's own word, such as HEATING.
+    public var climate: String?
+    public var climateTargetC: Double?
+    public var climateMinutesLeft: Double?
+    public var coldestC: Double?
+    public var warmestC: Double?
+    public var isLocked: Bool?
+    public var openParts: [String]?
+    public var tires: [Tire]?
+    public var odometerKm: Double?
+    public var serviceKm: Double?
+    public var serviceDays: Double?
+
+    public struct Tire: Codable, Equatable, Sendable {
+        public let name: String
+        public let bar: Double
+        /// From what it should be.
+        public let difference: Double?
+        /// The same tolerance as in the library that reads this interface.
+        public var isOff: Bool { abs(difference ?? 0) > 0.3 }
+    }
 
     public init() {}
+
+    /// Used where the car names no limits of its own.
+    static let climateLimits = 15.5...30.0
+    public var climateRange: ClosedRange<Double> {
+        let low = (coldestC ?? 16).rounded(.up), high = (warmestC ?? 28).rounded(.down)
+        return low <= high ? max(low, 16)...max(min(high, 30), max(low, 16)) : 16...28
+    }
+
+    public func offers(_ command: CarCommand) -> Bool { offers?.contains(command.key) == true }
+
+    public var isClimateOn: Bool { ["HEATING", "COOLING", "ON"].contains(climate) }
+    /// It charges at once, whatever its timetable says.
+    public var chargesDirectly: Bool { mode == "DIRECT" }
 
     public var plug: Plug {
         switch status {
@@ -53,14 +89,50 @@ public struct CarState: Codable, Equatable, Sendable {
         chargingKW = number("CHARGING_RATE", "chargingPowerkW") ?? number("CHARGING_RATE", "chargingPower")
         reportedAt = (values["GLOBAL_TIMESTAMP"]?["timestamp"] as? String).flatMap(Self.date)
         canChangeTarget = values["DEPARTURES"] != nil || values["CHARGING_SETTINGS"] != nil
+
+        climate = values["HVAC_SUMMARY"]?["status"] as? String
+        climateTargetC = number("HVAC_SUMMARY", "targetTemperature").map { $0 - 273.15 }
+        climateMinutesLeft = number("HVAC_SUMMARY", "remainingTime")
+        isLocked = values["LOCK_STATE_VEHICLE"]?["isLocked"] as? Bool
+        let parts = Self.parts.filter { values[$0.key] != nil }
+        openParts = parts.isEmpty ? nil : parts.filter { values[$0.key]?["isOpen"] as? Bool == true }.map { $0.name }
+        let tires = Self.tireNames.compactMap { key, name in
+            number(key, "actualPressureBar").map { Tire(name: name, bar: $0, difference: number(key, "differenceBar")) }
+        }
+        self.tires = tires.isEmpty ? nil : tires
+        odometerKm = number("MILEAGE", "kilometers")
+        serviceKm = number("MAIN_SERVICE_RANGE", "kilometers")
+        serviceDays = number("MAIN_SERVICE_TIME", "days")
+
+        let commands = overview["commands"] as? [[String: Any]] ?? []
+        let enabled = commands.filter { ($0["status"] as? [String: Any])?["isEnabled"] as? Bool ?? $0["isEnabled"] as? Bool != false }
+        offers = Set(enabled.compactMap { $0["key"] as? String })
+        let limits = enabled.first { $0["key"] as? String == "REMOTE_CLIMATIZER_START" }?["metadata"] as? [String: Any]
+        coldestC = (limits?["minTemperature"] as? NSNumber).map(Self.celsius)
+        warmestC = (limits?["maxTemperature"] as? NSNumber).map(Self.celsius)
     }
+
+    /// Without what floating point adds, because limits are compared.
+    private static func celsius(_ kelvin: NSNumber) -> Double { ((kelvin.doubleValue - 273.15) * 100).rounded() / 100 }
+
+    static let parts: [(key: String, name: String)] = [
+        ("OPEN_STATE_DOOR_FRONT_LEFT", "front left door"), ("OPEN_STATE_DOOR_FRONT_RIGHT", "front right door"),
+        ("OPEN_STATE_DOOR_REAR_LEFT", "rear left door"), ("OPEN_STATE_DOOR_REAR_RIGHT", "rear right door"),
+        ("OPEN_STATE_LID_FRONT", "front lid"), ("OPEN_STATE_LID_REAR", "tailgate"), ("OPEN_STATE_SUNROOF", "sunroof"),
+        ("OPEN_STATE_WINDOW_FRONT_LEFT", "front left window"), ("OPEN_STATE_WINDOW_FRONT_RIGHT", "front right window"),
+        ("OPEN_STATE_WINDOW_REAR_LEFT", "rear left window"), ("OPEN_STATE_WINDOW_REAR_RIGHT", "rear right window"),
+    ]
+    static let tireNames: [(key: String, name: String)] = [
+        ("TIRE_PRESSURE_FRONT_LEFT", "Front left"), ("TIRE_PRESSURE_FRONT_RIGHT", "Front right"),
+        ("TIRE_PRESSURE_REAR_LEFT", "Rear left"), ("TIRE_PRESSURE_REAR_RIGHT", "Rear right"),
+    ]
 
     private static func date(_ text: String) -> Date? {
         (try? Date(text, strategy: .iso8601)) ?? (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     }
 }
 
-/// Reads Porsche's stored copy, which doesn't wake the car, and changes the charging target when asked.
+/// Reads Porsche's stored copy, which doesn't wake the car, and sends the car a command when asked.
 public actor PorscheClient {
     public static let targets = 25...100
     /// Porsche blocks clients for a while that ask more often.
@@ -68,7 +140,8 @@ public actor PorscheClient {
 
     private static let measurements = [
         "BATTERY_LEVEL", "E_RANGE", "CHARGING_SUMMARY", "CHARGING_RATE", "CHARGING_SETTINGS", "DEPARTURES", "GLOBAL_TIMESTAMP",
-    ]
+        "HVAC_SUMMARY", "LOCK_STATE_VEHICLE", "MILEAGE", "MAIN_SERVICE_RANGE", "MAIN_SERVICE_TIME",
+    ] + CarState.parts.map { $0.key } + CarState.tireNames.map { $0.key }
 
     private let send: PorscheSend
     private let sleep: @Sendable (Duration) async throws -> Void
@@ -92,16 +165,16 @@ public actor PorscheClient {
     }
 
     public func car() async throws -> CarState {
-        let query = Self.measurements.map { "mf=\($0)" }.joined(separator: "&")
+        let query = (Self.measurements.map { "mf=\($0)" } + CarCommand.keys.map { "cf=\($0)" }).joined(separator: "&")
         guard let overview = try await load("/\(try await identity())?\(query)") as? [String: Any] else { throw PorscheError.unexpected(200) }
         return CarState(overview: overview)
     }
 
     /// Returns once the car has confirmed it.
-    public func setTarget(_ percent: Int) async throws {
-        guard Self.targets.contains(percent) else { throw PorscheError.refused }
+    public func perform(_ command: CarCommand) async throws {
+        guard let payload = command.payload else { throw PorscheError.refused }
         let path = "/\(try await identity())/commands"
-        let body: [String: Any] = ["key": "CHARGING_SETTINGS_EDIT", "payload": ["targetSoc": percent, "spin": NSNull()] as [String: Any]]
+        let body: [String: Any] = ["key": command.key, "payload": payload]
         var answer = Self.command(try await load(path, body: JSONSerialization.data(withJSONObject: body)))
         if answer.result == "PERFORMED" { return }
         guard let id = answer.id else { throw answer.result == "ERROR" ? PorscheError.refused : .unconfirmed }

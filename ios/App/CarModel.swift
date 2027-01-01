@@ -8,8 +8,8 @@ final class CarModel {
     private(set) var reading: Reading<CarState>?
     private(set) var error: String?
     private(set) var isLoading = false
-    /// The target that is on its way to the car.
-    private(set) var sending: Int?
+    /// What is on its way to the car.
+    private(set) var sending: CarCommand?
     private(set) var isSignedIn: Bool
 
     @ObservationIgnored private let store: SharedStore
@@ -43,7 +43,9 @@ final class CarModel {
     func run() async {
         while !Task.isCancelled {
             let last = max(reading?.at ?? .distantPast, lastAttempt)
-            if isSignedIn, abs(last.timeIntervalSinceNow) >= PorscheClient.interval { await refresh() }
+            // An older version of the app stored less.
+            let isOld = reading.map { $0.state.offers == nil } == true && lastAttempt == .distantPast
+            if isSignedIn, isOld || abs(last.timeIntervalSinceNow) >= PorscheClient.interval { await refresh() }
             try? await Task.sleep(for: .seconds(60))
         }
     }
@@ -67,13 +69,15 @@ final class CarModel {
     }
 
     /// Only after the owner has confirmed it.
-    func setTarget(_ percent: Int) async {
+    func send(_ command: CarCommand) async {
         guard let client, sending == nil else { return }
-        sending = percent
+        sending = command
         defer { sending = nil }
         do {
-            try await client.setTarget(percent)
+            try await client.perform(command)
             error = nil
+            // Porsche's copy follows a moment later.
+            try await Task.sleep(for: .seconds(2))
             await refresh()
         } catch is CancellationError {
         } catch {
