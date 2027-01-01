@@ -30,7 +30,11 @@ struct UsageHistoryView: View {
     }
 
     private var devices: [(key: String, name: String)] {
-        log.names.map { ($0.key, $0.value.formatted(.list(type: .and))) }.sorted { $0.name < $1.name }
+        let keys = Set(log.rows.flatMap(\.devices.keys))
+        let named = keys.compactMap { key in log.names[key].map { (key: key, name: $0.formatted(.list(type: .and))) } }
+        // The end of its address tells one nameless device from another.
+        let others = keys.filter { log.names[$0] == nil }.map { (key: $0, name: "Unknown device \($0.suffix(4))") }
+        return named.sorted { $0.name < $1.name } + others.sorted { $0.name < $1.name }
     }
 
     private var picker: some View {

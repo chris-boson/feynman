@@ -88,7 +88,7 @@ struct RouterSection: View {
         .accessibilityElement(children: .combine)
     }
 
-    static func bytes(_ count: Double) -> String { Int64(count).formatted(.byteCount(style: .decimal)) }
+    static func bytes(_ count: Double) -> String { Int64(count).formatted(.byteCount(style: .decimal, spellsOutZero: false)) }
 }
 
 private struct DeviceUse: View {
