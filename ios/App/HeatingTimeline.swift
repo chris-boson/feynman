@@ -27,11 +27,13 @@ enum HeatingSubject: CaseIterable {
 final class HeatingTimeline: TimelineContent {
     @ObservationIgnored let oil: OilModel
     @ObservationIgnored let rod: RodModel
+    @ObservationIgnored let energy: HistoryModel
     var subject = HeatingSubject.oil
 
-    init(_ oil: OilModel, _ rod: RodModel) {
+    init(_ oil: OilModel, _ rod: RodModel, _ energy: HistoryModel) {
         self.oil = oil
         self.rod = rod
+        self.energy = energy
     }
 
     var available: ClosedRange<LocalDay> {
@@ -54,9 +56,8 @@ final class HeatingTimeline: TimelineContent {
             let highest = (heatBars(viewport).map(\.totalWh).max() ?? 0) / 1000
             return TimelineScale(unit: unit, range: 0...ChartScale.fitting(max(highest, 1)).top)
         case .water:
-            if detail.isPower { return TimelineScale(unit: "water", range: 0...80) }
             let highest = rod.history.bars(detail, in: viewport).map { $0.hours.values.reduce(0, +) }.max() ?? 0
-            return TimelineScale(unit: unit, range: 0...ChartScale.fitting(max(highest, 1)).top)
+            return TimelineScale(unit: unit, ranges: [0...100, 0...ChartScale.fitting(max(highest, 1)).top])
         }
     }
 
@@ -71,7 +72,7 @@ final class HeatingTimeline: TimelineContent {
         oil.history.bars(detail(viewport), in: viewport).first { ($0.start..<$0.end).contains(time) }
     }
 
-    func heatBars(_ viewport: Viewport) -> [HeatBar] { HeatBar.bars(detail(viewport), in: viewport, oil: oil.history, rod: rod.history) }
+    func heatBars(_ viewport: Viewport) -> [HeatBar] { HeatBar.bars(detail(viewport), in: viewport, oil: oil.history, rod: rod.history, panels: energy.panels) }
 
     func heatBar(at time: Double, in viewport: Viewport) -> HeatBar? { heatBars(viewport).first { ($0.start..<$0.end).contains(time) } }
 
@@ -90,14 +91,16 @@ final class HeatingTimeline: TimelineContent {
 struct HeatingTimelineView: View {
     let oil: OilModel
     let rod: RodModel
+    let energy: HistoryModel
     @State private var content: HeatingTimeline
     @ScaledMetric(relativeTo: .caption) private var legendWidth = 140.0
     @State private var model: TimelineModel
 
-    init(oil: OilModel, rod: RodModel) {
+    init(oil: OilModel, rod: RodModel, energy: HistoryModel) {
         self.oil = oil
         self.rod = rod
-        let content = HeatingTimeline(oil, rod)
+        self.energy = energy
+        let content = HeatingTimeline(oil, rod, energy)
         _content = State(initialValue: content)
         _model = State(initialValue: TimelineModel(content, span: .year))
     }
@@ -115,8 +118,14 @@ struct HeatingTimelineView: View {
                 // Several sources need a second line, and the chart must not move when they appear.
                 Text(selected ?? "Drag, pinch, or tap for values").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                     .lineLimit(content.subject == .water || content.subject == .heat ? 2 : 1, reservesSpace: true).minimumScaleFactor(0.7)
-                chart
-                if content.subject == .water { sources }
+                if content.subject == .water {
+                    temperature
+                    Text("Hours of heating").font(.subheadline.weight(.semibold))
+                    chart(lane: 1, height: 140)
+                    sources
+                } else {
+                    chart(lane: 0, height: 240)
+                }
                 if content.subject == .heat { heatSources }
                 Text(note).font(.caption).foregroundStyle(.secondary).lineLimit(2...)
             }
@@ -125,7 +134,7 @@ struct HeatingTimelineView: View {
         }
         .onAppear { model.refresh() }
         .onChange(of: rod.revision, initial: true) { oil.spread(by: rod.history) }
-        .background { TimelineRefresher(model: model, revision: { oil.revision + rod.revision }) }
+        .background { TimelineRefresher(model: model, revision: { oil.revision + rod.revision + energy.revision }) }
         .onChange(of: content.subject) {
             model.selection = nil
             model.refresh()
@@ -164,11 +173,16 @@ struct HeatingTimelineView: View {
     }
 
     private var heatSources: some View {
-        let heat = HeatBar(from: model.shown.start, to: model.shown.end, oil: oil.history, rod: rod.history)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
-            legend(.burner, Format.energy(heat.burnerWh))
-            legend(.rod, Format.energy(heat.rodWh))
-            legend(.panels, "not known")
+        let heat = HeatBar(from: model.shown.start, to: model.shown.end, oil: oil.history, rod: rod.history, panels: energy.panels)
+        return VStack(alignment: .leading, spacing: 8) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
+                legend(.burner, Format.energy(heat.burnerWh))
+                legend(.rod, Format.energy(heat.rodWh))
+            }
+            // Too long for half the width.
+            legend(.panels, heat.panels.map { "about \(Format.energy($0.middle))" } ?? "–")
+            Text(heat.panels.map { "Solar panels: a rough estimate, probably between \(Format.energy($0.low)) and \(Format.energy($0.high))." } ?? "Solar panels: no estimate without solar power values.")
+                .font(.caption).monospacedDigit().lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
         }
     }
 
@@ -182,12 +196,24 @@ struct HeatingTimelineView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var chart: some View {
-        TimelineChart(model: model) { viewport, range in
-            let detail = content.detail(viewport), isLine = content.subject == .water && detail.isPower
-            return HeatingDrawing(
-                unit: isLine ? "°C" : content.subject.unit, bars: isLine ? [] : bars(detail, viewport), water: isLine ? rod.history.water(in: viewport) : [],
-                step: isLine ? 20 : ChartScale.fitting(range.upperBound * 0.999).step, selection: model.selection
+    private var temperature: some View {
+        TimelineChart(model: model) { viewport, _ in
+            let detail = content.detail(viewport)
+            return WaterDrawing(
+                readings: detail.isPower ? rod.history.water(in: viewport) : [], means: detail.isPower ? [] : rod.history.bars(detail, in: viewport),
+                selection: model.selection
+            )
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Water temperature timeline, \(model.shown.title)")
+        .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
+    }
+
+    private func chart(lane: Int, height: CGFloat) -> some View {
+        TimelineChart(model: model, lane: lane, height: height) { viewport, range in
+            HeatingDrawing(
+                unit: content.subject.unit, bars: bars(content.detail(viewport), viewport),
+                step: ChartScale.fitting(range.upperBound * 0.999).step, selection: model.selection
             )
         }
         .accessibilityElement()
@@ -200,7 +226,7 @@ struct HeatingTimelineView: View {
         case .oil: oil.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [($0.litres, .oil)]) }
         case .rod: rod.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [(($0.wattHours ?? 0) / 1000, HeatSource.rod.color)]) }
         case .heat: content.heatBars(viewport).map {
-            .init(start: $0.start, end: $0.end, parts: [(($0.burnerWh ?? 0) / 1000, HeatSource.burner.color), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color)])
+            .init(start: $0.start, end: $0.end, parts: [(($0.burnerWh ?? 0) / 1000, HeatSource.burner.color), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color), (($0.panels?.middle ?? 0) / 1000, HeatSource.panels.color)])
         }
         case .water: rod.history.bars(detail, in: viewport).map { bar in
             .init(start: bar.start, end: bar.end, parts: HeatSource.allCases.compactMap { source in bar.hours[source].map { ($0, source.color) } })
@@ -217,7 +243,7 @@ struct HeatingTimelineView: View {
         }
         if content.subject == .heat {
             guard let bar = content.heatBar(at: time, in: model.shown) else { return nil }
-            return "\(detail.title(bar.day)): burner \(Format.energy(bar.burnerWh)), heating rod \(Format.energy(bar.rodWh))"
+            return "\(detail.title(bar.day)): burner \(Format.energy(bar.burnerWh)), heating rod \(Format.energy(bar.rodWh)), solar panels about \(Format.energy(bar.panels?.middle))"
         }
         if content.subject == .water, detail.isPower {
             guard let water = rod.history.water(at: time) else { return nil }
@@ -228,7 +254,8 @@ struct HeatingTimelineView: View {
         let title = detail == .hours ? Date(timeIntervalSince1970: bar.start).text(.dateTime.weekday().day().month().hour().minute()) : detail.title(bar.day)
         if content.subject == .rod { return "\(title): \(energy(bar.wattHours))" }
         let heated = HeatSource.allCases.compactMap { source in bar.hours[source].map { "\(source.name.lowercased()) \(Format.hours($0))" } }
-        return "\(title): \(Format.temperature(bar.waterC)), \(heated.isEmpty ? "not heated" : heated.joined(separator: ", "))"
+        let range = bar.waterRange.map { " (\(Format.temperature($0.lowerBound)) to \(Format.temperature($0.upperBound)))" } ?? ""
+        return "\(title): \(Format.temperature(bar.waterC))\(range), \(heated.isEmpty ? "not heated" : heated.joined(separator: ", "))"
     }
 
     /// An hour can have a visible bar that would round to nothing.
@@ -237,16 +264,71 @@ struct HeatingTimelineView: View {
         return "\(Int(wattHours.rounded())) Wh"
     }
 
+    private var origin: String {
+        guard let last = rod.measuredUntil else { return "Read whenever this iPhone is at home." }
+        return "Until \(last.date.formatted(date: .abbreviated, time: .omitted)) from my-PV, later only what this iPhone read at home."
+    }
+
     private var note: String {
         if content.subject == .oil {
             return "Between readings, days are estimated from the burner's hours where known, otherwise evenly."
         }
         if content.subject == .heat {
-            return "Burner: rooms and hot water, up to the last oil reading. Estimated with 10 kWh per litre and 85 % efficiency."
+            return "Burner: rooms and hot water, up to the last oil reading. Estimated with 10 kWh per litre and 85 % efficiency. Solar panels: estimated from each day's solar power, so single days are only rough."
         }
-        if content.subject == .water { return "Estimated from how the water warms up. Solar panels count only while the rod is off." }
-        guard let last = rod.measuredUntil else { return "Read whenever this iPhone is at home." }
-        return "Until \(last.date.formatted(date: .abbreviated, time: .omitted)) from my-PV, later only what this iPhone read at home."
+        if content.subject == .water {
+            return "What heated the water is estimated from how it warms up. Solar panels count only while the rod is off. \(origin)"
+        }
+        return origin
+    }
+}
+
+/// The line is colored by what heated the water. From further away, it is the mean, over a band from the coldest to the warmest reading.
+private struct WaterDrawing: SteppedDrawing {
+    let readings: [RodHistory.Water?]
+    let means: [RodBar]
+    let selection: Double?
+    let unit = "°C", step = 20.0
+    var trailingLabels: [String] { [] }
+
+    func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
+        drawMeans(context, plot)
+        drawReadings(context, plot)
+        if let selection {
+            var rule = Path()
+            rule.move(to: CGPoint(x: plot.x(selection), y: plot.area.minY))
+            rule.addLine(to: CGPoint(x: plot.x(selection), y: plot.area.maxY))
+            context.stroke(rule, with: .color(.primary.opacity(0.6)), lineWidth: 1)
+        }
+    }
+
+    private func drawMeans(_ context: GraphicsContext, _ plot: TimelinePlot) {
+        for run in means.split(whereSeparator: { $0.waterC == nil || $0.waterRange == nil }) {
+            func points(_ value: (RodBar) -> Double) -> [CGPoint] { run.map { CGPoint(x: plot.x($0.middle), y: plot.y(value($0))) } }
+            var band = Path(), line = Path()
+            band.addLines(points { $0.waterRange!.upperBound } + points { $0.waterRange!.lowerBound }.reversed())
+            band.closeSubpath()
+            line.addLines(points { $0.waterC! })
+            context.fill(band, with: .color(.secondary.opacity(0.25)))
+            context.stroke(line, with: .color(.primary), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+        }
+    }
+
+    private func drawReadings(_ context: GraphicsContext, _ plot: TimelinePlot) {
+        // One path for each color, because hundreds of short ones would take too long.
+        var paths: [HeatSource?: Path] = [:]
+        var last: HeatSource??
+        for (before, now) in zip(readings, readings.dropFirst()) {
+            guard let before, let now else { last = nil; continue }
+            if last != .some(now.source) { paths[now.source, default: Path()].move(to: CGPoint(x: plot.x(before.time), y: plot.y(before.degrees))) }
+            paths[now.source, default: Path()].addLine(to: CGPoint(x: plot.x(now.time), y: plot.y(now.degrees)))
+            last = .some(now.source)
+        }
+        let order: [HeatSource?] = [nil] + HeatSource.allCases.map(Optional.some)
+        for source in order {
+            guard let path = paths[source] else { continue }
+            context.stroke(path, with: .color(source?.color ?? .secondary.opacity(0.6)), style: StrokeStyle(lineWidth: source == nil ? 1.5 : 3, lineCap: .round, lineJoin: .round))
+        }
     }
 }
 
@@ -260,14 +342,12 @@ private struct HeatingDrawing: SteppedDrawing {
 
     let unit: String
     let bars: [Bar]
-    let water: [RodHistory.Water?]
     let step: Double
     let selection: Double?
     var trailingLabels: [String] { [] }
 
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
         for bar in bars { draw(bar, context, plot) }
-        drawWater(context, plot)
     }
 
     private func draw(_ bar: Bar, _ context: GraphicsContext, _ plot: TimelinePlot) {
@@ -282,29 +362,6 @@ private struct HeatingDrawing: SteppedDrawing {
                 Path(CGRect(x: left + width * 0.15, y: top, width: width * 0.7, height: bottom - top - gap)), with: .color(part.color.opacity(isFaded ? 0.35 : 1))
             )
             sum += part.value
-        }
-    }
-
-    private func drawWater(_ context: GraphicsContext, _ plot: TimelinePlot) {
-        // One path for each color, because hundreds of short ones would take too long.
-        var paths: [HeatSource?: Path] = [:]
-        var last: HeatSource??
-        for (before, now) in zip(water, water.dropFirst()) {
-            guard let before, let now else { last = nil; continue }
-            if last != .some(now.source) { paths[now.source, default: Path()].move(to: CGPoint(x: plot.x(before.time), y: plot.y(before.degrees))) }
-            paths[now.source, default: Path()].addLine(to: CGPoint(x: plot.x(now.time), y: plot.y(now.degrees)))
-            last = .some(now.source)
-        }
-        let order: [HeatSource?] = [nil] + HeatSource.allCases.map(Optional.some)
-        for source in order {
-            guard let path = paths[source] else { continue }
-            context.stroke(path, with: .color(source?.color ?? .secondary.opacity(0.6)), style: StrokeStyle(lineWidth: source == nil ? 1.5 : 3, lineCap: .round, lineJoin: .round))
-        }
-        if !water.isEmpty, let selection {
-            var rule = Path()
-            rule.move(to: CGPoint(x: plot.x(selection), y: plot.area.minY))
-            rule.addLine(to: CGPoint(x: plot.x(selection), y: plot.area.maxY))
-            context.stroke(rule, with: .color(.primary.opacity(0.6)), lineWidth: 1)
         }
     }
 }
@@ -324,7 +381,7 @@ private extension HeatSource {
     var color: Color {
         switch self {
         case .burner: .oil
-        case .rod: .discharging
+        case .rod: .rod
         case .panels: .solarHeat
         case .unknown: .grid
         }

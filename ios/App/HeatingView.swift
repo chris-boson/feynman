@@ -6,6 +6,7 @@ struct HeatingView: View {
     let boiler: BoilerModel
     let oil: OilModel
     let rod: RodModel
+    let energy: HistoryModel
     @State private var edited: OilEntry?
 
     var body: some View {
@@ -38,7 +39,7 @@ struct HeatingView: View {
             if boiler.isSignedIn { BoilerView(model: boiler) }
             if let error = oil.error { Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange) }
             OilSummary(history: oil.history, add: add)
-            HeatingTimelineView(oil: oil, rod: rod)
+            HeatingTimelineView(oil: oil, rod: rod, energy: energy)
             HeatingYearsView(years: oil.history.years).card()
             NavigationLink {
                 OilEntriesView(oil: oil)
@@ -103,12 +104,18 @@ private struct OilSummary: View {
 
 private struct HeatingYearsView: View {
     let years: [HeatingYear]
-    @State private var selected: String?
+    /// Its place in the list. Names as the scale would label every single bar.
+    @State private var selected: Double?
 
     /// Only some of many fit, and at the edges they would be cut off.
-    private var labels: [String] {
-        guard years.count > 6 else { return years.map(\.name) }
-        return years.indices.filter { $0 > 0 && ($0 - years.count + 2) % 4 == 0 }.map { years[$0].name }
+    private var labelled: [Int] {
+        guard years.count > 6 else { return Array(years.indices) }
+        return years.indices.filter { $0 > 0 && ($0 - years.count + 2) % 4 == 0 }
+    }
+
+    private var shown: HeatingYear? {
+        guard let selected, !years.isEmpty else { return years.last }
+        return years[min(max(Int(selected.rounded()), 0), years.count - 1)]
     }
 
     private var title: some View { Text("Heating years").font(.headline) }
@@ -118,7 +125,7 @@ private struct HeatingYearsView: View {
     }
 
     var body: some View {
-        let shown = years.first { $0.name == selected } ?? years.last
+        let shown = shown
         VStack(alignment: .leading, spacing: 12) {
             // Large text doesn't fit beside the title.
             ViewThatFits(in: .horizontal) {
@@ -133,18 +140,24 @@ private struct HeatingYearsView: View {
                     if let shown { value(shown) }
                 }
             }
-            Chart(years) { year in
-                BarMark(x: .value("Year", year.name), y: .value("Litres", year.litres))
-                    .foregroundStyle(Color.oil.opacity(year.isComplete ? 1 : 0.45))
+            Chart(Array(years.enumerated()), id: \.element.id) { index, year in
+                RectangleMark(
+                    xStart: .value("Year", Double(index) - 0.36), xEnd: .value("Year", Double(index) + 0.36),
+                    yStart: .value("Litres", 0), yEnd: .value("Litres", year.litres)
+                )
+                .foregroundStyle(Color.oil.opacity(year.isComplete ? 1 : 0.45))
+                .cornerRadius(2)
+                .accessibilityLabel(year.name)
+                .accessibilityValue(Format.litres(year.litres))
             }
+            .chartXScale(domain: -0.5...(Double(max(years.count, 1)) - 0.5))
             .chartXSelection(value: $selected)
             // By itself, the selection only follows a long press inside a scroll view.
             .chartGesture { chart in SpatialTapGesture().onEnded { chart.selectXValue(at: $0.location.x) } }
             .chartXAxis {
-                AxisMarks(values: labels) { value in
-                    AxisValueLabel(centered: true, collisionResolution: .disabled) {
-                        // A label only gets the width of its bar, and would wrap in there.
-                        Text(value.as(String.self) ?? "").font(.caption2).lineLimit(1).fixedSize()
+                AxisMarks(values: labelled) { value in
+                    AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
+                        Text(value.as(Int.self).map { years[$0].name } ?? "").font(.caption2).lineLimit(1).fixedSize()
                     }
                 }
             }

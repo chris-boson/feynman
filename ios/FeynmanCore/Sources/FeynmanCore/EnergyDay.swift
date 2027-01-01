@@ -11,12 +11,27 @@ public struct EnergyAmounts: Codable, Equatable, Sendable {
     public var fedIn = 0.0
     public var batteryIn = 0.0
     public var batteryOut = 0.0
+    /// The heating rod replaces oil, so the house's values above leave it out. Zero where nobody measured it.
+    public var rodFromSolar = 0.0
+    public var rodFromBattery = 0.0
+    public var rodFromGrid = 0.0
+
+    // Files hold what the inverter says, and it doesn't know the rod.
+    private enum CodingKeys: String, CodingKey {
+        case solar, houseFromSolar, houseFromBattery, houseFromGrid, bought, fedIn, batteryIn, batteryOut
+    }
+
+    static let parts = [
+        \EnergyAmounts.solar, \.houseFromSolar, \.houseFromBattery, \.houseFromGrid, \.bought, \.fedIn, \.batteryIn, \.batteryOut,
+        \.rodFromSolar, \.rodFromBattery, \.rodFromGrid,
+    ]
 
     public init() {}
 
     public var house: Double { houseFromSolar + houseFromBattery + houseFromGrid }
-    /// Solar that neither the house used directly nor the grid took. It includes losses.
-    public var solarToBattery: Double { max(0, solar - houseFromSolar - fedIn) }
+    public var rod: Double { rodFromSolar + rodFromBattery + rodFromGrid }
+    /// Solar that was neither used directly nor fed in. It includes losses.
+    public var solarToBattery: Double { max(0, solar - houseFromSolar - rodFromSolar - fedIn) }
     /// The inverter's own definition: the share of the house that didn't come from the grid.
     public var selfSufficiency: Double? { house > 0 ? (1 - houseFromGrid / house) * 100 : nil }
     public var ownUse: Double? { solar > 0 ? min(1, max(0, 1 - fedIn / solar)) * 100 : nil }
@@ -37,7 +52,7 @@ public struct EnergyAmounts: Codable, Equatable, Sendable {
 
     public static func + (a: EnergyAmounts, b: EnergyAmounts) -> EnergyAmounts {
         var sum = a
-        for path in [\EnergyAmounts.solar, \.houseFromSolar, \.houseFromBattery, \.houseFromGrid, \.bought, \.fedIn, \.batteryIn, \.batteryOut] {
+        for path in Self.parts {
             sum[keyPath: path] += b[keyPath: path]
         }
         return sum
@@ -48,9 +63,13 @@ public struct EnergyDay: Codable, Equatable, Sendable {
     public let day: LocalDay
     /// The share of the day that the log covers, from 0 to 1.
     public let coverage: Double
-    public let amounts: EnergyAmounts
-    public let houseByHour: [Double]
+    public private(set) var amounts: EnergyAmounts
+    public private(set) var houseByHour: [Double]
     public let solarByHour: [Double]
+    /// Otherwise its energy is still part of the house.
+    private(set) var isRodKnown = false
+
+    private enum CodingKeys: String, CodingKey { case day, coverage, amounts, houseByHour, solarByHour }
 
     public var isComplete: Bool { coverage > 0.9 }
     /// Without values for each hour.
@@ -73,6 +92,26 @@ public struct EnergyDay: Codable, Equatable, Sendable {
         amounts = total
         houseByHour = []
         solarByHour = []
+    }
+
+    /// Takes the heating rod out of what the house used.
+    public func separated(from rod: RodHistory, _ sum: FlowSum) -> EnergyDay {
+        guard rod.wattHours(from: day.start, to: day.adding(1).start) != nil else { return self }
+        var result = self
+        result.isRodKnown = true
+        let separate = sum.amounts
+        result.amounts.houseFromSolar -= separate.rodFromSolar
+        result.amounts.houseFromBattery -= separate.rodFromBattery
+        result.amounts.houseFromGrid -= separate.rodFromGrid
+        result.amounts.rodFromSolar = separate.rodFromSolar
+        result.amounts.rodFromBattery = separate.rodFromBattery
+        result.amounts.rodFromGrid = separate.rodFromGrid
+        guard !isTotal else { return result }
+        for start in stride(from: day.start, to: day.adding(1).start, by: 3600) {
+            let hour = LocalDay.calendar.component(.hour, from: Date(timeIntervalSince1970: start))
+            result.houseByHour[hour] = max(0, result.houseByHour[hour] - (rod.wattHours(from: start, to: start + 3600) ?? 0))
+        }
+        return result
     }
 
     /// 24 entries. The hour that the clock change repeats counts twice.

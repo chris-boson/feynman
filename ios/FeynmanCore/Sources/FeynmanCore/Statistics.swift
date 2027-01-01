@@ -128,7 +128,9 @@ public struct Statistics: Equatable, Sendable {
             guard before > 500 else { return nil }
             return (pairs.map { value($0.0.amounts) }.reduce(0, +) / before - 1) * 100
         }
-        return Comparison(solar: change(\.solar), house: change(\.house), bought: change(\.bought), days: pairs.count)
+        // The rod was measured only at times. Its energy mustn't look like a change of the house.
+        let isMeasured = pairs.allSatisfy { $0.0.isRodKnown && $0.1.isRodKnown }
+        return Comparison(solar: change(\.solar), house: change { isMeasured ? $0.house : $0.house + $0.rod }, bought: change(\.bought), days: pairs.count)
     }
 
     private static func longestRun(_ days: [LocalDay]) -> Int {
@@ -152,7 +154,7 @@ public struct Statistics: Equatable, Sendable {
 extension EnergyAmounts {
     func divided(by count: Int) -> EnergyAmounts {
         var result = self
-        for path in [\EnergyAmounts.solar, \.houseFromSolar, \.houseFromBattery, \.houseFromGrid, \.bought, \.fedIn, \.batteryIn, \.batteryOut] {
+        for path in Self.parts {
             result[keyPath: path] /= Double(count)
         }
         return result

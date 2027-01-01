@@ -100,11 +100,18 @@ final class TimelineModel {
 
     /// Goes to the next calendar period, or on by one width if none is chosen.
     func step(_ direction: Int) {
+        // A second tap counts from where the first one leads, not from halfway there.
+        let viewport = destination
         guard let span else { return glide(to: viewport.moved(by: Double(direction) * viewport.span, in: limits)) }
         let period = StatisticsPeriod(span, around: LocalDay(seconds: viewport.start + 1), available: content.available)
         // After some dragging, the period at the left edge began earlier and is the first one back.
         if direction < 0, period.days.lowerBound.start < viewport.start - 1 { return glide(to: period) }
         if let next = period.shifted(by: direction, available: content.available) { glide(to: next) }
+    }
+
+    private var destination: Viewport {
+        if case .gliding(_, let to, _) = motion { return to }
+        return viewport
     }
 
     private func glide(to period: StatisticsPeriod) {

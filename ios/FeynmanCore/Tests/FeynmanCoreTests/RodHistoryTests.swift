@@ -13,6 +13,8 @@ final class RodHistoryTests: XCTestCase {
         let history = RodHistory(series)
         XCTAssertEqual(history.days.map(\.wattHours), [1000, 800])
         XCTAssertEqual(history.days.map(\.waterC), [nil, 55])
+        XCTAssertEqual(history.days.map(\.waterRange), [nil, 50...60])
+        XCTAssertEqual(history.months.last?.waterRange, 50...60)
         XCTAssertEqual(history.months.map(\.wattHours), [1800])
         XCTAssertEqual(history.first, LocalDay("2026-01-01"))
         XCTAssertNil(history.sum(from: Double(start + 1) * 900, to: Double(start + 96) * 900).wattHours)

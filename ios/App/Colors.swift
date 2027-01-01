@@ -9,6 +9,7 @@ extension Color {
     static let fedIn = adaptive(light: 0xEBA523, dark: 0xD9982A)
     static let level = adaptive(light: 0xD6246B, dark: 0xEF5A94)
     static let oil = adaptive(light: 0xC2571A, dark: 0xD05A1E)
+    static let rod = adaptive(light: 0x9A55C4, dark: 0xA15FD0)
     static let solarHeat = adaptive(light: 0xEBA523, dark: 0xB8981A)
 
     private static func adaptive(light: Int, dark: Int) -> Color {

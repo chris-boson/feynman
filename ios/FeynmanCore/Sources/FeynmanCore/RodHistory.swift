@@ -50,6 +50,8 @@ public struct RodBar: Equatable, Sendable {
     public let wattHours: Double?
     /// The mean temperature of the water.
     public let waterC: Double?
+    /// From the coldest to the warmest reading. Only for whole days, weeks and months.
+    public var waterRange: ClosedRange<Double>?
     /// How long each source heated the water.
     public let hours: [HeatSource: Double]
     public var day: LocalDay { LocalDay(seconds: start) }
@@ -99,7 +101,11 @@ public struct RodHistory: Equatable, Sendable {
             var start = LocalDay.calendar.dateInterval(of: unit, for: Date(timeIntervalSince1970: Double(series.first) * RodSeries.length))!.start
             while start.timeIntervalSince1970 < Double(series.end) * RodSeries.length {
                 let end = LocalDay.calendar.date(byAdding: unit, value: 1, to: start)!
-                bars.append(Self.bar(totals, series.first, start.timeIntervalSince1970, end.timeIntervalSince1970))
+                var bar = Self.bar(totals, series.first, start.timeIntervalSince1970, end.timeIntervalSince1970)
+                let low = max(0, Int(bar.start / RodSeries.length) - series.first), high = min(series.waterC.count, Int(bar.end / RodSeries.length) - series.first)
+                let water = series.waterC[low..<max(low, high)].compactMap { $0 }
+                if let coldest = water.min(), let warmest = water.max() { bar.waterRange = Double(coldest)...Double(warmest) }
+                bars.append(bar)
                 start = end
             }
             return bars
@@ -114,11 +120,36 @@ public struct RodHistory: Equatable, Sendable {
     /// Rounded to whole quarter hours.
     public func sum(from start: Double, to end: Double) -> RodBar { Self.bar(totals, series.first, start, end) }
 
+    /// Nil where nothing was measured. Quicker than `sum`, because it is asked for every hour of years.
+    func wattHours(from start: Double, to end: Double) -> Double? {
+        let a = total(start), b = total(max(start, end))
+        return b.measured > a.measured ? b.wattHours - a.wattHours : nil
+    }
+
+    /// The rod's energy on a day of which at most a sixth is missing. Single gaps between readings don't count as missing.
+    func wholeDay(from start: Double, to end: Double) -> Double? {
+        let low = Int((start / RodSeries.length).rounded()) - series.first, high = Int((end / RodSeries.length).rounded()) - series.first
+        let water = series.waterC
+        func isKnown(_ index: Int) -> Bool { water.indices.contains(index) && water[index] != nil }
+        let known = (low..<high).filter { isKnown($0) || isKnown($0 - 1) && isKnown($0 + 1) }.count
+        return known >= 80 ? wattHours(from: start, to: end) ?? 0 : nil
+    }
+
+    private func total(_ time: Double) -> Sum {
+        totals[min(totals.count - 1, max(0, Int((time / RodSeries.length).rounded()) - series.first))]
+    }
+
     /// How much of the burner's time between two moments was over at a third. Nil where the water's history has holes, or misses too much of the burner for that much oil.
     func burnerShare(from start: Double, to end: Double, until time: Double, litres: Double) -> Double? {
         // It burns about a litre an hour. In a cold week it can run without the water rising much, as in January 2023.
         guard coverage(from: start, to: end) >= 0.95, let hours = sum(from: start, to: end).hours[.burner], litres <= 2 * hours else { return nil }
         return min(1, (sum(from: start, to: time).hours[.burner] ?? 0) / hours)
+    }
+
+    /// The share of a stretch for which the energy is known.
+    func measuredShare(from start: Double, to end: Double) -> Double {
+        guard end > start else { return 0 }
+        return min(1, Double(total(end).measured - total(start).measured) * RodSeries.length / (end - start))
     }
 
     private func coverage(from start: Double, to end: Double) -> Double {

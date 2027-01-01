@@ -31,6 +31,20 @@ public struct FlowSum: Equatable, Sendable {
         add(12, carW * grid / house)
     }
 
+    /// Takes the heating rod out of the house. It only follows the solar power that is left over, so that counts first.
+    func separating(rod wattHours: Double) -> FlowSum {
+        var sum = self, left = min(Float(wattHours), max(0, values[0] + values[1] + values[2]))
+        for source in 0..<3 {
+            let part = min(left, max(0, values[source]))
+            sum.values[13 + source] = part
+            left -= part
+        }
+        // The car was recognized without knowing about the rod.
+        let house = Float(sum.amounts.house), car = Float(self.car)
+        if car > max(0, house) { for part in 10...12 { sum.values[part] *= max(0, house) / car } }
+        return sum
+    }
+
     /// A total without anything about the time of day. It has no hours, so it can't be drawn as power.
     init(_ amounts: EnergyAmounts) {
         let parts = [
@@ -59,17 +73,24 @@ public struct FlowSum: Equatable, Sendable {
     public var carFromSolar: Double { Double(values[10]) }
     public var carFromBattery: Double { Double(values[11]) }
     public var carFromGrid: Double { Double(values[12]) }
+    /// Watt-hours of the heating rod, where it was measured.
+    public var rod: Double { Double(values[13] + values[14] + values[15]) }
     public var batteryPercent: Double? { values[8] > 0 ? Double(values[7] / values[8]) : nil }
 
-    /// Watt-hours of the parts that are stacked in a chart: direct use, discharging, grid, charging, fed in.
-    public var stack: SIMD8<Float> { values.lowHalf.replacing(with: 0, where: SIMD8<Int32>(0, 1, 2, 3, 4, 5, 6, 7) .> 4) }
+    /// Watt-hours of the parts that are stacked in a chart: direct use, heating rod, discharging, grid, charging, fed in.
+    public var stack: SIMD8<Float> {
+        SIMD8(values[0] - values[13], values[13] + values[14] + values[15], values[1] - values[14], values[2] - values[15], values[3], values[4], 0, 0)
+    }
     public var stacked: Double { Double(stack.sum()) }
 
     public var amounts: EnergyAmounts {
         var amounts = EnergyAmounts()
-        amounts.houseFromSolar = Double(values[0])
-        amounts.houseFromBattery = Double(values[1])
-        amounts.houseFromGrid = Double(values[2])
+        amounts.houseFromSolar = Double(values[0] - values[13])
+        amounts.houseFromBattery = Double(values[1] - values[14])
+        amounts.houseFromGrid = Double(values[2] - values[15])
+        amounts.rodFromSolar = Double(values[13])
+        amounts.rodFromBattery = Double(values[14])
+        amounts.rodFromGrid = Double(values[15])
         amounts.batteryIn = Double(values[3])
         amounts.fedIn = Double(values[4])
         amounts.solar = Double(values[5])
@@ -114,6 +135,15 @@ public struct HourlySeries: Equatable, Sendable {
         let missing = high - (first + slots.count) + 1
         if missing > 0 { slots.append(contentsOf: repeatElement(FlowSum(), count: missing)) }
         for (hour, sum) in bins { slots[hour - first] = sum }
+    }
+
+    func separated(from rod: RodHistory) -> HourlySeries {
+        var series = self
+        for index in slots.indices {
+            let start = Double(first + index) * 3600
+            if let energy = rod.wattHours(from: start, to: start + 3600), energy > 0 { series.slots[index] = slots[index].separating(rod: energy) }
+        }
+        return series
     }
 
     /// Hours that are only partly inside count in proportion.
@@ -171,13 +201,19 @@ public struct FlowBar: Equatable, Sendable {
 /// Mean power around one moment. Without watts where the log has a gap.
 public struct PowerPoint: Equatable, Sendable {
     public let time: Double
-    /// Direct use, discharging, grid, charging, fed in.
+    /// Direct use, heating rod, discharging, grid, charging, fed in. The others are without the rod.
     public let watts: SIMD8<Float>?
     public let batteryPercent: Double?
+    /// Nil where the rod wasn't measured.
+    public let rodW: Double?
+    /// Probably went into the car. A part of direct use, discharging and grid.
+    public let carW: Double
 
-    init(time: Double, _ sum: FlowSum) {
+    init(time: Double, _ sum: FlowSum, isRodKnown: Bool) {
         self.time = time
         watts = sum.hours > 0 ? sum.stack / Float(sum.hours) : nil
+        rodW = isRodKnown && sum.hours > 0 ? sum.rod / sum.hours : nil
+        carW = sum.hours > 0 ? sum.car / sum.hours : 0
         batteryPercent = sum.batteryPercent
     }
 }
@@ -191,9 +227,12 @@ public struct FlowHistory: Equatable, Sendable {
     /// Days from before the log.
     private let totals: [FlowBar]
     private let logStart: Double
+    private let rod: RodHistory
 
     /// - Parameter totals: days of which only the sum is known. Where there are hours, those count.
-    public init(hours: HourlySeries = HourlySeries(), totals: [LocalDay: EnergyAmounts] = [:]) {
+    public init(hours: HourlySeries = HourlySeries(), totals: [LocalDay: EnergyAmounts] = [:], rod: RodHistory = RodHistory()) {
+        let hours = hours.separated(from: rod)
+        self.rod = rod
         self.hours = hours
         let logStart = hours.slots.isEmpty ? .infinity : LocalDay(seconds: Double(hours.first) * 3600).start
         let last = max(hours.slots.isEmpty ? 0 : Double(hours.first + hours.slots.count) * 3600, totals.keys.max()?.adding(1).start ?? 0)
@@ -201,7 +240,7 @@ public struct FlowHistory: Equatable, Sendable {
         var day = Self.earlier(totals.keys.min(), hours.slots.isEmpty ? nil : LocalDay(seconds: logStart))
         while let current = day, current.start < last {
             let next = current.adding(1)
-            let sum = current.start < logStart ? totals[current].map { FlowSum($0) } ?? FlowSum() : hours.sum(from: current.start, to: next.start)
+            let sum = current.start < logStart ? totals[current].map { FlowSum($0).separating(rod: rod.wattHours(from: current.start, to: next.start) ?? 0) } ?? FlowSum() : hours.sum(from: current.start, to: next.start)
             days.append(FlowBar(start: current.start, end: next.start, sum: sum))
             day = next
         }
@@ -224,6 +263,12 @@ public struct FlowHistory: Equatable, Sendable {
             let inside = min(end, day.end) - max(start, day.start)
             return sum + day.sum * (inside / (day.end - day.start))
         }
+    }
+
+    /// The share of that time, up to the last hour of the history, for which the rod was measured.
+    public func rodCoverage(from start: Double, to end: Double) -> Double {
+        let end = min(end, max(Double(hours.first + hours.slots.count) * 3600, totals.last?.end ?? 0))
+        return rod.measuredShare(from: max(start, days.first?.start ?? start), to: end)
     }
 
     public func hasOnlyTotals(at time: Double) -> Bool { time < logStart && time >= totals.first?.start ?? .infinity }
@@ -249,7 +294,15 @@ public struct FlowHistory: Equatable, Sendable {
         return (first...last).map { bin in
             let time = (Double(bin) + 0.5) * Double(step)
             let hour = step == 3600 ? bin : Int((time / 3600).rounded(.down))
-            return PowerPoint(time: time, (step == 3600 ? nil : fine[bin]) ?? hours[hour])
+            // It comes in quarter hours.
+            let quarter = (time / 900).rounded(.down) * 900
+            guard step < 3600, let sum = fine[bin] else {
+                // The hours are already without the rod.
+                let start = Double(hour) * 3600
+                return PowerPoint(time: time, hours[hour], isRodKnown: rod.wattHours(from: start, to: start + 3600) != nil)
+            }
+            let rodW = rod.wattHours(from: quarter, to: quarter + 900).map { $0 * 4 }
+            return PowerPoint(time: time, sum.separating(rod: (rodW ?? 0) * sum.hours), isRodKnown: rodW != nil)
         }
     }
 

@@ -12,14 +12,19 @@ final class HistoryModel {
     /// Nil until there are prices.
     private(set) var costs: CostSeries?
     private(set) var fine = FineSeries()
+    private(set) var capacity = BatteryCapacity()
+    private(set) var panels = PanelHeat()
     /// Counts up whenever there is something new to draw.
     private(set) var revision = 0
 
     @ObservationIgnored private let history: EnergyHistory?
     @ObservationIgnored private var prices: EnergyPrices
     @ObservationIgnored private var pricing = 0
+    @ObservationIgnored private var rod = RodHistory()
+    @ObservationIgnored private var stored: [LocalDay: EnergyDay] = [:]
     @ObservationIgnored private var cached: Statistics?
     @ObservationIgnored private var whole: Statistics?
+    @ObservationIgnored private var separating = 0
     @ObservationIgnored private var requested: Set<LocalDay> = []
 
     init(prices: EnergyPrices, fetch: @escaping EnergyHistory.Fetch) {
@@ -111,12 +116,35 @@ final class HistoryModel {
     private func refresh() async {
         guard let history else { return }
         let days = await history.days
-        guard days != self.days else { return }
+        guard days != stored else { return }
+        stored = days
+        firstDay = await history.firstDay
+        await separate()
+        capacity = BatteryCapacity(await history.discharges())
+    }
+
+    /// The inverter counts the heating rod as a part of the house.
+    func use(_ rod: RodHistory) async {
+        guard rod != self.rod else { return }
+        self.rod = rod
+        await separate()
+    }
+
+    private func separate() async {
+        guard let history, !stored.isEmpty else { return }
+        separating += 1
+        let started = separating, rod = rod, stored = stored
+        guard let flows = try? await history.timeline(rod: rod) else { return }
+        let (days, panels) = await Task.detached(priority: .userInitiated) {
+            let sums = Dictionary(flows.days.map { ($0.day, $0.sum) }) { $1 }
+            return (stored.mapValues { day in sums[day.day].map { day.separated(from: rod, $0) } ?? day }, PanelHeat(flows, rod: rod))
+        }.value
+        guard started == separating else { return }
         cached = nil
         whole = nil
         self.days = days
-        firstDay = await history.firstDay
-        if let flows = try? await history.timeline() { self.flows = flows }
+        self.flows = flows
+        self.panels = panels
         revision += 1
         await updateCosts()
     }

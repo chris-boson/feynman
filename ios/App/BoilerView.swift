@@ -31,6 +31,7 @@ struct BoilerView: View {
                 ForEach(BoilerMode.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
             }
             .pickerStyle(.segmented)
+            .keepsSwipes()
             .disabled(model.sending != nil || !canSwitch)
             .confirmationDialog(
                 asked.map { "Switch the heating to \($0.name.lowercased())?" } ?? "",

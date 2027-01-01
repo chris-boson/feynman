@@ -122,6 +122,7 @@ private struct BlindControls: View {
     let move: (@escaping (Blind) -> BlindTarget?) -> Void
     let stop: () -> Void
     @State private var draft = BlindDraft()
+    @State private var lastDrag = Date.distantPast
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -129,18 +130,27 @@ private struct BlindControls: View {
             HStack(spacing: 20) {
                 HeightControl(height: draft.shownHeight(states), angle: draft.shownAngle(states)) { draft.height = $0 }
                     .frame(width: 150, height: 190)
+                    .keepsSwipes()
                 VStack(alignment: .leading, spacing: 18) {
                     value("Height", draft.shownHeight(states).map { $0 == 0 ? "Up" : "\($0) %" }, isEdited: draft.height != nil)
                     value("Slats", isRaised ? "–" : draft.shownAngle(states).map { "\($0)°" }, isEdited: draft.slatAngle != nil)
                     SlatPicture(angle: isRaised ? nil : draft.shownAngle(states)).frame(height: 44)
                 }
             }
-            if let slats { slatSlider(slats) }
-            moveButton
+            // A flick that begins on a button must never move a blind.
+            if let slats { slatSlider(slats).keepsSwipes() }
+            moveButton.keepsSwipes().simultaneousGesture(flick)
             Divider()
-            presets
+            presets.keepsSwipes().simultaneousGesture(flick)
         }
     }
+
+    /// A short flick can end on the button where it began, which would count as a tap.
+    private var flick: some Gesture {
+        DragGesture(minimumDistance: 15).onChanged { _ in lastDrag = .now }
+    }
+
+    private var isTap: Bool { abs(lastDrag.timeIntervalSinceNow) > 0.3 }
 
     private var states: [BlindState] { items.compactMap(\.state) }
     private var slats: Blind.Slats? { items.compactMap(\.blind.slats).first }
@@ -188,6 +198,7 @@ private struct BlindControls: View {
 
     private var moveButton: some View {
         Button {
+            guard isTap else { return }
             let states = states
             let sent = draft
             move { sent.target(for: $0, among: states) }
@@ -211,6 +222,7 @@ private struct BlindControls: View {
         HStack(spacing: 8) {
             ForEach(BlindPreset.allCases, id: \.self) { preset in
                 button(preset.name, preset.icon) {
+                    guard isTap else { return }
                     draft = BlindDraft()
                     move { $0.target(for: preset) }
                 }

@@ -90,6 +90,7 @@ public actor EnergyHistory {
     private let downloads = OneAtATime()
     private var today: EnergyDay?
     private var todaysHours: [Int: FlowSum] = [:]
+    private var batteryLog = BatteryLog()
 
     public init(directory: URL, now: @escaping @Sendable () -> Date = { .now }, fetch: @escaping Fetch) throws {
         store = try DayStore(directory: directory)
@@ -109,11 +110,25 @@ public actor EnergyHistory {
     public var finishedDays: [EnergyDay] { days.values.filter { $0.coverage > 0 && $0.day != today?.day } }
 
     /// The stored days and today, ready for the timeline.
-    public func timeline() throws -> FlowHistory {
+    public func timeline(rod: RodHistory = RodHistory()) throws -> FlowHistory {
         try store.completeHours()
         var hours = store.hours
         if let today, today.day == LocalDay(now()) { hours.merge(todaysHours) }
-        return FlowHistory(hours: hours, totals: store.totals)
+        return FlowHistory(hours: hours, totals: store.totals, rod: rod)
+    }
+
+    /// Every time the battery went from full to empty, oldest first. The first call reads all stored days.
+    public func discharges() async -> [BatteryDischarge] {
+        let known = store.days.keys.sorted()
+        var log = batteryLog
+        if log.days != Array(known.prefix(log.days.count)) { log = BatteryLog() }
+        for (index, day) in known.dropFirst(log.days.count).enumerated() {
+            log.add(day, store.rows(of: day) ?? [])
+            // Lets a tapped day or today's values pass.
+            if index % 10 == 9 { await Task.yield() }
+        }
+        if log.days.count > batteryLog.days.count || batteryLog.days.isEmpty { batteryLog = log }
+        return log.discharges
     }
 
     /// Without a download, so that it can run while the timeline moves.

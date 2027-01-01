@@ -22,7 +22,7 @@ final class EnergyTimeline: TimelineContent {
         let detail = Detail(span: viewport.span)
         let highest = detail.isPower
             ? history.flows.power(detail, in: viewport, fine: history.fine).map { Double($0.watts?.sum() ?? 0) }.max()
-            : history.flows.bars(detail, in: viewport).map { subject.total($0.sum.amounts) }.max()
+            : history.flows.bars(detail, in: viewport).map { subject.stacked($0.sum.amounts) }.max()
         // Kilowatts can't turn into kilowatt-hours, and the sum of a day can't into that of a month.
         return TimelineScale(unit: detail.isPower ? "power" : "\(detail) \(subject)", range: 0...ChartScale.fitting((highest ?? 0) / 1000).top)
     }

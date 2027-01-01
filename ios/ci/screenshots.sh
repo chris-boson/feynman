@@ -26,10 +26,16 @@ grep -q 'processdata 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_SHOW_WIDGETS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot widgets
 SIMCTL_CHILD_FEYNMAN_SHOW_BLINDS=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot blinds
 grep -q 'commonCommand 200' build/shots/devices.log
+export SIMCTL_CHILD_FEYNMAN_ROD_VALUES=always
 SIMCTL_CHILD_FEYNMAN_SHOW_STATISTICS=month xcrun simctl launch --terminate-running-process "$phone" "$id"; shot statistics
+for part in 0.35 0.65; do
+  SIMCTL_CHILD_FEYNMAN_SCROLL=$part SIMCTL_CHILD_FEYNMAN_SHOW_STATISTICS=month xcrun simctl launch --terminate-running-process "$phone" "$id"; shot "money-$part"
+done
+unset SIMCTL_CHILD_FEYNMAN_ROD_VALUES
 grep -q 'logdata/download 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_AWAIR_CLOUD=1 SIMCTL_CHILD_FEYNMAN_SHOW_AIR=week xcrun simctl launch --terminate-running-process "$phone" "$id"; shot air
 grep -q 'air-data/latest 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_SHOW_HEATING=1 SIMCTL_CHILD_FEYNMAN_ROD_VALUES=1 SIMCTL_CHILD_FEYNMAN_VIESSMANN=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot heating
+SIMCTL_CHILD_FEYNMAN_SCROLL=1 SIMCTL_CHILD_FEYNMAN_SHOW_HEATING=1 SIMCTL_CHILD_FEYNMAN_ROD_VALUES=1 SIMCTL_CHILD_FEYNMAN_VIESSMANN=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot heating-years
 xcrun simctl ui "$phone" appearance dark
 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app-dark

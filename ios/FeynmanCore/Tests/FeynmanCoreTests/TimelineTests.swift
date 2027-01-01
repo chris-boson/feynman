@@ -94,7 +94,7 @@ final class PowerCurveTests: XCTestCase {
         XCTAssertNil(points.first!.watts)
         XCTAssertEqual(points[1].time, start + 1800)
         XCTAssertEqual(points[1].watts![0], 1000, accuracy: 1)
-        XCTAssertEqual(points[1].watts![2], 500, accuracy: 1)
+        XCTAssertEqual(points[1].watts![3], 500, accuracy: 1)
         XCTAssertEqual(points[1].batteryPercent!, 50, accuracy: 0.1)
     }
 
