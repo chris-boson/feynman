@@ -21,7 +21,7 @@ struct HeatingView: View {
                         Button("Add a reading") { add(.reading) }.buttonStyle(.borderedProminent)
                     }
                 } else {
-                    ScrollView { content.padding() }
+                    ScrollView { content.pageMargins() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -163,6 +163,7 @@ private struct HeatingYearsView: View {
             }
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
             .frame(height: 180)
+            .widerInCard()
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             Text("From July to June. Paler years aren't complete.").font(.caption).foregroundStyle(.secondary)
         }

@@ -23,7 +23,7 @@ struct AirView: View {
                             }
                             AirHistoryView(history: history, span: Self.firstSpan) { showsSettings = true }
                         }
-                        .padding()
+                        .pageMargins()
                         .padding(.top, reading == nil ? FloatingControls.height : 0)
                     }
                 } else if model.isSearching || !model.hasLooked {

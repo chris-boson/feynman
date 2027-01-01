@@ -290,7 +290,6 @@ private struct WaterDrawing: SteppedDrawing {
     let means: [RodBar]
     let selection: Double?
     let unit = "°C", step = 20.0
-    var trailingLabels: [String] { [] }
 
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
         drawMeans(context, plot)
@@ -345,7 +344,6 @@ private struct HeatingDrawing: SteppedDrawing {
     let bars: [Bar]
     let step: Double
     let selection: Double?
-    var trailingLabels: [String] { [] }
 
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
         for bar in bars { draw(bar, context, plot) }

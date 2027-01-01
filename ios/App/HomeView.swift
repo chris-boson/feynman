@@ -18,7 +18,7 @@ struct HomeView: View {
                         Button("Set up") { showsSettings = true }.buttonStyle(.borderedProminent)
                     }
                 } else if let now = model.now, let reading = model.inverter {
-                    ScrollView { content(now, reading: reading).padding() }
+                    ScrollView { content(now, reading: reading).pageMargins() }
                         .refreshable { await model.refresh() }
                 } else if let error = model.inverterError {
                     ContentUnavailableView("No connection", systemImage: "wifi.exclamationmark", description: Text(error))
@@ -92,9 +92,19 @@ private struct CarSheet: View {
     }
 }
 
+enum CardLayout {
+    static let padding: CGFloat = 16
+}
+
 extension View {
+    /// Narrow, so that the charts get most of the screen.
+    func pageMargins() -> some View { padding(.vertical).padding(.horizontal, 10) }
+
+    /// For charts that bring their own room for labels.
+    func widerInCard() -> some View { padding(.horizontal, -CardLayout.padding / 2) }
+
     func card() -> some View {
-        padding().frame(maxWidth: .infinity)
+        padding(CardLayout.padding).frame(maxWidth: .infinity)
             .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
     }
 }
