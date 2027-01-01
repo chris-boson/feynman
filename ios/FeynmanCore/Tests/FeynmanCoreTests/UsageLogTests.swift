@@ -29,14 +29,11 @@ final class UsageLogTests: XCTestCase {
         XCTAssertEqual(log.curve().map(\.bytes), [0, 400, 450, 480])
     }
 
-    func testKeepsOneReadingAnHourAndTheLatest() {
+    func testKeepsEveryReading() {
         var log = UsageLog()
-        for (hour, used) in [(0.0, 10.0), (0.2, 20), (0.5, 30), (1.1, 40)] { _ = log.add(report(used), at: date(hour)) }
-        XCTAssertEqual(log.curve().map(\.bytes), [0, 20, 30])
-        XCTAssertEqual(log.curve().map(\.time), [date(0), date(0.5), date(1.1)])
-        // A restart in between must not get lost.
-        _ = log.add(report(5), at: date(1.2))
-        XCTAssertEqual(log.curve().last?.bytes, 35)
+        for (hour, used) in [(0.0, 10.0), (0.05, 20), (0.1, 30), (1.1, 40)] { _ = log.add(report(used), at: date(hour)) }
+        XCTAssertEqual(log.curve().map(\.bytes), [0, 10, 20, 30])
+        XCTAssertFalse(log.add(report(50), at: date(1)))
     }
 
     func testIgnoresReadingsWithoutCounters() {
