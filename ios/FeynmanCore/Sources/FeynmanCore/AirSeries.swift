@@ -8,6 +8,17 @@ public struct AirSeries: Equatable, Sendable {
 
     public init() {}
 
+    /// Fills gaps only.
+    mutating func mergeMissing(_ samples: [AirSample]) {
+        let end = first + slots.count
+        merge(samples.filter {
+            let slot = Int(($0.time / Double(Self.step)).rounded(.down))
+            guard slot >= first, slot < end else { return true }
+            let values = slots[slot - first]
+            return !any(values .== values)
+        })
+    }
+
     mutating func merge(_ samples: [AirSample]) {
         let numbered = samples.map { (Int(($0.time / Double(Self.step)).rounded(.down)), $0.values) }
         guard let low = numbered.map(\.0).min(), let high = numbered.map(\.0).max() else { return }
@@ -119,7 +130,9 @@ public struct AirLevels: Sendable {
     }
 
     /// The curve inside the viewport and one step beyond each edge.
-    public func points(_ metric: AirMetric, in viewport: Viewport) -> [AirPoint] {
+    public func points(_ metric: AirMetric, in viewport: Viewport) -> [AirPoint] { points(at: metric.rawValue, in: viewport) }
+
+    func points(at metric: Int, in viewport: Viewport) -> [AirPoint] {
         switch viewport.span / 86400 {
         case ...4:
             let step = Double(AirSeries.step)
@@ -127,7 +140,7 @@ public struct AirLevels: Sendable {
             let high = min(quarters.first + quarters.slots.count, Int((viewport.end / step).rounded(.up)) + 1)
             guard low < high else { return [] }
             return (low..<high).map { slot in
-                let value = Double(quarters.slots[slot - quarters.first][metric.rawValue])
+                let value = Double(quarters.slots[slot - quarters.first][metric])
                 return AirPoint(time: (Double(slot) + 0.5) * step, mean: value.isNaN ? nil : value, low: value, high: value)
             }
         case ...16: return Self.visible(hours, viewport, metric, margin: 3600)
@@ -136,24 +149,28 @@ public struct AirLevels: Sendable {
         }
     }
 
-    private static func visible(_ blocks: [Block], _ viewport: Viewport, _ metric: AirMetric, margin: Double) -> [AirPoint] {
-        blocks.filter { $0.end > viewport.start - margin && $0.start < viewport.end + margin }.map { $0.point(metric.rawValue) }
+    private static func visible(_ blocks: [Block], _ viewport: Viewport, _ metric: Int, margin: Double) -> [AirPoint] {
+        blocks.filter { $0.end > viewport.start - margin && $0.start < viewport.end + margin }.map { $0.point(metric) }
     }
 
     public func summary(_ metric: AirMetric, in viewport: Viewport) -> Summary? {
+        summary(at: metric.rawValue, in: viewport) { metric.rating($0) == .good }
+    }
+
+    func summary(at metric: Int, in viewport: Viewport, isGood: (Double) -> Bool) -> Summary? {
         let step = Double(AirSeries.step)
         let low = max(0, Int((viewport.start / step).rounded(.up)) - quarters.first)
         let high = min(quarters.slots.count, Int((viewport.end / step).rounded(.up)) - quarters.first)
         guard low < high else { return nil }
         var sum = 0.0, count = 0.0, good = 0.0, lowest = Double.infinity, highest = -Double.infinity
         for values in quarters.slots[low..<high] {
-            let value = Double(values[metric.rawValue])
+            let value = Double(values[metric])
             if value.isNaN { continue }
             sum += value
             count += 1
             lowest = min(lowest, value)
             highest = max(highest, value)
-            if metric.rating(value) == .good { good += 1 }
+            if isGood(value) { good += 1 }
         }
         return count > 0 ? Summary(mean: sum / count, low: lowest, high: highest, goodShare: good / count) : nil
     }

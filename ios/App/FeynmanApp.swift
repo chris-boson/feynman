@@ -49,7 +49,7 @@ struct FeynmanApp: App {
             PagedTabs.Page(.air, "Air", "aqi.medium", AirView(home: model).environment(frame)),
         ]
         if !model.hosts.blinds.isEmpty {
-            pages.append(PagedTabs.Page(.blinds, "Blinds", "blinds.horizontal.closed", BlindsView(host: model.hosts.blinds)))
+            pages.append(PagedTabs.Page(.blinds, "Blinds", "blinds.horizontal.closed", BlindsView(host: model.hosts.blinds).environment(frame)))
         }
         pages.append(PagedTabs.Page(.network, "Network", "wifi.router", NetworkView(home: model)))
         return pages

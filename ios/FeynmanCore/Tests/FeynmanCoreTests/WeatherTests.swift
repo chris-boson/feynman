@@ -1,0 +1,113 @@
+import XCTest
+@testable import FeynmanCore
+
+private let key: [UInt8] = (0..<1024).map { UInt8(($0 * 7 + 3) % 256) }
+private let access = WeatherAccess(key: key, eui: 42)
+/// 1 July 2026, 12:00 in Berlin.
+private let noon = 1_782_900_000.0
+
+/// A record as the hub sends it. Its time is the clock on its wall, counted from 2000.
+private func record(_ time: Double, offset: Double = 7200, wind: UInt8 = 7, light: UInt8 = 41, rain: UInt8 = 0, temperature: UInt8 = 120, flag: UInt8 = 0) -> Data {
+    var data = withUnsafeBytes(of: UInt32(time + offset - 946_684_800).littleEndian) { Data($0) }
+    var values = [UInt8](repeating: 0xFF, count: 32)
+    values[0] = wind
+    values[1] = light
+    values[7] = rain
+    values[8] = temperature
+    data.append(contentsOf: values + [flag])
+    return data
+}
+
+final class WeatherTests: XCTestCase {
+    func testReadsARecord() {
+        let samples = WeatherSample.parse(record(noon) + Data([0]))
+        XCTAssertEqual(samples, [WeatherSample(time: noon, wind: 3.5, light: 20.5, temperature: 20, isRaining: false)])
+    }
+
+    func testKnowsWinterTimeAndMissingValues() {
+        let winter = noon + 183 * 86400
+        let samples = WeatherSample.parse(record(winter, offset: 3600, wind: 0xFF, rain: 1))
+        XCTAssertEqual(samples, [WeatherSample(time: winter, wind: nil, light: 20.5, temperature: 20, isRaining: true)])
+    }
+
+    func testSkipsUnusableRecordsAndSorts() {
+        var unset = record(noon)
+        unset.replaceSubrange(0..<4, with: [0xFF, 0xFF, 0xFF, 0xFF])
+        let data = record(noon + 60) + unset + record(noon, flag: 30) + record(noon) + record(noon + 60)
+        XCTAssertEqual(WeatherSample.parse(data).map(\.time), [noon, noon + 60])
+    }
+
+    func testAsksOnlyInTheHubsCode() async throws {
+        let fake = FakeDevice(["/postMessage": []])
+        let station = WeatherStation(host: "hub", access: access, now: { Date(timeIntervalSince1970: noon) }) { request in
+            _ = try await fake.send(request)
+            return (record(noon), 200)
+        }
+        let samples = try await station.read(.week)
+        XCTAssertEqual(samples.count, 1)
+        let body = try XCTUnwrap(fake.requests.first?.httpBody)
+        let plain = Data(body.enumerated().map { $1 ^ key[$0 % 1024] })
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: plain) as? NSDictionary)
+        XCTAssertEqual(json, [
+            "action": "sensorValueExportWeekly", "changeIds": [] as NSArray,
+            "parameters": ["eui": 42, "connectionType": 0, "sensorId": 255, "day": 1, "month": 7, "year": 26],
+        ])
+    }
+
+    func testAnErrorOfTheHubIsNoWeather() async {
+        let error = Data(#"{"status":5}"#.utf8).enumerated().map { $1 ^ key[$0 % 1024] }
+        let station = WeatherStation(host: "hub", access: access) { _ in (Data(error), 200) }
+        do {
+            _ = try await station.read(.now)
+            XCTFail("No error")
+        } catch { XCTAssertEqual(error as? DeviceError, .refused(5)) }
+    }
+
+    func testQuartersKeepTheStrongestWind() {
+        let samples = [(0.0, 2.0), (60, 6), (120, 1), (900, 3)].map { WeatherSample(time: noon + $0, wind: $1, light: 10 * $1, temperature: nil, isRaining: $1 == 6) }
+        let quarters = WeatherSample.quarters(samples)
+        XCTAssertEqual(quarters.map(\.time), [noon, noon + 900])
+        XCTAssertEqual(quarters[0].values[WeatherMetric.wind.rawValue], 6)
+        XCTAssertEqual(quarters[0].values[WeatherMetric.light.rawValue], 30)
+        XCTAssertEqual(quarters[0].values[WeatherMetric.rain.rawValue], 1)
+        XCTAssertTrue(quarters[0].values[WeatherMetric.temperature.rawValue].isNaN)
+    }
+
+    func testAnHourlyValueFillsItsHourButNothingFiner() {
+        var series = AirSeries()
+        series.merge(WeatherSample.quarters([WeatherSample(time: noon, wind: 1, light: nil, temperature: nil, isRaining: false)]))
+        // The hub stamps an hour at its end, and its clock is some minutes slow.
+        series.mergeMissing(WeatherSample.hourly([WeatherSample(time: noon + 3593, wind: 9, light: nil, temperature: nil, isRaining: false)]))
+        let wind = series.slots.map { $0[WeatherMetric.wind.rawValue] }
+        XCTAssertEqual(wind, [1, 9, 9, 9])
+    }
+
+    func testKeepsItsOwnCopy() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "weather-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = [WeatherSample(time: noon - 86400, wind: 4, light: nil, temperature: nil, isRaining: false)]
+        let asked = Asked()
+        let clock: @Sendable () -> Date = { Date(timeIntervalSince1970: noon + 1800) }
+        let station = WeatherStation(host: "hub", access: access, now: clock) { request in
+            asked.count += 1
+            return (record(noon - 900) + record(noon) + record(noon + 900), 200)
+        }
+        let history = try WeatherHistory(directory: directory, seed: { seed }, now: clock)
+        let first = await history.levels.first
+        XCTAssertEqual(first, noon - 86400)
+        let isNew = try await history.update(from: station)
+        XCTAssertTrue(isNew)
+        let again = try await history.update(from: station)
+        XCTAssertFalse(again)
+        XCTAssertEqual(asked.count, 1)
+
+        let reopened = try WeatherHistory(directory: directory, seed: { [] }, now: clock)
+        let levels = await reopened.levels
+        XCTAssertEqual(levels.first, noon - 86400)
+        // The first quarter of an answer may have begun before it.
+        XCTAssertNil(levels.summary(.wind, in: Viewport(start: noon - 900, end: noon)))
+        XCTAssertEqual(levels.summary(.wind, in: Viewport(start: noon, end: noon + 1800))?.high, 3.5)
+    }
+
+    private final class Asked: @unchecked Sendable { var count = 0 }
+}

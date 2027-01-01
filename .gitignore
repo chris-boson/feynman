@@ -81,5 +81,6 @@ ios/App/energy-history.json
 ios/App/energy-totals.json
 ios/App/oil.json
 ios/App/water.json
+ios/App/weather.json
 ios/FeynmanCore/.build/
 xcuserdata/

@@ -12,6 +12,10 @@ enum DebugLaunch {
     static var showsWidgets: Bool { environment["FEYNMAN_SHOW_WIDGETS"] != nil }
 
     static var showsBlinds: Bool { environment["FEYNMAN_SHOW_BLINDS"] != nil }
+    /// Fits ios/ci/simulated-devices.mjs.
+    static var weatherAccess: WeatherAccess? {
+        environment["FEYNMAN_WEATHER"] == nil ? nil : WeatherAccess(key: (0..<1024).map { UInt8(($0 * 7 + 3) % 256) }, eui: 42)
+    }
 
     static var showsAir: Bool { environment["FEYNMAN_SHOW_AIR"] != nil }
 

@@ -26,6 +26,8 @@ final class BlindsModel {
     private(set) var items: [Item] = []
     private(set) var error: String?
     private(set) var isLoading = true
+    /// Someone is moving blinds, which needs the hub more than anything else.
+    var isBusy: Bool { commandsInProgress > 0 || items.contains(where: \.isMoving) }
 
     @ObservationIgnored private var client: WaremaClient?
     @ObservationIgnored private var host = ""

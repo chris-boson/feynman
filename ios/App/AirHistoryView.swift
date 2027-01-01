@@ -128,20 +128,7 @@ private struct AirDrawing: TimelineDrawing {
                 with: .color(limit.rating.color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [4, 3])
             )
         }
-        for run in points.split(whereSeparator: { $0.mean == nil }) {
-            var band = Path()
-            band.addLines(run.map { CGPoint(x: plot.x($0.time), y: y($0.high)) } + run.reversed().map { CGPoint(x: plot.x($0.time), y: y($0.low)) })
-            band.closeSubpath()
-            context.fill(band, with: .color(.discharging.opacity(0.25)))
-            var line = Path()
-            line.addLines(run.map { CGPoint(x: plot.x($0.time), y: y($0.mean!)) })
-            context.stroke(line, with: .color(.discharging), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        }
-        if let selection {
-            var rule = Path()
-            rule.move(to: CGPoint(x: plot.x(selection), y: plot.area.minY))
-            rule.addLine(to: CGPoint(x: plot.x(selection), y: plot.area.maxY))
-            context.stroke(rule, with: .color(.primary.opacity(0.6)), lineWidth: 1)
-        }
+        context.drawCurve(points, plot, .discharging, y: y)
+        context.drawSelection(selection, plot)
     }
 }
