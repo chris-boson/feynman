@@ -14,7 +14,7 @@ struct AirHistoryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TimelineHeader(title: "History", model: model, hasControls: history.hasToken || history.levels.first != nil)
+            Text("History").font(.title2.bold())
             if !history.hasToken, history.levels.first == nil {
                 VStack(spacing: 12) {
                     Text("The Awair only knows its current values. With your Awair token, the app loads the past ones from Awair's cloud.")

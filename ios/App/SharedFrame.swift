@@ -54,30 +54,20 @@ final class SharedFrame {
     }
 }
 
-/// The headline of a timeline, with the way back to today and the lock.
-struct TimelineHeader: View {
-    let title: String
+/// Shows the same period in every tab.
+struct TimelineLock: View {
     let model: TimelineModel
-    var hasControls = true
     @Environment(SharedFrame.self) private var frame: SharedFrame?
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(title).font(.title2.bold())
-            Spacer()
-            if hasControls {
-                Button("Today") { model.show(.day, around: LocalDay(.now)) }
-                    .disabled(model.settled == Viewport(LocalDay(.now)...LocalDay(.now)))
-                if let frame { lock(frame) }
-            }
-        }
-        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+        if let frame { button(frame) }
     }
 
-    private func lock(_ frame: SharedFrame) -> some View {
+    private func button(_ frame: SharedFrame) -> some View {
         Button { frame.isLocked ? frame.unlock() : frame.lock(to: model) } label: {
-            Label(frame.isLocked ? "Locked" : "Lock", systemImage: frame.isLocked ? "lock.fill" : "lock.open")
+            Image(systemName: frame.isLocked ? "lock.fill" : "lock.open").frame(width: 24, height: 20)
         }
+        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
         .tint(frame.isLocked ? Color.accentColor : Color.secondary)
         .accessibilityLabel("Same period in all tabs")
         .accessibilityValue(frame.isLocked ? "On" : "Off")

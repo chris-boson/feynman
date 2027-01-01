@@ -107,7 +107,7 @@ struct HeatingTimelineView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            TimelineHeader(title: "History", model: model)
+            Text("History").font(.title2.bold())
             TimelineNavigation(model: model).card().pinnedToTop()
             VStack(alignment: .leading, spacing: 12) {
                 Picker("Show", selection: Bindable(content).subject) {
