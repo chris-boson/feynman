@@ -108,7 +108,7 @@ struct HeatingTimelineView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             TimelineHeader(title: "History", model: model)
-            TimelineNavigation(model: model).card()
+            TimelineNavigation(model: model).card().pinnedToTop()
             VStack(alignment: .leading, spacing: 12) {
                 Picker("Show", selection: Bindable(content).subject) {
                     ForEach(HeatingSubject.allCases, id: \.self) { Text($0 == .rod ? "Rod" : $0.name).tag($0) }
@@ -132,6 +132,7 @@ struct HeatingTimelineView: View {
             .card()
             .sensoryFeedback(.selection, trigger: model.selection)
         }
+        .pinsInside()
         .onAppear { model.refresh() }
         .onChange(of: rod.revision, initial: true) { oil.spread(by: rod.history) }
         .background { TimelineRefresher(model: model, revision: { oil.revision + rod.revision + energy.revision }) }

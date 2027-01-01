@@ -11,7 +11,7 @@ extension View {
     }
 
     func floatingSettings(_ open: @escaping () -> Void) -> some View {
-        overlay(alignment: .topTrailing) {
+        floating(.topTrailing) {
             Button(action: open) {
                 Image(systemName: "gearshape").font(.body.weight(.medium))
                     .frame(width: 44, height: 44)
@@ -20,6 +20,25 @@ extension View {
             .accessibilityLabel("Settings")
             .padding(FloatingControls.margin)
         }
+    }
+
+    /// Makes way while something is pinned to the top.
+    func floating(_ alignment: Alignment, @ViewBuilder _ control: @escaping () -> some View) -> some View {
+        modifier(FloatingControl(alignment: alignment, control: control))
+    }
+}
+
+private struct FloatingControl<Control: View>: ViewModifier {
+    let alignment: Alignment
+    @ViewBuilder let control: () -> Control
+    @State private var isHidden = false
+
+    func body(content: Content) -> some View {
+        content
+            .onPreferenceChange(PinnedKey.self) { pinned in
+                Task { @MainActor in withAnimation(.easeInOut(duration: 0.15)) { isHidden = pinned } }
+            }
+            .overlay(alignment: alignment) { control().opacity(isHidden ? 0 : 1).disabled(isHidden).accessibilityHidden(isHidden) }
     }
 }
 

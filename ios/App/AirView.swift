@@ -36,7 +36,7 @@ struct AirView: View {
             .background(Color(.systemGroupedBackground))
             .withoutTitleBar()
             .floatingSettings { showsSettings = true }
-            .overlay(alignment: .topLeading) {
+            .floating(.topLeading) {
                 if history.monitors.count > 1 { AirMonitorMenu(history: history).padding(FloatingControls.margin) }
             }
             .sheet(isPresented: $showsSettings) { SettingsView(model: home) }

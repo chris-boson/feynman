@@ -18,7 +18,7 @@ struct StatisticsView: View {
         let statistics = history.statistics(for: model.period)
         VStack(alignment: .leading, spacing: 16) {
             TimelineHeader(title: "Statistics", model: model)
-            TimelineNavigation(model: model).card()
+            TimelineNavigation(model: model).card().pinnedToTop()
             UsageCard(energy: energy, model: model, statistics: statistics)
             if let costs = history.costs {
                 CostCard(costs: costs, model: model)
@@ -36,6 +36,7 @@ struct StatisticsView: View {
             }
             loadingNote
         }
+        .pinsInside()
         .onAppear { model.refresh() }
         .background { TimelineRefresher(model: model, revision: { history.revision }) }
         .onChange(of: energy.subject) { model.refresh() }

@@ -23,11 +23,12 @@ struct AirHistoryView: View {
                 }
                 .card()
             } else {
-                TimelineNavigation(model: model).card()
+                TimelineNavigation(model: model).card().pinnedToTop()
                 chart.card()
                 note
             }
         }
+        .pinsInside()
         .onAppear { model.refresh() }
         .background { TimelineRefresher(model: model, revision: { history.revision }) }
     }
