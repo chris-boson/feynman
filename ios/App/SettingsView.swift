@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var backup = SharedStore.shared.backup
     @State private var prices = PricesDraft(SharedStore.shared.prices)
     @State private var boilerClientID = SharedStore.shared.boilerClientID
+    @State private var routerHost = SharedStore.shared.routerHost
     @State private var showsViessmann = false
     @State private var showsPorsche = false
     @State private var pricesFailed = false
@@ -48,6 +49,13 @@ struct SettingsView: View {
                     Text("Warema hub (optional)")
                 } footer: {
                     Text("Adds the Blinds tab. Blinds move only when you tap a button.")
+                }
+                Section {
+                    address("Address", text: $routerHost)
+                } header: {
+                    Text("Router (optional)")
+                } footer: {
+                    Text("For the Network tab. Without it, the app tries the first address of your home network.")
                 }
                 Section {
                     SecureField("Access token", text: $airToken)
@@ -97,6 +105,7 @@ struct SettingsView: View {
                     Button("Save") {
                         guard let prices = prices.prices else { return pricesFailed = true }
                         model.save(prices)
+                        SharedStore.shared.routerHost = routerHost
                         let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
                         if saved.allSatisfy({ $0 }) { dismiss() } else { passwordFailed = true }
                     }

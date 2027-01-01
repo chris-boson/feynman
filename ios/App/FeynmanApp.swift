@@ -21,6 +21,7 @@ struct FeynmanApp: App {
         #if DEBUG
         if DebugLaunch.showsBlinds { _tab = State(initialValue: .blinds) }
         if DebugLaunch.showsHeating { _tab = State(initialValue: .heating) }
+        if DebugLaunch.showsNetwork { _tab = State(initialValue: .network) }
         if DebugLaunch.showsAir { _tab = State(initialValue: .air) }
         #endif
     }
@@ -50,6 +51,7 @@ struct FeynmanApp: App {
         if !model.hosts.blinds.isEmpty {
             pages.append(PagedTabs.Page(.blinds, "Blinds", "blinds.horizontal.closed", BlindsView(host: model.hosts.blinds)))
         }
+        pages.append(PagedTabs.Page(.network, "Network", "wifi.router", NetworkView(home: model)))
         return pages
     }
 
