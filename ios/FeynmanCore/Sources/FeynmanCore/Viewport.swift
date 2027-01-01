@@ -9,6 +9,9 @@ public struct Viewport: Equatable, Sendable {
     public var end: Double { start + span }
     public var middle: Double { start + span / 2 }
 
+    /// The newest moment in it that isn't in the future. Another span is chosen around it.
+    public func latest(now: Double) -> Double { max(start, min(end - 1, now)) }
+
     public init(start: Double, end: Double) {
         self.start = start
         span = max(Self.shortest, end - start)

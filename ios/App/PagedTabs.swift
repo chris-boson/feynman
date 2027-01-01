@@ -3,7 +3,7 @@ import UIKit
 
 enum HomeTab: Int { case energy, heating, air, blinds }
 
-/// Pages that slide with the finger, above the system's tab bar. SwiftUI has only one of the two at a time.
+/// Pages that slide with the finger, and a tab bar that moves along.
 struct PagedTabs: UIViewControllerRepresentable {
     struct Page {
         let tab: HomeTab
@@ -37,7 +37,9 @@ final class PagedTabsController: UIViewController {
     var selected: (HomeTab) -> Void = { _ in }
 
     private let pager = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal)
-    private let bar = UITabBar()
+    private let bar = SlidingTabBar()
+    private var barBottom: NSLayoutConstraint?
+    private var sliding: NSKeyValueObservation?
     private var hosts: [(tab: HomeTab, controller: UIHostingController<AnyView>)] = []
     private lazy var blocker = SwipeBlocker()
 
@@ -51,25 +53,55 @@ final class PagedTabsController: UIViewController {
         view.backgroundColor = .systemGroupedBackground
         pager.dataSource = self
         pager.delegate = self
-        bar.delegate = self
+        bar.picked = { [weak self] tag in
+            guard let self, let tab = HomeTab(rawValue: tag) else { return }
+            turn(to: tab, animated: true)
+            selected(tab)
+        }
         addChild(pager)
         for part in [pager.view!, bar] {
             part.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(part)
-            NSLayoutConstraint.activate([
-                part.leadingAnchor.constraint(equalTo: view.leadingAnchor), part.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                part.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            ])
         }
-        pager.view.topAnchor.constraint(equalTo: view.topAnchor).isActive = true
+        let pages = pager.view!, wide = bar.widthAnchor.constraint(equalTo: view.widthAnchor, constant: -42)
+        wide.priority = .defaultHigh
+        let bottom = bar.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+        barBottom = bottom
+        NSLayoutConstraint.activate([
+            pages.leadingAnchor.constraint(equalTo: view.leadingAnchor), pages.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            pages.topAnchor.constraint(equalTo: view.topAnchor), pages.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            bar.centerXAnchor.constraint(equalTo: view.centerXAnchor), bar.heightAnchor.constraint(equalToConstant: SlidingTabBar.height),
+            wide, bar.widthAnchor.constraint(lessThanOrEqualToConstant: 480), bottom,
+        ])
         pager.didMove(toParent: self)
         blocker.attach(to: pager)
+        let scroll = pager.view.subviews.lazy.compactMap { $0 as? UIScrollView }.first
+        sliding = scroll?.observe(\.contentOffset) { [weak self] scroll, _ in
+            MainActor.assumeIsolated {
+                if scroll.isTracking || scroll.isDragging || scroll.isDecelerating { self?.followPages() }
+            }
+        }
+    }
+
+    /// Goes by where the pages are on the screen, because the scroll view starts over in its middle after every turn.
+    private func followPages() {
+        let width = pager.view.bounds.width
+        guard width > 0 else { return }
+        for (index, host) in hosts.enumerated() {
+            guard let page = host.controller.viewIfLoaded, page.window != nil else { continue }
+            let x = page.convert(page.bounds, to: pager.view).minX
+            guard abs(x) < width else { continue }
+            bar.move(to: min(CGFloat(hosts.count - 1), max(0, CGFloat(index) - x / width)))
+            return
+        }
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // Content scrolls beneath the bar, but its end stays reachable.
-        let covered = max(0, bar.frame.height - view.safeAreaInsets.bottom)
+        let gap = -max(8, view.safeAreaInsets.bottom - 13)
+        if barBottom?.constant != gap { barBottom?.constant = gap }
+        let covered = max(0, SlidingTabBar.height - gap - view.safeAreaInsets.bottom)
         if abs(pager.additionalSafeAreaInsets.bottom - covered) > 0.5 { pager.additionalSafeAreaInsets.bottom = covered }
     }
 
@@ -83,7 +115,7 @@ final class PagedTabsController: UIViewController {
             return host
         }
         if known.map(\.tab) != hosts.map(\.tab) {
-            bar.items = pages.map { UITabBarItem(title: $0.title, image: UIImage(systemName: $0.icon), tag: $0.tab.rawValue) }
+            bar.items = pages.map { SlidingTabBar.Item(title: $0.title, icon: $0.icon, tag: $0.tab.rawValue) }
             // Forgets which neighbors it has asked for.
             pager.dataSource = nil
             pager.dataSource = self
@@ -93,10 +125,16 @@ final class PagedTabsController: UIViewController {
         if !isListed { DispatchQueue.main.async { self.selected(.energy) } }
     }
 
-    private func turn(to tab: HomeTab) {
-        bar.selectedItem = bar.items?.first { $0.tag == tab.rawValue }
+    private func turn(to tab: HomeTab, animated: Bool = false) {
+        // An update in the middle of a swipe mustn't take the mark away from the finger.
         guard tab != current, let host = hosts.first(where: { $0.tab == tab }) else { return }
         pager.setViewControllers([host.controller], direction: .forward, animated: false)
+        markCurrent(animated: animated)
+    }
+
+    private func markCurrent(animated: Bool) {
+        guard let index = hosts.firstIndex(where: { $0.tab == current }) else { return }
+        bar.move(to: CGFloat(index), animated: animated)
     }
 
     private func neighbor(of controller: UIViewController, _ step: Int) -> UIViewController? {
@@ -105,22 +143,15 @@ final class PagedTabsController: UIViewController {
     }
 }
 
-extension PagedTabsController: UIPageViewControllerDataSource, UIPageViewControllerDelegate, UITabBarDelegate {
+extension PagedTabsController: UIPageViewControllerDataSource, UIPageViewControllerDelegate {
     func pageViewController(_ pager: UIPageViewController, viewControllerBefore controller: UIViewController) -> UIViewController? { neighbor(of: controller, -1) }
     func pageViewController(_ pager: UIPageViewController, viewControllerAfter controller: UIViewController) -> UIViewController? { neighbor(of: controller, 1) }
 
     func pageViewController(
         _ pager: UIPageViewController, didFinishAnimating finished: Bool, previousViewControllers: [UIViewController], transitionCompleted completed: Bool
     ) {
-        guard completed, let current else { return }
-        bar.selectedItem = bar.items?.first { $0.tag == current.rawValue }
-        selected(current)
-    }
-
-    func tabBar(_ bar: UITabBar, didSelect item: UITabBarItem) {
-        guard let tab = HomeTab(rawValue: item.tag) else { return }
-        turn(to: tab)
-        selected(tab)
+        markCurrent(animated: false)
+        if completed, let current { selected(current) }
     }
 }
 

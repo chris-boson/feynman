@@ -7,7 +7,10 @@ struct PinnedKey: PreferenceKey {
 
 extension View {
     /// Stays at the top of the scroll view while the section around it (`pinsInside`) is in sight.
-    func pinnedToTop() -> some View { modifier(PinnedToTop()) }
+    func pinnedToTop() -> some View {
+        // Inside the modifier the order would get lost, and the charts would cover it.
+        modifier(PinnedToTop()).zIndex(1)
+    }
 
     func pinsInside() -> some View { coordinateSpace(.named(PinnedToTop.section)) }
 }
@@ -32,7 +35,6 @@ private struct PinnedToTop: ViewModifier {
                 if isPinned { Color(.systemGroupedBackground).padding(.horizontal, -16).padding(.vertical, -Self.margin) }
             }
             .visualEffect { view, proxy in view.offset(y: Self.shift(proxy)) }
-            .zIndex(1)
             .onGeometryChange(for: Bool.self) { Self.shift($0) > 0 } action: { isPinned = $0 }
             .preference(key: PinnedKey.self, value: isPinned)
     }
