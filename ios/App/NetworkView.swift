@@ -4,6 +4,7 @@ import SwiftUI
 struct NetworkView: View {
     let home: HomeModel
     @State private var model = NetworkModel()
+    @State private var router = RouterModel()
     @State private var showsSettings = false
     @Environment(\.scenePhase) private var scenePhase
 
@@ -15,20 +16,26 @@ struct NetworkView: View {
                     Text("Network").font(.title2.bold()).frame(height: 44)
                     NetworkHeadline(diagnosis: model.diagnosis).card()
                     section("Connection", model.places.filter { !$0.isDevice })
+                    RouterSection(model: router) { showsSettings = true }
                     if !model.devices.isEmpty { section("Devices", model.devices) }
                     Text("Checked only while this tab is open. The time is how long a device takes to answer.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 .pageMargins()
             }
+            // On its own, because a redraw can cancel the gesture's task.
+            .refreshable { await Task { await router.read(home.hosts, isAsked: true) }.value }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
             .withoutTitleBar()
             .floatingSettings { showsSettings = true }
-            .sheet(isPresented: $showsSettings) { SettingsView(model: home) }
+            .sheet(isPresented: $showsSettings, onDismiss: { Task { await router.read(home.hosts) } }) { SettingsView(model: home) }
         }
         .task(id: scenePhase) {
             if scenePhase == .active { await model.run { home.hosts } }
+        }
+        .task(id: scenePhase) {
+            if scenePhase == .active { await router.read(home.hosts) }
         }
     }
 
@@ -65,6 +72,7 @@ private struct NetworkHeadline: View {
         case .notHome: "You don't seem to be at home"
         case .router: "The router doesn't answer"
         case .internet: "No internet at home"
+        case .routerAddress: "No router at this address"
         case .devices(let names): names.count == 1 ? "\(names[0]) doesn't answer" : "\(names.count) devices don't answer"
         case .fine: "Everything answers"
         }
@@ -76,7 +84,8 @@ private struct NetworkHeadline: View {
         case .notHome: "None of your devices answers."
         case .router: "Some devices do, so the problem is probably the router or the Wi-Fi."
         case .internet: "The router answers, so the problem is probably its mobile connection."
-        case .devices(let names): names.count == 1 ? "The router and the internet work." : "\(names.formatted(.list(type: .and))). The router and the internet work."
+        case .routerAddress: "The internet works, so the router probably has another address. You can enter it in the settings."
+        case .devices(let names): names.count == 1 ? "The internet works." : "\(names.formatted(.list(type: .and))). The internet works."
         case .fine: "No problem found."
         }
     }
@@ -86,6 +95,7 @@ private struct NetworkHeadline: View {
         case .checking: "ellipsis.circle"
         case .notHome: "house.slash"
         case .router: "wifi.exclamationmark"
+        case .routerAddress: "questionmark.circle"
         case .internet: "antenna.radiowaves.left.and.right.slash"
         case .devices: "exclamationmark.triangle.fill"
         case .fine: "checkmark.circle.fill"
@@ -94,7 +104,7 @@ private struct NetworkHeadline: View {
 
     private var color: Color {
         switch diagnosis {
-        case .checking, .notHome: .secondary
+        case .checking, .notHome, .routerAddress: .secondary
         case .router, .internet, .devices: .orange
         case .fine: .green
         }

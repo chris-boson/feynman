@@ -20,7 +20,7 @@ final class NetworkDiagnosisTests: XCTestCase {
     }
 
     func testAWrongRouterAddressIsNoProblem() {
-        XCTAssertEqual(diagnosis([true, true], router: false, internet: true), .fine)
+        XCTAssertEqual(diagnosis([true, true], router: false, internet: true), .routerAddress)
     }
 
     func testWaitsUntilItIsClear() {

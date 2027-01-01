@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 export FEYNMAN_PASSWORD=simulated
 mkdir -p build/shots
 node ci/simulated-devices.mjs > build/shots/devices.log 2>&1 &
-trap 'kill %1' EXIT
+node ci/simulated-router.mjs > build/shots/router.log 2>&1 &
+trap 'kill %1 %2' EXIT
 
 phone=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
@@ -37,6 +38,7 @@ SIMCTL_CHILD_FEYNMAN_AWAIR_CLOUD=1 SIMCTL_CHILD_FEYNMAN_SHOW_AIR=week xcrun simc
 grep -q 'air-data/latest 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_SHOW_HEATING=1 SIMCTL_CHILD_FEYNMAN_ROD_VALUES=1 SIMCTL_CHILD_FEYNMAN_VIESSMANN=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot heating
 SIMCTL_CHILD_FEYNMAN_SCROLL=1 SIMCTL_CHILD_FEYNMAN_SHOW_HEATING=1 SIMCTL_CHILD_FEYNMAN_ROD_VALUES=1 SIMCTL_CHILD_FEYNMAN_VIESSMANN=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot heating-years
-SIMCTL_CHILD_FEYNMAN_SHOW_NETWORK=1 SIMCTL_CHILD_FEYNMAN_INTERNET_HOST="$address:8099" SIMCTL_CHILD_FEYNMAN_ROUTER_HOST="$address:8099" xcrun simctl launch --terminate-running-process "$phone" "$id"; shot network
+SIMCTL_CHILD_FEYNMAN_SHOW_NETWORK=1 SIMCTL_CHILD_FEYNMAN_INTERNET_HOST="$address:8099" SIMCTL_CHILD_FEYNMAN_ROUTER_HOST="$address:8098" SIMCTL_CHILD_FEYNMAN_ROUTER_PASSWORD=$FEYNMAN_PASSWORD xcrun simctl launch --terminate-running-process "$phone" "$id"; shot network
+grep -q 'signed out' build/shots/router.log
 xcrun simctl ui "$phone" appearance dark
 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot app-dark

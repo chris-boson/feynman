@@ -108,6 +108,7 @@ enum DebugLaunch {
             DeviceHosts(inverter: host, password: environment["FEYNMAN_PASSWORD"] ?? "", heatingRod: environment["FEYNMAN_ROD_HOST"] ?? host, blinds: host)
         )
         if let router = environment["FEYNMAN_ROUTER_HOST"] { SharedStore.shared.routerHost = router }
+        if let password = environment["FEYNMAN_ROUTER_PASSWORD"] { SharedStore.shared.saveRouterPassword(password) }
         if viessmann != nil {
             SharedStore.shared.boilerClientID = "simulated"
             SharedStore.shared.saveBoilerToken("simulated")
