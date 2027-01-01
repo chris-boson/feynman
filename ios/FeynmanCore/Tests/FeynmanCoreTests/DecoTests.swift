@@ -78,6 +78,18 @@ final class DecoTests: XCTestCase {
         XCTAssertFalse(fake.questions.dropFirst().dropLast().contains { !$0.contains(#""operation":"read""#) })
     }
 
+    func testShowsEachDecoAsSoonAsItAnswers() async throws {
+        actor Parts {
+            var counts: [Int] = []
+            func add(_ part: DecoReport) { counts.append(part.clients.count) }
+        }
+        let fake = FakeDeco(), visit = fake.visit(), parts = Parts()
+        try await visit.signIn(password: "x")
+        _ = try await visit.report { await parts.add($0) }
+        let counts = await parts.counts
+        XCTAssertEqual(counts, [0, 1, 2])
+    }
+
     func testListsEveryoneWhenTheDecosDoNotAnswerOneByOne() async throws {
         let fake = FakeDeco(), visit = fake.visit()
         fake.pointStatus = 500

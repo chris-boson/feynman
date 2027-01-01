@@ -42,7 +42,9 @@ struct DecoClientsView: View {
                     ForEach(report.points) { point in
                         clients(report.clients(at: point.id), title: point.name, note: note(point))
                     }
+                    .opacity(isOld ? 0.5 : 1)
                     clients(report.clients(at: nil), title: "All Decos", note: nil)
+                        .opacity(isOld ? 0.5 : 1)
                 }
             }
             .navigationTitle("Connected devices")
@@ -60,8 +62,11 @@ struct DecoClientsView: View {
         let isActive: Bool
     }
 
+    /// From the last visit, or from before this one ended.
+    private var isOld: Bool { model.readAt != nil && model.phase != .live }
+
     @ViewBuilder private var state: some View {
-        if let report = model.report {
+        if let report = model.report, model.readAt != nil {
             VStack(alignment: .leading, spacing: 4) {
                 Text("\(report.clients.count) devices").font(.headline)
                 Speeds(down: report.down, up: report.up)
@@ -77,14 +82,22 @@ struct DecoClientsView: View {
         switch model.phase {
         case .idle, .searching: progress("Looking for a Deco…")
         case .signingIn: progress("Signing in…")
-        case .live: EmptyView()
-        case .ended:
-            if let readAt = model.readAt {
-                Text("Last read \(readAt.formatted(date: .omitted, time: .standard))").font(.footnote).foregroundStyle(.secondary)
+        case .reading: progress("Asking the Decos for their devices…")
+        case .live:
+            if let signIn = model.signInTook, let read = model.firstReadTook {
+                Text("Signing in took \(seconds(signIn)), the first list \(seconds(read)).").font(.footnote).foregroundStyle(.secondary)
             }
+        case .ended: EmptyView()
+        }
+        if isOld, let readAt = model.readAt {
+            Text("Last read \(readAt.formatted(date: .omitted, time: .standard))").font(.footnote).foregroundStyle(.secondary)
+        }
+        if model.phase == .ended {
             Button("Sign in again") { visit += 1 }
         }
     }
+
+    private func seconds(_ time: TimeInterval) -> String { "\(time.formatted(.number.precision(.fractionLength(1)))) s" }
 
     private func progress(_ text: String) -> some View {
         HStack(spacing: 10) {

@@ -109,13 +109,16 @@ public actor DecoVisit {
         self.access?.token = token
     }
 
-    /// - Parameter known: the app's own names for devices, by address.
-    public func report(known: [String: String] = [:]) async throws -> DecoReport {
+    /// - Parameters:
+    ///   - known: the app's own names for devices, by address.
+    ///   - partly: gets what is there so far, because each Deco takes its time.
+    public func report(known: [String: String] = [:], partly: @Sendable (DecoReport) async -> Void = { _ in }) async throws -> DecoReport {
         points = try await step(.points) {
             guard let points = DecoReport.points(try await read(.points)) else { throw DeviceError.unexpectedResponse }
             return points
         }
-        return DecoReport(points: points, clients: try await step(.clients) { try await clients(known) })
+        await partly(DecoReport(points: points, clients: []))
+        return DecoReport(points: points, clients: try await step(.clients) { try await clients(known, partly) })
     }
 
     public func signOut() async {
@@ -124,7 +127,7 @@ public actor DecoVisit {
         access = nil
     }
 
-    private func clients(_ known: [String: String]) async throws -> [DecoReport.Client] {
+    private func clients(_ known: [String: String], _ partly: @Sendable (DecoReport) async -> Void) async throws -> [DecoReport.Client] {
         // The main one last, because it may also name those of the others.
         let online = points.filter(\.isOnline).sorted { !$0.isMain && $1.isMain }
         if asksEachPoint {
@@ -136,6 +139,7 @@ public actor DecoVisit {
                     guard let clients = DecoReport.clients(try await read(.clients(of: point.id)), at: point.id, known: known) else { continue }
                     answered = true
                     found += clients.filter { ids.insert($0.id).inserted }
+                    await partly(DecoReport(points: points, clients: found))
                 } catch let error as DeviceError where error != .unreachable {
                     // One that is just restarting must not cost the others.
                     continue

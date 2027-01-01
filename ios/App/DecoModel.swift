@@ -6,11 +6,14 @@ import Observation
 /// list open, and once each time.
 @MainActor @Observable
 final class DecoModel {
-    enum Phase: Equatable { case idle, searching, signingIn, live, ended }
+    enum Phase: Equatable { case idle, searching, signingIn, reading, live, ended }
 
     private(set) var report: DecoReport?
     private(set) var readAt: Date?
     private(set) var phase = Phase.idle
+    /// How long the steps of this visit took.
+    private(set) var signInTook: TimeInterval?
+    private(set) var firstReadTook: TimeInterval?
     private(set) var error: String?
     private(set) var hasPassword: Bool
 
@@ -26,8 +29,9 @@ final class DecoModel {
     func run(_ home: HomeModel) async {
         updatePassword()
         error = nil
-        report = nil
-        readAt = nil
+        signInTook = nil
+        firstReadTook = nil
+        // The last list stays until there is a new one.
         do {
             try await visit(home)
         } catch {
@@ -53,9 +57,11 @@ final class DecoModel {
         }
 
         phase = .signingIn
-        let visit = DecoVisit(host: host)
+        let visit = DecoVisit(host: host), start = Date.now
         do {
             try await visit.signIn(password: password)
+            signInTook = -start.timeIntervalSinceNow
+            phase = .reading
             try await follow(visit, home.hosts)
         } catch {
             await signOut(visit)
@@ -67,20 +73,27 @@ final class DecoModel {
         let known = Dictionary([
             (hosts.inverter, "Inverter"), (hosts.heatingRod, "Heating rod"), (hosts.blinds, "Blinds hub"), (store.airHost, "Air monitor"),
         ]) { first, _ in first }
+        let start = Date.now, showsParts = report == nil
         while true {
             do {
-                report = try await visit.report(known: known)
+                report = try await visit.report(known: known) { [weak self] in await self?.show($0, showsParts) }
+                if phase != .live { firstReadTook = -start.timeIntervalSinceNow }
                 // The next visit goes straight to the main one.
                 if phase != .live, store.decoHost.isEmpty, let main = await visit.mainAddress { store.foundDeco = main }
                 readAt = .now
                 phase = .live
                 error = nil
-            } catch DeviceError.unreachable where report != nil {
+            } catch DeviceError.unreachable where phase == .live {
                 // A short gap. Asking again needs no new login.
                 error = DeviceError.unreachable.localizedDescription
             }
             try await Task.sleep(for: .seconds(Self.pause))
         }
+    }
+
+    /// Only for the first list, because later parts would make devices come and go.
+    private func show(_ part: DecoReport, _ showsParts: Bool) {
+        if showsParts, phase == .reading, !Task.isCancelled { report = part }
     }
 
     /// On its own, because the list may already be closed.
