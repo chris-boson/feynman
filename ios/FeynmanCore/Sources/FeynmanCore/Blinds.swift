@@ -1,8 +1,8 @@
 import Foundation
 
 /// A slatted blind as the Warema hub describes it.
-public struct Blind: Identifiable, Equatable, Sendable {
-    public struct Slats: Equatable, Sendable {
+public struct Blind: Identifiable, Codable, Equatable, Sendable {
+    public struct Slats: Codable, Equatable, Sendable {
         let actionId: Int
         public let minAngle: Int
         public let maxAngle: Int
@@ -49,7 +49,7 @@ public struct BlindTarget: Equatable, Sendable {
     }
 }
 
-public struct BlindState: Equatable, Sendable {
+public struct BlindState: Codable, Equatable, Sendable {
     public var height: Double?
     public var slatAngle: Double?
     /// The hub refuses to move it, for example because of wind.
