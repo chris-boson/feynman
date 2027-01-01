@@ -1,0 +1,57 @@
+import FeynmanCore
+import Foundation
+import Observation
+
+/// The mobile signal and data use. Signing in to the router keeps others out for a moment, so it is read when the tab
+/// opens and on a pull, never in a loop.
+@MainActor @Observable
+final class RouterModel {
+    private(set) var reading: Reading<RouterReport>?
+    private(set) var error: String?
+    private(set) var isReading = false
+    private(set) var hasPassword = false
+
+    @ObservationIgnored private let store = SharedStore.shared
+    @ObservationIgnored private var triedAt = Date.distantPast
+
+    init() {
+        reading = store.lastRouter
+        hasPassword = !store.routerPassword.isEmpty
+    }
+
+    /// - Parameter isAsked: whether someone pulled for it. Otherwise a recent try is enough.
+    func read(_ hosts: DeviceHosts, isAsked: Bool = false) async {
+        let password = store.routerPassword
+        hasPassword = !password.isEmpty
+        guard hasPassword else {
+            reading = nil
+            store.lastRouter = nil
+            error = nil
+            return
+        }
+        // The router blocks the login after a few wrong attempts.
+        guard !store.routerRefusedPassword else { return error = RouterError.wrongPassword(attempts: nil).localizedDescription }
+        guard !isReading, isAsked || triedAt.timeIntervalSinceNow < -60 else { return }
+        let host = store.routerHost.isEmpty ? HomeNetworkSearch.router(near: hosts.inverter) ?? "" : store.routerHost
+        guard !host.isEmpty else { return }
+
+        isReading = true
+        triedAt = .now
+        defer { isReading = false }
+        let known = Dictionary([
+            (hosts.inverter, "Inverter"), (hosts.heatingRod, "Heating rod"), (hosts.blinds, "Blinds hub"), (store.airHost, "Air monitor"),
+        ]) { first, _ in first }
+        do {
+            let report = try await RouterClient(host: host).report(password: password, known: known, triesAnyway: isAsked)
+            let reading = Reading(state: report, at: .now)
+            self.reading = reading
+            store.lastRouter = reading
+            error = nil
+        } catch is CancellationError {
+            triedAt = .distantPast
+        } catch {
+            if case RouterError.wrongPassword = error { store.routerRefusedPassword = true }
+            self.error = error.localizedDescription
+        }
+    }
+}

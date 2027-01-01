@@ -109,6 +109,15 @@ public struct SharedStore {
         writeSecret(token.trimmingCharacters(in: .whitespacesAndNewlines), "feynman.awair")
     }
 
+    public var routerPassword: String { readSecret("feynman.router") }
+
+    @discardableResult
+    public func saveRouterPassword(_ password: String) -> Bool {
+        guard password != routerPassword else { return true }
+        routerRefusedPassword = false
+        return writeSecret(password, "feynman.router")
+    }
+
     /// Porsche's long-lived token. The password isn't stored at all.
     public var carToken: String { readSecret("feynman.porsche") }
 
@@ -156,7 +165,8 @@ public struct SharedStore {
 
     func text(_ key: String) -> String { defaults.string(forKey: key) ?? "" }
     func dates(_ key: String) -> [String: Date] { defaults.dictionary(forKey: key) as? [String: Date] ?? [:] }
-    func set(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
+    func reading(_ key: String) -> Data? { defaults.data(forKey: key) }
+    func set(_ value: Any?, _ key: String) { defaults.set(value, forKey: key) }
 
     func beginRodSearch(at now: Date) -> Bool {
         let last = defaults.object(forKey: "lastRodSearch") as? Date ?? .distantPast

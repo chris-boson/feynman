@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var prices = PricesDraft(SharedStore.shared.prices)
     @State private var boilerClientID = SharedStore.shared.boilerClientID
     @State private var routerHost = SharedStore.shared.routerHost
+    @State private var routerPassword = SharedStore.shared.routerPassword
     @State private var showsViessmann = false
     @State private var showsPorsche = false
     @State private var pricesFailed = false
@@ -52,10 +53,11 @@ struct SettingsView: View {
                 }
                 Section {
                     address("Address", text: $routerHost)
+                    SecureField("Password", text: $routerPassword)
                 } header: {
                     Text("Router (optional)")
                 } footer: {
-                    Text("For the Network tab. Without it, the app tries the first address of your home network.")
+                    Text("For the Network tab. Without an address, the app tries the first one of your home network. The password is the one for the router's own page, not your TP-Link account. It stays in this iPhone's keychain, and the app only reads.")
                 }
                 Section {
                     SecureField("Access token", text: $airToken)
@@ -106,7 +108,7 @@ struct SettingsView: View {
                         guard let prices = prices.prices else { return pricesFailed = true }
                         model.save(prices)
                         SharedStore.shared.routerHost = routerHost
-                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
+                        let saved = [model.save(hosts), SharedStore.shared.saveAirToken(airToken), SharedStore.shared.saveRouterPassword(routerPassword), SharedStore.shared.save(BackupTarget(address: backup.address, key: backup.key))]
                         if saved.allSatisfy({ $0 }) { dismiss() } else { passwordFailed = true }
                     }
                 }

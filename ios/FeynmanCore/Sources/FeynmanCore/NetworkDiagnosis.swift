@@ -5,6 +5,8 @@ public enum NetworkDiagnosis: Equatable, Sendable {
     case checking
     case notHome
     case router
+    /// Everything works, but the router isn't where the app looks for it.
+    case routerAddress
     case internet
     case devices([String])
     case fine
@@ -24,6 +26,8 @@ public enum NetworkDiagnosis: Equatable, Sendable {
             self = .internet
         } else if !missing.isEmpty {
             self = .devices(missing)
+        } else if router == false {
+            self = .routerAddress
         } else {
             self = isOpen ? .checking : .fine
         }
