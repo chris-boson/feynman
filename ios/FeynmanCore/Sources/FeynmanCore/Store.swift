@@ -183,6 +183,11 @@ public struct SharedStore {
         defaults.set(try? JSONEncoder().encode(rod), forKey: "lastRod")
     }
 
+    public var lastBlinds: KnownBlinds? {
+        get { defaults.data(forKey: "lastBlinds").flatMap { try? JSONDecoder().decode(KnownBlinds.self, from: $0) } }
+        nonmutating set { defaults.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: "lastBlinds") }
+    }
+
     /// Each is the time, the power and the water's temperature.
     func rodRows(_ writer: String) -> [[Double?]] {
         defaults.data(forKey: "rodReadings.\(writer)").flatMap { try? JSONDecoder().decode([[Double?]].self, from: $0) } ?? []

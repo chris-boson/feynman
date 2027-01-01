@@ -102,6 +102,17 @@ final class WaremaTests: XCTestCase {
         XCTAssertTrue(log[1].contains(#""percentage":0"#))
     }
 
+    func testLogsHowLongAnswersTakeButNotTheConfiguration() async throws {
+        let (_, client) = hub(config, status)
+        _ = try await client.blinds()
+        _ = try await client.state(of: front)
+        let log = await client.log
+        XCTAssertEqual(log.count, 2)
+        XCTAssertTrue(log[0].contains("0.0 s: \(config.utf8.count) bytes"))
+        XCTAssertFalse(log[0].contains("Front"))
+        XCTAssertTrue(log[1].contains("0.0 s: {"))
+    }
+
     func testReadsOnlyOnceDuringAMove() async {
         let (fake, client) = hub(busy)
         await assertThrows(.refused(0x50005)) { _ = try await client.state(of: front, attempts: 1) }

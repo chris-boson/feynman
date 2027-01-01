@@ -14,6 +14,11 @@ struct BlindsView: View {
                 if !model.items.isEmpty {
                     ScrollView {
                         VStack(spacing: 16) {
+                            if let error = model.error {
+                                Label(error, systemImage: "wifi.exclamationmark")
+                                    .font(.footnote).foregroundStyle(.orange)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                             if model.items.count > 1 { BlindPicker(items: model.items, selectedId: $selectedId) }
                             BlindControls(items: selected, move: move, stop: { Task { await model.stop(selected.map(\.blind)) } })
                                 // A setting for one blind must not carry over to another.
@@ -85,11 +90,14 @@ private struct BlindPicker: View {
                     selectedId = item.id
                 } picture: {
                     WindowPicture(height: item.state?.height, angle: item.state?.slatAngle)
+                        .opacity(item.isOld ? 0.5 : 1)
                         .overlay {
                             if item.isMoving {
                                 ProgressView().padding(6).background(.thinMaterial, in: .circle)
                             } else if item.problem != nil {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            } else if item.state == nil {
+                                ProgressView()
                             }
                         }
                 }
@@ -163,11 +171,19 @@ private struct BlindControls: View {
                 Spacer()
                 if items.contains(where: \.isMoving) { Text("Moving…").font(.subheadline).foregroundStyle(.secondary) }
             }
+            if let checking { Text(checking).font(.footnote).foregroundStyle(.secondary) }
             ForEach(items.filter { $0.problem != nil }) { item in
                 Label(items.count > 1 ? "\(item.blind.name): \(item.problem ?? "")" : item.problem ?? "", systemImage: "exclamationmark.triangle.fill")
                     .font(.footnote).foregroundStyle(.orange)
             }
         }
+    }
+
+    private var checking: String? {
+        let old = items.filter { $0.isOld && !$0.isMoving && $0.problem == nil }
+        guard let first = old.first else { return nil }
+        if old.count > 1 { return "Last known positions of \(old.count) blinds. Checking…" }
+        return (items.count > 1 ? "\(first.blind.name): position" : "Position") + " from \(first.positionTime). Checking…"
     }
 
     private func value(_ name: String, _ value: String?, isEdited: Bool) -> some View {
@@ -323,7 +339,8 @@ private struct SlatPicture: View {
 private extension BlindsModel.Item {
     var status: String {
         if isMoving { return "Moving…" }
-        return state?.summary(for: blind) ?? (error == nil ? "Reading…" : "Position unknown")
+        if let state { return state.summary(for: blind) + (isOld ? ", as of \(positionTime)" : "") }
+        return error == nil ? "Reading…" : "Position unknown"
     }
 
     var problem: String? {

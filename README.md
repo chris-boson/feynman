@@ -28,7 +28,7 @@ The statistics below the live values come from the inverter's own five-minute lo
 
 The Air tab shows an Awair monitor. Its local interface has to be switched on once in the Awair Home app; the app then finds it in the home network by itself.
 
-The Blinds tab controls slatted blinds through a Warema WMS WebControl pro hub. It appears when the config copy in `ios/App/` has a `"warema": { "host": "…" }` block under `"devices"`, or when you enter the address in the settings. A blind moves only when you tap a button.
+The Blinds tab controls slatted blinds through a Warema WMS WebControl pro hub. It appears when the config copy in `ios/App/` has a `"warema": { "host": "…" }` block under `"devices"`, or when you enter the address in the settings. A blind moves only when you tap a button. The tab opens with the last known positions and can be used at once, while it asks the hub for the current ones. "Copy hub log" shows how long each answer took.
 
 The Network tab shows which devices answer, how quickly, and whether a problem is the router, the internet or a device. It only opens connections and sends nothing. The internet check uses Wi-Fi, never the phone's own mobile data. If the router doesn't have the first address of the network, enter it in the settings.
 

@@ -24,8 +24,8 @@ public actor WaremaClient {
         self.retryDelay = retryDelay
     }
 
-    public func blinds() async throws -> [Blind] {
-        let config = try await command("getConfiguration", isRead: true)
+    public func blinds(attempts: Int = WaremaClient.attempts) async throws -> [Blind] {
+        let config = try await command("getConfiguration", isRead: true, attempts: attempts)
         guard let destinations = config["destinations"] as? [[String: Any]] else { throw DeviceError.unexpectedResponse }
         let rooms = config["rooms"] as? [[String: Any]] ?? []
 
@@ -97,12 +97,16 @@ public actor WaremaClient {
         if let status = answer["status"] as? Int, status != 0 { throw DeviceError.refused(status) }
     }
 
-    private func remember(_ body: [String: Any], _ outcome: String) {
-        guard body["command"] as? String != "getConfiguration" else { return }
+    private func remember(_ body: [String: Any], _ outcome: String, _ took: Duration) {
         let subject = body["actions"] ?? body["destinations"] ?? []
         let json = (try? JSONSerialization.data(withJSONObject: subject, options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self) }
-        log.append("\(Date.now.formatted(date: .omitted, time: .standard)) \(body["command"] ?? "") \(json ?? "") → \(outcome.prefix(600))")
+        log.append("\(Date.now.formatted(date: .omitted, time: .standard)) \(body["command"] ?? "") \(json ?? "") → \(Self.seconds(took)): \(outcome.prefix(600))")
         if log.count > 60 { log.removeFirst() }
+    }
+
+    private static func seconds(_ duration: Duration) -> String {
+        let (seconds, attoseconds) = duration.components
+        return String(format: "%.1f s", Double(seconds) + Double(attoseconds) / 1e18)
     }
 
     private func action(_ blind: Blind, _ id: Int, _ parameters: [String: Any]) -> [String: Any] {
@@ -121,9 +125,21 @@ public actor WaremaClient {
 
         for attempt in 1... {
             let isLast = attempt >= attempts
+            var took = Duration.zero
             do {
-                let data = try await requests.run { [send, request] in try await HTTP.load(request, using: send) }
-                remember(body, String(decoding: data, as: UTF8.self))
+                let (answer, duration) = try await requests.run { [send, request] () -> (Result<Data, Error>, Duration) in
+                    let start = ContinuousClock.now
+                    do {
+                        let data = try await HTTP.load(request, using: send)
+                        return (.success(data), start.duration(to: .now))
+                    } catch {
+                        return (.failure(error), start.duration(to: .now))
+                    }
+                }
+                took = duration
+                let data = try answer.get()
+                // The configuration is long and says nothing about the radio, only how quick the hub itself is.
+                remember(body, name == "getConfiguration" ? "\(data.count) bytes" : String(decoding: data, as: UTF8.self), took)
                 guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw DeviceError.unexpectedResponse
                 }
@@ -131,7 +147,7 @@ public actor WaremaClient {
                 let code = errors.first as? Int ?? 0
                 throw DeviceError.refused(code)
             } catch let error as DeviceError {
-                if case .refused = error {} else { remember(body, error.localizedDescription) }
+                if case .refused = error {} else { remember(body, error.localizedDescription, took) }
                 let canRetry = isRead && error != .invalidHost || error == .refused(Self.busy)
                 if isLast || !canRetry { throw error }
             }
