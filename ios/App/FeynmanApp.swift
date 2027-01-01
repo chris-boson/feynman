@@ -5,6 +5,7 @@ import SwiftUI
 struct FeynmanApp: App {
     @State private var model: HomeModel
     @State private var tab = HomeTab.energy
+    @State private var frame = SharedFrame()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -42,9 +43,9 @@ struct FeynmanApp: App {
 
     private var pages: [PagedTabs.Page] {
         var pages = [
-            PagedTabs.Page(.energy, "Energy", "bolt.fill", HomeView(model: model)),
-            PagedTabs.Page(.heating, "Heating", "flame.fill", heating),
-            PagedTabs.Page(.air, "Air", "aqi.medium", AirView(home: model)),
+            PagedTabs.Page(.energy, "Energy", "bolt.fill", HomeView(model: model).environment(frame)),
+            PagedTabs.Page(.heating, "Heating", "flame.fill", heating.environment(frame)),
+            PagedTabs.Page(.air, "Air", "aqi.medium", AirView(home: model).environment(frame)),
         ]
         if !model.hosts.blinds.isEmpty {
             pages.append(PagedTabs.Page(.blinds, "Blinds", "blinds.horizontal.closed", BlindsView(host: model.hosts.blinds)))

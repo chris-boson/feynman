@@ -17,7 +17,7 @@ struct StatisticsView: View {
         let history = energy.history
         let statistics = history.statistics(for: model.period)
         VStack(alignment: .leading, spacing: 16) {
-            Text("Statistics").font(.title2.bold())
+            TimelineHeader(title: "Statistics", model: model)
             TimelineNavigation(model: model).card()
             UsageCard(energy: energy, model: model, statistics: statistics)
             if let costs = history.costs {

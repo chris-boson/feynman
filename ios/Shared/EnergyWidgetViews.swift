@@ -92,12 +92,12 @@ struct RectangularEnergyView: View {
         let state = entry.reading?.state
         VStack(alignment: .leading) {
             HStack(spacing: 8) {
-                Label(Format.power(state?.solarW), systemImage: "sun.max.fill")
-                Label(Format.power(state?.houseW), systemImage: "house.fill")
+                Label(Format.power(state?.solarW, decimals: 1), systemImage: "sun.max.fill")
+                Label(Format.power(state?.houseW, decimals: 1), systemImage: "house.fill")
             }
             Label(Format.percent(state?.batteryPercent), systemImage: "battery.75percent")
             if entry.showsRod {
-                Label("\(Format.power(entry.rod?.powerW)), \(Format.temperature(entry.rod?.waterTempC))", systemImage: "drop.fill")
+                Label("\(Format.power(entry.rod?.powerW, decimals: 1)), \(Format.temperature(entry.rod?.waterTempC))", systemImage: "drop.fill")
             }
         }
         .font(.caption).lineLimit(1).minimumScaleFactor(0.7)
@@ -111,7 +111,7 @@ struct InlineEnergyView: View {
 
     var body: some View {
         let state = entry.reading?.state
-        Label("\(Format.power(state?.solarW)) · \(Format.percent(state?.batteryPercent))", systemImage: "sun.max.fill")
+        Label("\(Format.power(state?.solarW, decimals: 1)) · \(Format.percent(state?.batteryPercent))", systemImage: "sun.max.fill")
     }
 }
 
@@ -120,7 +120,7 @@ private struct BatteryPower: View {
 
     var body: some View {
         let direction = EnergyNow(inverter: state, rodW: nil).battery
-        let power = Format.power(state.batteryW)
+        let power = Format.power(state.batteryW, decimals: 1)
         Group {
             switch direction {
             case .charging:
@@ -178,7 +178,7 @@ private struct PowerRow: View {
             Image(systemName: icon).foregroundStyle(color).frame(width: 18)
             Text(name).foregroundStyle(.primary.opacity(0.8))
             Spacer(minLength: 2)
-            Text(Format.power(watts)).fontWeight(.semibold).monospacedDigit().layoutPriority(1).invalidatableContent()
+            Text(Format.power(watts, decimals: 1)).fontWeight(.semibold).monospacedDigit().layoutPriority(1).invalidatableContent()
         }
         .font(font).lineLimit(1).minimumScaleFactor(0.7)
         .accessibilityElement(children: .combine)

@@ -52,11 +52,11 @@ public struct EnergyNow: Sendable {
 }
 
 public enum Format {
-    /// "8.4 kW" from 1 kW up, "640 W" below. The sign is dropped; direction is shown separately.
-    public static func power(_ watts: Double?) -> String {
+    /// "8.43 kW" from 1 kW up, "640 W" below. The sign is dropped; direction is shown separately.
+    public static func power(_ watts: Double?, decimals: Int = 2) -> String {
         guard let watts else { return "–" }
         let size = abs(watts)
-        return size >= 1000 ? String(format: "%.1f kW", size / 1000) : "\(Int(size.rounded())) W"
+        return size >= 1000 ? String(format: "%.\(decimals)f kW", size / 1000) : "\(Int(size.rounded())) W"
     }
 
     public static func energy(_ wattHours: Double?) -> String {

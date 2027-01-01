@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeView: View {
     let model: HomeModel
     @State private var showsSettings = false
+    @State private var showsCar = false
 
     var body: some View {
         NavigationStack {
@@ -30,24 +31,64 @@ struct HomeView: View {
             .withoutTitleBar()
             .floatingSettings { showsSettings = true }
             .sheet(isPresented: $showsSettings) { SettingsView(model: model) }
+            .sheet(isPresented: $showsCar) { CarSheet(model: model.car) }
         }
     }
 
     @ViewBuilder
     private func content(_ now: EnergyNow, reading: Reading<InverterState>) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            FlowView(now: now, rod: model.rod?.state, rodError: model.rodError, showsRod: !model.hosts.heatingRod.isEmpty)
-                // Otherwise the lines beneath the boxes shine through.
-                .compositingGroup()
-                .opacity(model.inverterError == nil ? 1 : 0.5)
-                .card()
+            // Without an answer nothing else would tell it that the values have grown old.
+            TimelineView(.periodic(from: .now, by: 5)) { _ in
+                let isLive = reading.isCurrent()
+                FlowView(
+                    now: now, rod: model.rod?.state, rodError: model.rodError, showsRod: !model.hosts.heatingRod.isEmpty, isLive: isLive,
+                    car: model.car.isSignedIn ? model.car : nil, openCar: { showsCar = true }
+                )
+                .overlay(alignment: .topLeading) { LiveMark(at: reading.at, isLive: isLive) }
+            }
+            .card()
             if let error = model.inverterError {
                 Label("Values from \(reading.at.formatted(date: .abbreviated, time: .shortened)). \(error)", systemImage: "wifi.exclamationmark")
                     .font(.footnote).foregroundStyle(.orange)
             }
-            if model.car.isSignedIn { CarView(model: model.car) }
             StatisticsView(history: model.history)
         }
+    }
+}
+
+/// Blinks with every new reading.
+private struct LiveMark: View {
+    let at: Date
+    let isLive: Bool
+
+    private var time: String {
+        at.formatted(date: Calendar.current.isDateInToday(at) ? .omitted : .abbreviated, time: .shortened)
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Circle().fill(isLive ? .green : .orange).frame(width: 8, height: 8)
+                .phaseAnimator([1, 0.25, 1], trigger: at) { dot, opacity in dot.opacity(opacity) } animation: { _ in .easeInOut(duration: 0.3) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(isLive ? "Live" : "Not live").fontWeight(.semibold)
+                if !isLive { Text(time).monospacedDigit() }
+            }
+        }
+        .font(.caption2).foregroundStyle(.secondary)
+        .frame(maxWidth: 100, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct CarSheet: View {
+    let model: CarModel
+
+    var body: some View {
+        ScrollView { CarView(model: model).padding(.horizontal).padding(.top, 28) }
+            .background(Color(.systemGroupedBackground))
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
     }
 }
 
