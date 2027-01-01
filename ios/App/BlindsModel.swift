@@ -48,8 +48,7 @@ final class BlindsModel {
             hasList = false
         }
         self.host = host
-        reads = BlindReads()
-        for item in items where item.state != nil { reads.answered(item.id, at: item.readAt) }
+        reads = BlindReads(answered: Dictionary(items.map { ($0.id, $0.readAt) }) { first, _ in first })
         let client = WaremaClient(host: host)
         self.client = client
 

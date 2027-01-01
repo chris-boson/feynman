@@ -9,22 +9,31 @@ public struct BlindReads: Equatable, Sendable {
 
     private var nextAt: [Int: Date] = [:]
     private var misses: [Int: Int] = [:]
+    private var silent: Set<Int> = []
 
-    public init() {}
+    /// - Parameter answered: when each last answered in an earlier use. One that never did is likely to take long again,
+    ///   so it comes after the others.
+    public init(answered: [Int: Date] = [:]) {
+        silent = Set(answered.filter { $0.value == .distantPast }.keys)
+        nextAt = answered.mapValues { $0.addingTimeInterval(Self.refresh) }
+    }
 
     public func next(of ids: [Int], at now: Date) -> Int? {
         func time(_ id: Int) -> Date { nextAt[id] ?? .distantPast }
-        return ids.filter { time($0) <= now }.min { time($0) < time($1) }
+        let due = ids.filter { time($0) <= now }
+        return (due.contains { !silent.contains($0) } ? due.filter { !silent.contains($0) } : due).min { time($0) < time($1) }
     }
 
     public mutating func answered(_ id: Int, at now: Date) {
         misses[id] = nil
+        silent.remove(id)
         nextAt[id] = now.addingTimeInterval(Self.refresh)
     }
 
     public mutating func missed(_ id: Int, at now: Date) {
         let count = (misses[id] ?? 0) + 1
         misses[id] = count
+        silent.remove(id)
         nextAt[id] = now.addingTimeInterval(Self.pauses[min(count, Self.pauses.count) - 1])
     }
 
