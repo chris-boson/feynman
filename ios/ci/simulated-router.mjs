@@ -23,6 +23,7 @@ const objects = {
     { IPAddress: '192.0.2.20', MACAddress: '00:00:5E:00:53:03', hostName: 'inverter' },
     { IPAddress: '192.0.2.21', MACAddress: '00:00:5E:00:53:03', hostName: 'heating-rod' },
   ],
+  STAT_CFG: [{ enable: 1 }],
   STAT_ENTRY: [
     { macAddress: '00:00:5E:00:53:01', totalBytesRx: 31200000000, totalBytesTx: 1900000000 },
     { macAddress: '00:00:5E:00:53:02', totalBytesRx: 9800000000, totalBytesTx: 2400000000 },

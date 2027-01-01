@@ -24,7 +24,11 @@ public struct RouterReport: Codable, Equatable, Sendable {
     public var used: Double?
     /// Nil when the router doesn't count by device.
     public var devices: [Device]?
+    /// Why there are no devices.
+    public var gap: Gap?
     public var model: String?
+
+    public enum Gap: Codable, Equatable, Sendable { case switchedOff, empty, unanswered }
 
     public enum Signal: Equatable, Sendable { case excellent, good, fair, weak }
 
@@ -99,6 +103,9 @@ struct RouterQuestion: Sendable {
     static let hosts = [RouterQuestion(kind: .list, object: "LAN_HOST_ENTRY", fields: ["IPAddress", "MACAddress", "hostName"])]
     static let traffic = [RouterQuestion(kind: .list, object: "STAT_ENTRY", fields: ["macAddress", "totalBytesRx", "totalBytesTx"])]
 
+    // Without fields, it names all of them.
+    static let counting = [RouterQuestion(kind: .one, object: "STAT_CFG")]
+
     static func body(_ questions: [RouterQuestion]) -> String {
         body(questions.map { ($0.kind.rawValue, $0.object, $0.place, $0.fields) })
     }
@@ -136,7 +143,7 @@ struct RouterAnswers {
 
 extension RouterReport {
     /// - Parameter known: the app's own names for devices, by address.
-    init(model: RouterAnswers?, mobile: RouterAnswers?, hosts: RouterAnswers?, traffic: RouterAnswers?, known: [String: String]) {
+    init(model: RouterAnswers?, mobile: RouterAnswers?, hosts: RouterAnswers?, traffic: RouterAnswers?, counting: RouterAnswers? = nil, known: [String: String]) {
         self.model = model?.one()["modelName"].flatMap { $0.isEmpty ? nil : $0 }
         let link = mobile?.one(0) ?? [:]
         let signal = mobile?.one(2) ?? [:]
@@ -148,6 +155,10 @@ extension RouterReport {
         bars = signal["sigLevel"].flatMap { Int($0) }
         used = mobile?.one(1)["totalStatistics"].flatMap { Double($0) }
         devices = Self.devices(hosts?.list() ?? [], traffic?.list() ?? [], known)
+        if devices == nil {
+            let isOff = counting?.one().contains { $0.key.lowercased() == "enable" && $0.value == "0" } ?? false
+            gap = isOff ? .switchedOff : traffic == nil ? .unanswered : .empty
+        }
     }
 
     private static let networks = [0: "No service", 1: "2G", 2: "3G", 3: "4G", 4: "3G", 5: "2G", 6: "3G", 7: "4G+", 8: "5G"]
