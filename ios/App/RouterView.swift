@@ -59,6 +59,10 @@ struct RouterSection: View {
                 if devices.count > Self.shortList {
                     Button(showsAll ? "Show fewer" : "Show all \(devices.count)") { showsAll.toggle() }
                 }
+                if report.seesAccessPoints {
+                    Text("Most of it goes through the Decos. The router counts it for them and can't tell the devices on their Wi-Fi apart.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 if report.countsTooLittle {
                     Text("The devices add up to much less than the router's total, so it doesn't count everything by device.")
                         .font(.footnote).foregroundStyle(.secondary)
