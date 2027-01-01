@@ -30,6 +30,8 @@ The Air tab shows an Awair monitor. Its local interface has to be switched on on
 
 The Blinds tab controls slatted blinds through a Warema WMS WebControl pro hub. It appears when the config copy in `ios/App/` has a `"warema": { "host": "…" }` block under `"devices"`, or when you enter the address in the settings. A blind moves only when you tap a button.
 
+The Network tab shows which devices answer, how quickly, and whether a problem is the router, the internet or a device. It only opens connections and sends nothing. The internet check uses Wi-Fi, never the phone's own mobile data. If the router doesn't have the first address of the network, enter it in the settings.
+
 The Energy tab can show a Porsche after you sign in with your Porsche ID in the app's settings. It reads Porsche's stored copy about every half hour, which doesn't wake the car. It changes the charging target only after you confirm it. The interface is unofficial and can break. The app keeps the sign-in in the keychain, and never the password.
 
 With a free Apple account the app stops opening after 7 days and has to be installed again. iOS decides when the widget refreshes, usually every 15 to 60 minutes, so it shows the time of its values and has a refresh button.

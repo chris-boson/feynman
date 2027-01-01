@@ -149,7 +149,14 @@ public struct SharedStore {
         return writeSecret(backup.key, "feynman.backup")
     }
 
-    func rodMoved(to host: String) { defaults.set(host, forKey: "heatingRodHost") }
+    func rodMoved(to host: String) {
+        defaults.set(host, forKey: "heatingRodHost")
+        noteMove("rod")
+    }
+
+    func text(_ key: String) -> String { defaults.string(forKey: key) ?? "" }
+    func dates(_ key: String) -> [String: Date] { defaults.dictionary(forKey: key) as? [String: Date] ?? [:] }
+    func set(_ value: Any, _ key: String) { defaults.set(value, forKey: key) }
 
     func beginRodSearch(at now: Date) -> Bool {
         let last = defaults.object(forKey: "lastRodSearch") as? Date ?? .distantPast

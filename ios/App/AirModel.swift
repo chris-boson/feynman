@@ -58,6 +58,7 @@ final class AirModel {
         searchedAt = .now
         hasLooked = true
         if let found {
+            if !store.airHost.isEmpty, store.airHost != found { store.noteMove("air") }
             store.airHost = found
             await refresh()
         }

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-enum HomeTab: Int { case energy, heating, air, blinds }
+enum HomeTab: Int { case energy, heating, air, blinds, network }
 
 /// Pages that slide with the finger, and a tab bar that moves along.
 struct PagedTabs: UIViewControllerRepresentable {
