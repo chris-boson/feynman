@@ -174,4 +174,61 @@ final class BackupTests: XCTestCase {
         try await backup.run(rod, to: target)
         XCTAssertEqual(script.rows("rod").count, 6001)
     }
+
+    private func weather(_ slot: Int, _ wind: Double?) -> WeatherSample {
+        WeatherSample(time: Double(slot * AirSeries.step), wind: wind, light: 20.126, temperature: nil, isRaining: false)
+    }
+
+    func testSendsEachFinishedQuarterOfTheWeatherOnce() async throws {
+        let script = Script()
+        let backup = try Backup(directory: directory, send: { script.send($0) })
+        try await backup.run(weather: AirSeries(), to: target)
+        var series = AirSeries()
+        // The gap in between has nothing to send.
+        series.merge(WeatherSample.quarters([weather(2_000_000, 3.5), weather(2_000_004, nil), weather(2_000_005, 1)]))
+        try await backup.run(weather: series, to: target)
+        try await backup.run(weather: series, to: target)
+        XCTAssertEqual(script.bodies.count, 1)
+        let rows = script.rows("weather")
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertEqual(rows[0][0] as? Double, 1_800_000_000_000)
+        XCTAssertEqual(rows[0][1] as? Double, 3.5)
+        XCTAssertEqual(rows[0][2] as? Double, 20.13)
+        XCTAssertTrue(rows[0][3] is NSNull)
+        XCTAssertEqual(rows[0][4] as? Double, 0)
+        XCTAssertTrue(rows[1][1] is NSNull)
+        series.merge(WeatherSample.quarters([weather(2_000_005, 7), weather(2_000_006, 2)]))
+        try await backup.run(weather: series, to: target)
+        XCTAssertEqual(script.rows("weather").count, 3)
+        XCTAssertEqual(script.rows("weather")[2][1] as? Double, 7)
+    }
+
+    func testSendsTheDataUseWithoutHardwareAddresses() async throws {
+        let script = Script()
+        let backup = try Backup(directory: directory, send: { script.send($0) })
+        func report(_ bytes: Double) -> RouterReport {
+            RouterReport(used: bytes * 2, devices: [.init(names: ["tv", "radio"], received: bytes, sent: 0, key: "AABBCCDDEEFF", id: 0)])
+        }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var log = UsageLog()
+        try await backup.run(log, to: target)
+        XCTAssertTrue(script.bodies.isEmpty)
+        _ = log.add(report(100), at: start)
+        try await backup.run(log, to: target)
+        try await backup.run(log, to: target)
+        _ = log.add(report(150), at: start + 7200)
+        try await backup.run(log, to: target)
+        XCTAssertEqual(script.bodies.count, 2)
+        let rows = script.rows("usage")
+        XCTAssertEqual(rows.count, 4)
+        XCTAssertEqual(rows[0][0] as? Double, 1_800_000_000_000)
+        XCTAssertEqual(rows[0][1] as? String, "total")
+        XCTAssertEqual(rows[0][2] as? Double, 200)
+        XCTAssertEqual(rows[1][2] as? Double, 100)
+        XCTAssertEqual(rows[1][3] as? String, "tv + radio")
+        let device = try XCTUnwrap(rows[1][1] as? String)
+        XCTAssertEqual(device.count, 8)
+        XCTAssertFalse("AABBCCDDEEFF".contains(device.uppercased()))
+        XCTAssertEqual(rows[3][1] as? String, device)
+    }
 }

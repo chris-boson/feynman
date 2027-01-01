@@ -3,8 +3,8 @@ import SwiftUI
 
 struct BlindsView: View {
     let host: String
+    let weather: WeatherModel
     @State private var model = BlindsModel()
-    @State private var weather = WeatherModel()
     /// Nil means all blinds together, which is the usual case.
     @State private var selectedId: Int?
     @Environment(\.scenePhase) private var scenePhase

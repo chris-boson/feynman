@@ -48,6 +48,26 @@ const KINDS = {
     toKey: timeKey,
     toFile: (key) => `boiler-${key.slice(0, 4)}.csv`,
   },
+  // The blinds' weather station, by the quarter of an hour.
+  weather: {
+    columns: 'time_utc,wind_m_s,light_klx,temperature_c,rain',
+    toKey: timeKey,
+    toFile: (key) => `weather-${key.slice(0, 7)}.csv`,
+  },
+  // The router's counters, which start from zero when it restarts. Names come last, because they may be quoted.
+  usage: {
+    columns: 'time_utc,device,bytes,names',
+    keyWidth: 2,
+    toKey: timeKey,
+    toFile: (key) => `data-use-${key.slice(0, 7)}.csv`,
+    toValues: ([device, bytes, names]) =>
+      /^(total|[0-9a-f]{8})$/.test(device) &&
+      Number.isFinite(bytes) &&
+      bytes >= 0 &&
+      typeof names === 'string'
+        ? [device, bytes, toText(names)]
+        : null,
+  },
 }
 
 const OIL_FILE = 'oil.csv'
@@ -109,14 +129,17 @@ function storeRows(kind, rows) {
     throw new Error('The backup script is too old for this app.')
   const width = format.columns.split(',').length
   const isValue = (value) => value === null || Number.isFinite(value)
+  const toValues =
+    format.toValues || ((values) => (values.every(isValue) ? values : null))
   const keyed = rows.map((row) => {
     const isRow = Array.isArray(row) && row.length === width
     const key = isRow && format.toKey(row[0])
-    if (!key || !row.slice(1).every(isValue))
+    const values = key && toValues(row.slice(1))
+    if (!values)
       throw new Error('The backup got values it does not understand.')
-    return [key, ...row.slice(1)]
+    return [key, ...values]
   })
-  store(keyed, format.columns, format.toFile)
+  store(keyed, format.columns, format.toFile, format.keyWidth)
   if (kind === 'energy' && rows.length) setProperty('LAST_ENERGY', Date.now())
   return keyed.length
 }
@@ -334,12 +357,12 @@ function askAwair(url) {
   throw error
 }
 
-/** Adds rows to their files. The first value of a row is its key. */
-function store(rows, columns, toFile) {
-  if (rows.length) withLock(() => storeInFiles(rows, columns, toFile))
+/** Adds rows to their files. The first values of a row are its key. */
+function store(rows, columns, toFile, keyWidth = 1) {
+  if (rows.length) withLock(() => storeInFiles(rows, columns, toFile, keyWidth))
 }
 
-function storeInFiles(rows, columns, toFile) {
+function storeInFiles(rows, columns, toFile, keyWidth) {
   const byFile = new Map()
   for (const row of rows) {
     const name = toFile(row[0])
@@ -350,7 +373,7 @@ function storeInFiles(rows, columns, toFile) {
   for (const [name, added] of byFile) {
     const id = findFile(name, folder)
     const before = askDrive(`${DRIVE}/${id}?alt=media`).getContentText()
-    const after = merge(name, before, added, columns)
+    const after = merge(name, before, added, columns, keyWidth)
     if (after !== before) upload(id, after)
   }
 }
@@ -370,14 +393,15 @@ function readRows(name, text, columns) {
   return lines.map((line) => line.split(','))
 }
 
-function merge(name, text, added, columns) {
+function merge(name, text, added, columns, keyWidth) {
+  const keyOf = (row) => row.slice(0, keyWidth).join()
   const rows = new Map(
-    readRows(name, text, columns).map((row) => [row[0], row])
+    readRows(name, text, columns).map((row) => [keyOf(row), row])
   )
   for (const row of added) {
-    const old = rows.get(row[0]) || []
+    const old = rows.get(keyOf(row)) || []
     rows.set(
-      row[0],
+      keyOf(row),
       row.map((value, index) => value ?? old[index] ?? '')
     )
   }

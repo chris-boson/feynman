@@ -9,17 +9,23 @@ Missed runs are caught up. Except for oil, the script only adds and corrects val
 
 The oil entries can be changed and deleted in the app, so its list replaces `oil.csv`. The script refuses a list that is older, much shorter, or from a new install that lacks stored entries. If you want to start over with the app's list anyway, delete `oil.csv`.
 
-| File                        | What                                                                                                      |
-| --------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `air-<monitor>-YYYY-MM.csv` | One Awair's 15-minute means: score, CO₂, temperature, humidity, VOC, PM2.5                                |
-| `energy-YYYY-MM.csv`        | The inverter's five-minute log, in watts                                                                  |
-| `energy-days.csv`           | Totals per day in watt-hours, also from before the five-minute log                                        |
-| `rod-YYYY-MM.csv`           | The heating rod's watt-hours per 15 minutes, and the water temperature                                    |
-| `boiler-YYYY.csv`           | The burner's hours and starts as running totals, and the boiler's temperature, whenever the app sent them |
-| `oil.csv`                   | The heating oil entries of the app: meter readings, deliveries and tank levels, in litres                 |
-| `oil-YYYY-MM.csv`           | The same list as it was at the end of that month                                                          |
+| File                        | What                                                                                                       |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `air-<monitor>-YYYY-MM.csv` | One Awair's 15-minute means: score, CO₂, temperature, humidity, VOC, PM2.5                                 |
+| `energy-YYYY-MM.csv`        | The inverter's five-minute log, in watts                                                                   |
+| `energy-days.csv`           | Totals per day in watt-hours, also from before the five-minute log                                         |
+| `rod-YYYY-MM.csv`           | The heating rod's watt-hours per 15 minutes, and the water temperature                                     |
+| `boiler-YYYY.csv`           | The burner's hours and starts as running totals, and the boiler's temperature, whenever the app sent them  |
+| `weather-YYYY-MM.csv`       | The blinds' weather station per 15 minutes: strongest wind in m/s, light in kilolux, temperature, rain (1) |
+| `data-use-YYYY-MM.csv`      | The router's data counters in bytes, in total and by device, whenever the app read them                    |
+| `oil.csv`                   | The heating oil entries of the app: meter readings, deliveries and tank levels, in litres                  |
+| `oil-YYYY-MM.csv`           | The same list as it was at the end of that month                                                           |
 
 In `energy-days.csv`, the days up to 2025-05-15 come from Kostal's portal. It has no solar production, so `solar_wh` is direct use plus feed-in plus battery charge there, about 2.6 % less than the inverter's log would give. `bought_wh` and `battery_out_wh` are empty for those days.
+
+In `weather-*.csv`, values from before the app had the weather station are hourly, so four rows in a row are the same.
+
+In `data-use-*.csv`, the counters start again from zero when the router restarts. `device` is a code that stays the same for a device and isn't its hardware address.
 
 Times are in UTC. You can rename or move the folder and the files, but don't edit or convert them: the script then stops with an error.
 

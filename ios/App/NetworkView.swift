@@ -4,9 +4,10 @@ import SwiftUI
 struct NetworkView: View {
     let home: HomeModel
     @State private var model = NetworkModel()
-    @State private var router = RouterModel()
     @State private var showsSettings = false
     @Environment(\.scenePhase) private var scenePhase
+
+    private var router: RouterModel { home.router }
 
     var body: some View {
         NavigationStack {

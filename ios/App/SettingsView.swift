@@ -96,7 +96,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Backup to Google Drive (optional)")
                 } footer: {
-                    Text("Sends your energy history, the heating's values and your oil readings while the app is open. \(backupState)")
+                    Text("Sends your energy history, the heating's values, your oil readings, the weather station's values and the data use while the app is open. \(backupState)")
                 }
             }
             .navigationTitle("Settings")

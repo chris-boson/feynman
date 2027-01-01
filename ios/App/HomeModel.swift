@@ -16,6 +16,8 @@ final class HomeModel {
     @ObservationIgnored let boiler: BoilerModel
     @ObservationIgnored let oil = OilModel()
     @ObservationIgnored let rodHistory = RodModel()
+    @ObservationIgnored let router = RouterModel()
+    @ObservationIgnored let weather = WeatherModel()
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private var kostal: KostalClient
     @ObservationIgnored private var heatingRod: HeatingRodClient?

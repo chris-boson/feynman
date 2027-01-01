@@ -95,10 +95,14 @@ final class WeatherTests: XCTestCase {
         let history = try WeatherHistory(directory: directory, seed: { seed }, now: clock)
         let first = await history.levels.first
         XCTAssertEqual(first, noon - 86400)
+        let early = await history.measured
+        XCTAssertNil(early)
         let isNew = try await history.update(from: station)
         XCTAssertTrue(isNew)
         let again = try await history.update(from: station)
         XCTAssertFalse(again)
+        let measured = await history.measured
+        XCTAssertNotNil(measured)
         XCTAssertEqual(asked.count, 1)
 
         let reopened = try WeatherHistory(directory: directory, seed: { [] }, now: clock)

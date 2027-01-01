@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// A script in the owner's Google account that merges what it gets into files on their Drive.
@@ -39,12 +40,18 @@ public actor Backup {
         /// Which of my-PV's values have arrived: the set, and its last quarter hour.
         var rodSet: String?
         var rod: Int?
+        /// The weather's last quarter hour that has arrived.
+        var weather: Int?
+        /// The time of the router's last reading that has arrived.
+        var usage: Date?
     }
 
     // The script takes about a month at a time.
     private static let batch = 28
     private static let boilerBatch = 1000
-    private static let rodBatch = 2800
+    private static let quarterBatch = 2800
+    // Each reading has a row for every device.
+    private static let usageBatch = 50
 
     private let file: URL
     private let send: HTTPSend
@@ -90,14 +97,8 @@ public actor Backup {
     public func run(_ log: BoilerLog, to target: BackupTarget) async throws {
         let url = try open(target)
         let missing = log.rows.filter { $0.time > state.boiler ?? 0 }
-        for start in stride(from: 0, to: missing.count, by: Self.boilerBatch) {
-            try Task.checkCancellation()
-            let batch = missing[start..<min(start + Self.boilerBatch, missing.count)]
-            let rows: [[Double?]] = batch.map { [$0.time * 1000, $0.hours, $0.starts, $0.temperatureC] }
-            try await post(Body(key: target.key, kind: "boiler", rows: rows), url)
-            state.boiler = batch.last?.time
-            state.last = .now
-            try save()
+        try await deliver(missing, as: "boiler", by: Self.boilerBatch, target.key, url, marking: \.boiler, at: \.time) { row -> [[Double?]] in
+            [[row.time * 1000, row.hours, row.starts, row.temperatureC]]
         }
     }
 
@@ -112,12 +113,56 @@ public actor Backup {
             state.rod = nil
         }
         let missing = slots.filter { $0 > state.rod ?? Int.min }
-        for start in stride(from: 0, to: missing.count, by: Self.rodBatch) {
+        try await deliver(missing, as: "rod", by: Self.quarterBatch, target.key, url, marking: \.rod, at: { $0 }) { slot -> [[Double?]] in
+            [[Double(slot) * RodSeries.length * 1000, rod[slot]?.wattHours, rod[slot]?.waterC]]
+        }
+    }
+
+    public func run(weather: AirSeries, to target: BackupTarget) async throws {
+        let url = try open(target)
+        // The last quarter may still be going on.
+        let missing = weather.slots.enumerated().dropLast().map { (slot: weather.first + $0, values: $1) }.filter {
+            $0.slot > state.weather ?? Int.min && any($0.values .== $0.values)
+        }
+        try await deliver(missing, as: "weather", by: Self.quarterBatch, target.key, url, marking: \.weather, at: { $0.slot }) { quarter -> [[Double?]] in
+            let order: [WeatherMetric] = [.wind, .light, .temperature, .rain]
+            let values: [Double?] = order.map { metric in
+                let value = Double(quarter.values[metric.rawValue])
+                return value.isNaN ? nil : (value * 100).rounded() / 100
+            }
+            return [[Double(quarter.slot * AirSeries.step) * 1000] + values]
+        }
+    }
+
+    /// The router's counters, which start from zero whenever it restarts.
+    public func run(_ log: UsageLog, to target: BackupTarget) async throws {
+        let url = try open(target)
+        let missing = log.rows.filter { $0.time > state.usage ?? .distantPast }
+        try await deliver(missing, as: "usage", by: Self.usageBatch, target.key, url, marking: \.usage, at: \.time) { row -> [UsageRow] in
+            let time = (row.time.timeIntervalSince1970 * 1000).rounded()
+            let total = row.used.map { [UsageRow(time: time, device: "total", bytes: $0, names: "")] } ?? []
+            return total + row.devices.sorted { $0.key < $1.key }.map { key, bytes in
+                UsageRow(time: time, device: Self.alias(key, target.key), bytes: bytes, names: (log.names[key] ?? []).joined(separator: " + "))
+            }
+        }
+    }
+
+    /// Tells devices apart, because the hardware address must not leave the phone. A new install gives the same ones.
+    private static func alias(_ address: String, _ secret: String) -> String {
+        let code = HMAC<SHA256>.authenticationCode(for: Data(address.utf8), using: SymmetricKey(data: Data(secret.utf8)))
+        return code.prefix(4).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Sends in batches, and remembers after each one how far it came.
+    private func deliver<Item, Row: Encodable, Mark>(
+        _ items: [Item], as kind: String, by size: Int, _ key: String, _ url: URL,
+        marking mark: WritableKeyPath<State, Mark?>, at place: (Item) -> Mark, rows: (Item) -> [Row]
+    ) async throws {
+        for start in stride(from: 0, to: items.count, by: size) {
             try Task.checkCancellation()
-            let batch = missing[start..<min(start + Self.rodBatch, missing.count)]
-            let rows: [[Double?]] = batch.map { [Double($0) * RodSeries.length * 1000, rod[$0]?.wattHours, rod[$0]?.waterC] }
-            try await post(Body(key: target.key, kind: "rod", rows: rows), url)
-            state.rod = batch.last
+            let batch = items[start..<min(start + size, items.count)]
+            try await post(Body(key: key, kind: kind, rows: batch.flatMap(rows)), url)
+            state[keyPath: mark] = batch.last.map(place)
             state.last = .now
             try save()
         }
@@ -130,6 +175,21 @@ public actor Backup {
     }
 
     private func save() throws { try JSONEncoder().encode(state).write(to: file, options: .atomic) }
+
+    private struct UsageRow: Encodable {
+        let time: Double
+        let device: String
+        let bytes: Double
+        let names: String
+
+        func encode(to encoder: Encoder) throws {
+            var row = encoder.unkeyedContainer()
+            try row.encode(time)
+            try row.encode(device)
+            try row.encode(bytes)
+            try row.encode(names)
+        }
+    }
 
     private struct OilRow: Encodable {
         let entry: OilEntry

@@ -11,19 +11,27 @@ final class BackupModel {
     @ObservationIgnored private let backup = try? Backup(directory: .applicationSupportDirectory.appending(path: "backup"))
 
     /// Runs until its task is cancelled.
-    func run(_ history: HistoryModel, _ oil: OilModel, _ boiler: BoilerModel, _ rod: RodModel) async {
+    func run(_ home: HomeModel) async {
         last = await backup?.last
         while !Task.isCancelled {
             let target = SharedStore.shared.backup
             if let backup, target.isConfigured {
                 do {
-                    // These two first, because nothing else keeps a copy of them.
+                    // The first ones first, because nothing else keeps a copy of them.
+                    let parts: [() async throws -> Void] = [
+                        { try await backup.run(home.oil.log, to: target) },
+                        { try await backup.run(home.boiler.log, to: target) },
+                        { if let log = home.router.log { try await backup.run(log, to: target) } },
+                        { try await home.history.send(to: target, with: backup) },
+                        { try await home.weather.send(to: target, with: backup) },
+                        { try await home.rodHistory.send(to: target, with: backup) },
+                    ]
+                    // One that fails doesn't keep the others from being sent.
                     var failure: Error?
-                    do { try await backup.run(oil.log, to: target) } catch { failure = error }
-                    do { try await backup.run(boiler.log, to: target) } catch { failure = failure ?? error }
-                    do { try await history.send(to: target, with: backup) } catch { failure = failure ?? error }
-                    try Task.checkCancellation()
-                    do { try await rod.send(to: target, with: backup) } catch { failure = failure ?? error }
+                    for part in parts {
+                        try Task.checkCancellation()
+                        do { try await part() } catch { failure = failure ?? error }
+                    }
                     if let failure { throw failure }
                     error = nil
                 } catch {
