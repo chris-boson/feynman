@@ -32,6 +32,7 @@ struct RouterSection: View {
         }
         .card()
         if let report = model.reading?.state { usage(report) }
+        if let log = model.log, !log.rows.isEmpty { UsageHistoryView(log: log) }
     }
 
     @ViewBuilder private func mobile(_ report: RouterReport) -> some View {
@@ -87,7 +88,7 @@ struct RouterSection: View {
         .accessibilityElement(children: .combine)
     }
 
-    static func bytes(_ count: Double) -> String { Int64(count).formatted(.byteCount(style: .decimal)) }
+    static func bytes(_ count: Double) -> String { Int64(count).formatted(.byteCount(style: .decimal, spellsOutZero: false)) }
 }
 
 private struct DeviceUse: View {
