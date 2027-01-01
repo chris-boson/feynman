@@ -4,6 +4,7 @@ import SwiftUI
 struct BlindsView: View {
     let host: String
     @State private var model = BlindsModel()
+    @State private var weather = WeatherModel()
     /// Nil means all blinds together, which is the usual case.
     @State private var selectedId: Int?
     @Environment(\.scenePhase) private var scenePhase
@@ -25,7 +26,9 @@ struct BlindsView: View {
                                 .id(selectedId)
                                 .card()
                             copyLog
+                            if weather.isAvailable { WeatherSection(weather: weather) }
                         }
+                        .pinsInside()
                         .pageMargins()
                     }
                     .scrollBounceBehavior(.basedOnSize)
@@ -47,6 +50,9 @@ struct BlindsView: View {
         }
         .task(id: RunKey(host: host, isActive: scenePhase == .active)) {
             if scenePhase == .active { await model.run(host: host) }
+        }
+        .task(id: RunKey(host: host, isActive: scenePhase == .active)) {
+            if scenePhase == .active { await weather.run(host: host) { model.isBusy } }
         }
     }
 

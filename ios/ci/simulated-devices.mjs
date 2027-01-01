@@ -109,6 +109,32 @@ function logdata({ begin, end }) {
   return lines.join('\n')
 }
 
+// The hub's weather table. Like the real one, it counts from 2000 on the wall clock and disguises all but the values.
+function weather(raw) {
+  const disguise = (data) => Buffer.from(data.map((byte, index) => byte ^ (((index % 1024) * 7 + 3) % 256)))
+  const { action, parameters } = JSON.parse(disguise(raw).toString())
+  const [step, count] = { sensorValueExportCurrent: [60, 1], sensorValueExportWeekly: [60, 10080], sensorValueExportMonthly: [3600, 8784] }[action] ?? []
+  if (!step || parameters.eui !== 42 || parameters.sensorId !== 255) {
+    console.log('REFUSED', action)
+    return disguise(Buffer.from('{"status":1}'))
+  }
+  const now = Math.floor(Date.now() / 1000)
+  return Buffer.concat(Array.from({ length: count }, (_, index) => {
+    const time = now - (count - 1 - index) * step
+    const wall = time + berlinOffset(time)
+    const hour = (wall % 86400) / 3600
+    const sun = Math.max(0, Math.sin(((hour - 7) / 11) * Math.PI)) * (hour > 7 && hour < 18 ? 1 : 0)
+    const row = Buffer.alloc(37, 0xff)
+    row.writeUInt32LE(wall - 946684800, 0)
+    row[4] = Math.round(4 + 6 * sun + 3 * Math.sin(time / 1900))
+    row[5] = Math.round(sun * 160)
+    row[11] = Math.floor(wall / 86400) % 3 === 0 && hour > 14 && hour < 16 ? 1 : 0
+    row[12] = Math.round((40 + 4 + 9 * sun) * 2)
+    row[36] = 0
+    return row
+  }))
+}
+
 function handle(path, body, session) {
   switch (path) {
     case '/commonCommand':
@@ -159,8 +185,15 @@ function handle(path, body, session) {
 }
 
 createServer(async (request, response) => {
-  let text = ''
-  for await (const chunk of request) text += chunk
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  const raw = Buffer.concat(chunks)
+  if (request.url === '/postMessage') {
+    const answer = weather(raw)
+    console.log('POST /postMessage', answer.length)
+    return response.writeHead(200, { 'Content-Type': 'application/octet-stream' }).end(answer)
+  }
+  const text = raw.toString()
   let result
   try {
     result = handle(request.url, text ? JSON.parse(text) : {}, request.headers.authorization?.replace('Session ', ''))
