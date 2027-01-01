@@ -21,7 +21,7 @@ struct BlindsView: View {
                                 .card()
                             copyLog
                         }
-                        .padding()
+                        .pageMargins()
                     }
                     .scrollBounceBehavior(.basedOnSize)
                 } else if model.isLoading {

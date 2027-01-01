@@ -6,14 +6,20 @@ protocol TimelineDrawing {
     var unit: String { get }
     /// What the vertical axis names, and where.
     func ticks(_ range: ClosedRange<Double>) -> [TimelineTickMark]
-    /// Labels for a second axis, evenly spread from bottom to top.
+    /// Labels for a second axis, evenly spread from bottom to top, and their unit.
     var trailingLabels: [String] { get }
+    var trailingUnit: String { get }
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot)
 }
 
 struct TimelineTickMark {
     let position: Double
     let value: Double
+}
+
+extension TimelineDrawing {
+    var trailingLabels: [String] { [] }
+    var trailingUnit: String { "" }
 }
 
 /// One with an even axis.
@@ -45,10 +51,12 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
     /// Which of the timeline's axes it uses, if several charts share the timeline.
     var lane = 0
     var height: CGFloat = 240
+    /// Room for a second axis. The same at every zoom level, because the chart would jump otherwise.
+    var right: CGFloat = 10
     /// Runs for every frame.
     let drawing: (Viewport, ClosedRange<Double>) -> Drawing
 
-    private let left: CGFloat = 38, right: CGFloat = 36, above: CGFloat = 18, below: CGFloat = 22
+    private let left: CGFloat = 32, above: CGFloat = 18, below: CGFloat = 22
 
     var body: some View {
         // Read here, because what the canvas reads while drawing isn't observed.
@@ -58,7 +66,7 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
             let area = CGRect(x: left, y: above, width: size.width - left - right, height: size.height - above - below)
             let plot = TimelinePlot(area: area, viewport: viewport, range: range)
             drawValueAxis(context, plot, drawing)
-            drawTimeAxis(context, plot)
+            drawTimeAxis(context, plot, end: size.width)
             context.clip(to: Path(area))
             drawing.draw(context, plot)
         }
@@ -68,6 +76,8 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
             }
         }
         .frame(height: height)
+        // Up to the card's edges.
+        .padding(.horizontal, -CardLayout.padding)
     }
 
     private func label(_ text: String, strong: Bool = false) -> Text {
@@ -76,22 +86,23 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
 
     private func drawValueAxis(_ context: GraphicsContext, _ plot: TimelinePlot, _ drawing: Drawing) {
         let area = plot.area
-        context.draw(label(drawing.unit), at: CGPoint(x: area.minX - 6, y: 0), anchor: .topTrailing)
+        context.draw(label(drawing.unit), at: CGPoint(x: 6, y: 0), anchor: .topLeading)
         for tick in drawing.ticks(plot.range) {
             let y = plot.y(tick.position)
             var line = Path()
             line.move(to: CGPoint(x: area.minX, y: y))
             line.addLine(to: CGPoint(x: area.maxX, y: y))
             context.stroke(line, with: .color(.primary.opacity(0.12)), lineWidth: 0.5)
-            context.draw(label(tick.value.formatted(.number.notation(tick.value < 10_000 ? .automatic : .compactName).precision(.fractionLength(0...2)))), at: CGPoint(x: area.minX - 6, y: y), anchor: .trailing)
+            context.draw(label(tick.value.formatted(.number.notation(tick.value < 10_000 ? .automatic : .compactName).precision(.fractionLength(0...2)))), at: CGPoint(x: area.minX - 4, y: y), anchor: .trailing)
         }
+        context.draw(label(drawing.trailingUnit), at: CGPoint(x: area.maxX + 4, y: 0), anchor: .topLeading)
         for (index, text) in drawing.trailingLabels.enumerated() {
             let y = area.maxY - area.height * Double(index) / Double(drawing.trailingLabels.count - 1)
-            context.draw(label(text), at: CGPoint(x: area.maxX + 5, y: y), anchor: .leading)
+            context.draw(label(text), at: CGPoint(x: area.maxX + 4, y: y), anchor: .leading)
         }
     }
 
-    private func drawTimeAxis(_ context: GraphicsContext, _ plot: TimelinePlot) {
+    private func drawTimeAxis(_ context: GraphicsContext, _ plot: TimelinePlot, end: CGFloat) {
         let area = plot.area
         let ticks = TimelineTick.ticks(for: plot.viewport)
         var taken: [ClosedRange<CGFloat>] = []
@@ -105,7 +116,7 @@ struct TimelineChart<Drawing: TimelineDrawing>: View {
             let text = context.resolve(label(tick.label, strong: tick.isMajor))
             let width = text.measure(in: CGSize(width: 200, height: 20)).width
             // Beside its line. A label that no longer fits would run into the margin.
-            guard x + width <= area.maxX + 30, !taken.contains(where: { $0.overlaps(x...x + width + 4) }) else { continue }
+            guard x + width + 4 <= end, !taken.contains(where: { $0.overlaps(x...x + width + 4) }) else { continue }
             if tick.isMajor { taken.append(x...x + width + 4) }
             context.draw(text, at: CGPoint(x: x + 2, y: area.maxY + 6), anchor: .topLeading)
         }
@@ -122,7 +133,8 @@ struct EnergyDrawing: SteppedDrawing {
     let selection: Double?
 
     var unit: String { detail.isPower ? "kW" : "kWh" }
-    var trailingLabels: [String] { detail.isPower ? ["0 %", "25 %", "50 %", "75 %", "100 %"] : [] }
+    var trailingLabels: [String] { detail.isPower ? ["0", "25", "50", "75", "100"] : [] }
+    var trailingUnit: String { detail.isPower ? "%" : "" }
 
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
         if detail.isPower { drawPower(context, plot) } else { drawBars(context, plot) }

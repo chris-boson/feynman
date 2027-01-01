@@ -186,6 +186,7 @@ struct BatteryCard: View {
             .chartXScale(range: .plotDimension(endPadding: 36))
             .chartYAxisLabel("kWh")
             .frame(height: 150)
+            .widerInCard()
             .accessibilityLabel("Battery capacity since \(first)")
             Text("Each dot is one time from full to nearly empty, scaled to 100 %. The line is the middle of five. The dashed part before \(first) isn't measured: it assumes 2.56 kWh a module, the third one since October 2023, and even ageing.")
                 .font(.caption).foregroundStyle(.secondary)

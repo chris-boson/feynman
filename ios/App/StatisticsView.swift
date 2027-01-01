@@ -294,7 +294,7 @@ private struct EnergyChart: View {
                 ChartLegend(items: powerItems(nil)).hidden()
                 ChartLegend(items: detail.isPower ? powerItems(selected) : barItems(selected))
             }
-            TimelineChart(model: model) { viewport, range in
+            TimelineChart(model: model, right: 24) { viewport, range in
                 EnergyDrawing(
                     detail: Detail(span: viewport.span), viewport: viewport, step: ChartScale.fitting(range.upperBound * 0.999).step,
                     flows: energy.history.flows, fine: energy.history.fine, subject: energy.subject,
@@ -413,6 +413,7 @@ private struct TypicalDayView: View {
             .chartYAxis { AxisMarks(values: .automatic(desiredCount: 4)) }
             .chartYAxisLabel("kW")
             .frame(height: 160)
+            .widerInCard()
         }
     }
 

@@ -112,7 +112,6 @@ private struct AirDrawing: TimelineDrawing {
     let selection: Double?
 
     var unit: String { metric.unit }
-    var trailingLabels: [String] { [] }
 
     func ticks(_ range: ClosedRange<Double>) -> [TimelineTickMark] {
         metric.ticks(range).map { TimelineTickMark(position: metric.position($0), value: $0) }
