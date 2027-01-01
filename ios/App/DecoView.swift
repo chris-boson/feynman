@@ -139,6 +139,8 @@ private struct Speeds: View {
             speed(up, "arrow.up", "up", .orange)
         }
         .font(.subheadline).monospacedDigit()
+        // A long name gives way, not the numbers.
+        .lineLimit(1).fixedSize()
         // An idle device should step back behind the busy ones.
         .foregroundStyle(down + up > 0 ? .primary : .tertiary)
     }
