@@ -90,8 +90,7 @@ final class TimelineModel {
     // MARK: Shortcuts
 
     func show(_ span: StatisticsSpan) {
-        let now = Date.now.timeIntervalSince1970
-        let anchor = selectionInView ?? ((viewport.start...viewport.end).contains(now) ? now : viewport.middle)
+        let anchor = selectionInView ?? destination.latest(now: Date.now.timeIntervalSince1970)
         glide(to: StatisticsPeriod(span, around: LocalDay(seconds: anchor), available: content.available))
     }
 
