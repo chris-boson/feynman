@@ -17,11 +17,14 @@ final class TimelineModel {
     /// The period that the picker marks; nil after a pinch.
     private(set) var span: StatisticsSpan?
     var selection: Double?
+    /// Counts how often it came to rest after someone moved it.
+    private(set) var arrivals = 0
 
     @ObservationIgnored let content: any TimelineContent
     @ObservationIgnored private let clock = FrameClock()
     @ObservationIgnored private var motion = Motion.none
     @ObservationIgnored private var isTouched = false
+    @ObservationIgnored private var wasMoved = false
     @ObservationIgnored private var sinceShown = 0.0
     @ObservationIgnored private var unit = ""
     @ObservationIgnored private var today = LocalDay(.now)
@@ -67,12 +70,14 @@ final class TimelineModel {
 
     func drag(by seconds: Double) {
         viewport = viewport.moved(by: seconds, in: limits)
+        wasMoved = true
         changed()
     }
 
     func zoom(by factor: Double, keeping time: Double, at share: Double) {
         if abs(factor - 1) > 0.001 { span = nil }
         viewport = viewport.zoomed(to: viewport.span / factor, keeping: time, at: share, in: limits)
+        wasMoved = true
         changed()
     }
 
@@ -121,6 +126,7 @@ final class TimelineModel {
 
     private func glide(to target: Viewport) {
         selection = nil
+        wasMoved = true
         if UIAccessibility.isReduceMotionEnabled {
             viewport = target
             motion = .none
@@ -128,6 +134,20 @@ final class TimelineModel {
             motion = .gliding(from: viewport, to: target, elapsed: 0)
         }
         clock.start()
+    }
+
+    /// Shows what another timeline shows, even if there are no values for it here.
+    func follow(_ target: Viewport, _ span: StatisticsSpan?) {
+        guard target != settled else { return }
+        // "All" means something else here.
+        self.span = span == .all ? nil : span
+        selection = nil
+        motion = .none
+        wasMoved = false
+        viewport = target
+        shown = target
+        settled = target
+        changed()
     }
 
     // MARK: Data
@@ -186,6 +206,10 @@ final class TimelineModel {
             shown = viewport
             settled = viewport
             sinceShown = 0
+            if wasMoved {
+                wasMoved = false
+                arrivals += 1
+            }
             return false
         }
         if sinceShown > 0.1 {

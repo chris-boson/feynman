@@ -30,7 +30,9 @@ final class EnergyTests: XCTestCase {
     }
 
     func testFormats() {
-        XCTAssertEqual(Format.power(-1330), "1.3 kW")
+        XCTAssertEqual(Format.power(-1334), "1.33 kW")
+        XCTAssertEqual(Format.power(8400), "8.40 kW")
+        XCTAssertEqual(Format.power(8430, decimals: 1), "8.4 kW")
         XCTAssertEqual(Format.power(640.4), "640 W")
         XCTAssertEqual(Format.power(nil), "–")
         XCTAssertEqual(Format.percent(77.6), "78 %")
