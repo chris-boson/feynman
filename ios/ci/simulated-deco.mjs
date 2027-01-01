@@ -122,5 +122,7 @@ createServer({ key: readFileSync(key), cert: readFileSync(cert) }, async (reques
     console.log('FAILED', form, error.message)
     status = 500
   }
+  // Real ones take their time.
+  if (form === 'client_list') await new Promise((done) => setTimeout(done, 1500))
   response.writeHead(status, { 'Content-Type': 'text/plain' }).end(result ? JSON.stringify(result) : '')
 }).listen(PORT, () => console.log(`A simulated Deco at https://127.0.0.1:${PORT}`))

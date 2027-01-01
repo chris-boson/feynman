@@ -39,9 +39,8 @@ SIMCTL_CHILD_FEYNMAN_AWAIR_CLOUD=1 SIMCTL_CHILD_FEYNMAN_SHOW_AIR=week xcrun simc
 grep -q 'air-data/latest 200' build/shots/devices.log
 SIMCTL_CHILD_FEYNMAN_SHOW_HEATING=1 SIMCTL_CHILD_FEYNMAN_ROD_VALUES=1 SIMCTL_CHILD_FEYNMAN_VIESSMANN=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot heating
 SIMCTL_CHILD_FEYNMAN_SCROLL=1 SIMCTL_CHILD_FEYNMAN_SHOW_HEATING=1 SIMCTL_CHILD_FEYNMAN_ROD_VALUES=1 SIMCTL_CHILD_FEYNMAN_VIESSMANN=1 xcrun simctl launch --terminate-running-process "$phone" "$id"; shot heating-years
-SIMCTL_CHILD_FEYNMAN_SHOW_NETWORK=1 SIMCTL_CHILD_FEYNMAN_INTERNET_HOST="$address:8099" SIMCTL_CHILD_FEYNMAN_ROUTER_HOST="$address:8098" SIMCTL_CHILD_FEYNMAN_ROUTER_PASSWORD=$FEYNMAN_PASSWORD xcrun simctl launch --terminate-running-process "$phone" "$id"; shot network
+SIMCTL_CHILD_FEYNMAN_SHOW_NETWORK=1 SIMCTL_CHILD_FEYNMAN_INTERNET_HOST="$address:8099" SIMCTL_CHILD_FEYNMAN_ROUTER_HOST="$address:8098" SIMCTL_CHILD_FEYNMAN_ROUTER_PASSWORD=$FEYNMAN_PASSWORD SIMCTL_CHILD_FEYNMAN_DECO_HOST="$address:8097" SIMCTL_CHILD_FEYNMAN_DECO_PASSWORD=$FEYNMAN_PASSWORD xcrun simctl launch --terminate-running-process "$phone" "$id"; shot network
 grep -q 'signed out' build/shots/router.log
-SIMCTL_CHILD_FEYNMAN_SHOW_NETWORK=1 SIMCTL_CHILD_FEYNMAN_SHOW_CLIENTS=1 SIMCTL_CHILD_FEYNMAN_INTERNET_HOST="$address:8099" SIMCTL_CHILD_FEYNMAN_DECO_HOST="$address:8097" SIMCTL_CHILD_FEYNMAN_DECO_PASSWORD=$FEYNMAN_PASSWORD xcrun simctl launch --terminate-running-process "$phone" "$id"; shot clients
 grep -q 'signed in' build/shots/deco.log
 if grep -E 'REFUSED|FAILED' build/shots/deco.log; then exit 1; fi
 xcrun simctl ui "$phone" appearance dark
