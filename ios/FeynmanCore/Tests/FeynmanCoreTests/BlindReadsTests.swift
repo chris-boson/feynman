@@ -19,6 +19,17 @@ final class BlindReadsTests: XCTestCase {
         XCTAssertEqual(reads.next(of: ids, at: after(2)), 1)
     }
 
+    func testOneThatNeverAnsweredComesLastAfterARestart() {
+        var reads = BlindReads(answered: [1: .distantPast, 2: after(-3600), 3: after(-7200)])
+        XCTAssertEqual(reads.next(of: ids, at: start), 3)
+        reads.answered(3, at: start)
+        XCTAssertEqual(reads.next(of: ids, at: start), 2)
+        reads.answered(2, at: start)
+        XCTAssertEqual(reads.next(of: ids, at: start), 1)
+        reads.missed(1, at: start)
+        XCTAssertEqual(reads.next(of: ids, at: after(2)), 1)
+    }
+
     func testPausesGrowSoThatTheRadioStaysFree() {
         var reads = BlindReads()
         var now = start
