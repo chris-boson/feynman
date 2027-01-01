@@ -7,6 +7,8 @@ public struct RouterReport: Codable, Equatable, Sendable {
         public let names: [String]
         public let received: Double
         public let sent: Double
+        /// Stays the same between readings. It is the hardware address, so it must not leave the phone.
+        public let key: String
         public let id: Int
 
         public var total: Double { received + sent }
@@ -154,11 +156,11 @@ extension RouterReport {
             else { return nil }
             var seen = Set<String>()
             let names = (names[key(entry["macAddress"])] ?? []).filter { seen.insert($0).inserted }.sorted()
-            return Device(names: names, received: received, sent: sent, id: 0)
+            return Device(names: names, received: received, sent: sent, key: key(entry["macAddress"]), id: 0)
         }
         guard !counted.isEmpty else { return nil }
         return counted.sorted { $0.total > $1.total }.enumerated().map {
-            Device(names: $1.names, received: $1.received, sent: $1.sent, id: $0)
+            Device(names: $1.names, received: $1.received, sent: $1.sent, key: $1.key, id: $0)
         }
     }
 }

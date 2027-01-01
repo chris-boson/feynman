@@ -11,10 +11,16 @@ final class RouterModel {
     private(set) var isReading = false
     private(set) var hasPassword = false
 
+    private(set) var log: UsageLog?
+
     @ObservationIgnored private let store = SharedStore.shared
     @ObservationIgnored private var triedAt = Date.distantPast
 
+    private static let logFile = URL.applicationSupportDirectory.appending(path: "data-use.json")
+
     init() {
+        // One that can't be read stays nil, so that it isn't overwritten.
+        if let saved = try? UsageLog.load(Self.logFile) ?? UsageLog() { log = saved }
         reading = store.lastRouter
         hasPassword = !store.routerPassword.isEmpty
     }
@@ -46,6 +52,7 @@ final class RouterModel {
             let reading = Reading(state: report, at: .now)
             self.reading = reading
             store.lastRouter = reading
+            if log?.add(report, at: reading.at) == true { try? log?.save(Self.logFile) }
             error = nil
         } catch is CancellationError {
             triedAt = .distantPast

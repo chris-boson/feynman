@@ -32,6 +32,7 @@ struct RouterSection: View {
         }
         .card()
         if let report = model.reading?.state { usage(report) }
+        if let log = model.log, !log.rows.isEmpty { UsageHistoryView(log: log) }
     }
 
     @ViewBuilder private func mobile(_ report: RouterReport) -> some View {

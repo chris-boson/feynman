@@ -31,6 +31,13 @@ const objects = {
   ],
 }
 
+// So that a second visit finds more data used.
+function use() {
+  objects.WAN_LTE_INTF_CFG[0].totalStatistics = `${parseInt(objects.WAN_LTE_INTF_CFG[0].totalStatistics) + 900000000}.0000`
+  objects.STAT_ENTRY[0].totalBytesRx += 700000000
+  objects.STAT_ENTRY[1].totalBytesRx += 150000000
+}
+
 function readSign(hex) {
   let text = ''
   for (let at = 0; at < hex.length; at += nn.length) {
@@ -60,6 +67,7 @@ function login(query) {
   if (visitor) console.log('THREW SOMEONE OUT')
   visitor = session
   console.log('signed in')
+  use()
   return '$.ret=0;'
 }
 
