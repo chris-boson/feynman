@@ -67,7 +67,7 @@ struct FlowView: View {
     }
 
     private func carDetail(_ car: CarModel) -> String {
-        if let sending = car.sending { return "sending \(sending) %" }
+        if car.sending != nil { return "sending…" }
         if car.error != nil { return "needs a look" }
         return car.reading?.state.batteryPercent.map { "battery \(Format.percent($0))" } ?? "details"
     }

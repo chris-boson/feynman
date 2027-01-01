@@ -6,11 +6,33 @@ struct CarView: View {
     let model: CarModel
     /// What the owner has picked but not sent.
     @State private var picked: Int?
-    @State private var confirms = false
+    /// What waits for the owner's yes.
+    @State private var asked: CarCommand?
 
     var body: some View {
+        VStack(spacing: 16) {
+            battery
+            if let car = model.reading?.state {
+                CarClimate(car: car, sending: model.sending) { asked = $0 }
+                CarActions(car: car, sending: model.sending) { asked = $0 }
+                CarDetails(car: car)
+            }
+        }
+        .confirmationDialog(
+            asked?.question ?? "", isPresented: Binding { asked != nil } set: { if !$0 { asked = nil } }, titleVisibility: .visible, presenting: asked
+        ) { command in
+            Button(command.confirmation) {
+                if case .target = command { picked = nil }
+                Task { await model.send(command) }
+            }
+        } message: { command in
+            Text(command.warning)
+        }
+    }
+
+    private var battery: some View {
         let car = model.reading?.state
-        VStack(alignment: .leading, spacing: 14) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("Taycan", systemImage: "car.fill").font(.headline)
                 Spacer()
@@ -44,27 +66,19 @@ struct CarView: View {
 
     @ViewBuilder
     private func targetControl(_ target: Int) -> some View {
-        let shown = picked ?? model.sending ?? target
+        let shown = picked ?? model.sending?.target ?? target
         Stepper(value: Binding(get: { shown }, set: { picked = $0 == target ? nil : $0 }), in: PorscheClient.targets, step: 5) {
             Text("Charge to \(shown) %").monospacedDigit()
         }
         .disabled(model.sending != nil)
         // It keeps its place, so that the page below doesn't jump.
         Button {
-            confirms = true
+            asked = .target(shown)
         } label: {
-            Text(model.sending != nil ? "Sending to the car…" : picked == nil ? "Target in the car: \(target) %" : "Change from \(target) % to \(shown) %")
+            Text(model.sending?.target != nil ? "Sending to the car…" : picked == nil ? "Target in the car: \(target) %" : "Change from \(target) % to \(shown) %")
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.bordered).disabled(picked == nil || model.sending != nil)
-        .confirmationDialog("Change the charging target to \(shown) %?", isPresented: $confirms, titleVisibility: .visible) {
-            Button("Change to \(shown) %") {
-                picked = nil
-                Task { await model.setTarget(shown) }
-            }
-        } message: {
-            Text("This wakes the car. If it is plugged in, it may start or stop charging.")
-        }
     }
 }
 
