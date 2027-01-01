@@ -8,25 +8,35 @@ struct TimelineNavigation: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            Picker("Period", selection: Binding { model.span } set: { if let span = $0 { model.show(span) } }) {
-                ForEach(StatisticsSpan.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
+            HStack(spacing: 10) {
+                periods
+                TimelineLock(model: model)
             }
-            .pickerStyle(.segmented)
             steps
         }
     }
 
+    private var periods: some View {
+        Picker("Period", selection: Binding { model.span } set: { if let span = $0 { model.show(span) } }) {
+            ForEach(StatisticsSpan.allCases, id: \.self) { Text($0.name).tag(Optional($0)) }
+        }
+        .pickerStyle(.segmented)
+    }
+
     private var steps: some View {
-        HStack {
+        HStack(spacing: 4) {
             step(-1, "Earlier", "chevron.left")
-            Spacer()
+            Spacer(minLength: 0)
             Button { picksDate = true } label: {
                 Text(title).font(.headline).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
             }
             .buttonStyle(.plain)
             .popover(isPresented: $picksDate) { datePicker }
-            Spacer()
+            Spacer(minLength: 0)
             step(1, "Later", "chevron.right")
+            Button("Today") { model.show(.day, around: LocalDay(.now)) }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small).fixedSize()
+                .disabled(model.settled == Viewport(LocalDay(.now)...LocalDay(.now)))
         }
     }
 
