@@ -38,7 +38,7 @@ public struct RouterClient: Sendable {
     private func read(_ visit: Visit, _ known: [String: String]) async throws -> RouterReport {
         var answers: [RouterAnswers?] = []
         var problem = DeviceError.unexpectedResponse
-        for questions in [RouterQuestion.mobile, RouterQuestion.model, RouterQuestion.hosts, RouterQuestion.traffic] {
+        for questions in [RouterQuestion.mobile, RouterQuestion.model, RouterQuestion.hosts, RouterQuestion.traffic, RouterQuestion.counting] {
             do {
                 answers.append(try await visit.ask(questions))
             } catch let error as DeviceError where error != .unreachable {
@@ -48,7 +48,7 @@ public struct RouterClient: Sendable {
             }
         }
         guard answers.contains(where: { $0 != nil }) else { throw RouterError.failed(.answers, problem) }
-        return RouterReport(model: answers[1], mobile: answers[0], hosts: answers[2], traffic: answers[3], known: known)
+        return RouterReport(model: answers[1], mobile: answers[0], hosts: answers[2], traffic: answers[3], counting: answers[4], known: known)
     }
 
     private func step<Value>(_ step: RouterError.Step, _ work: () async throws -> Value) async throws -> Value {

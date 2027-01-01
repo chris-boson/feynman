@@ -87,6 +87,14 @@ final class RouterTests: XCTestCase {
 
     func testSaysWhenItCountsNothingByDevice() {
         XCTAssertNil(report(traffic: "[error]0").devices)
+        func gap(_ traffic: String?, _ counting: String?) -> RouterReport.Gap? {
+            RouterReport(model: nil, mobile: nil, hosts: nil, traffic: traffic.map(RouterAnswers.init), counting: counting.map(RouterAnswers.init), known: [:]).gap
+        }
+        XCTAssertEqual(gap("[error]0", "[0,0,0,0,0,0]0\nenable=0\n[error]0"), .switchedOff)
+        XCTAssertEqual(gap("[error]0", "[0,0,0,0,0,0]0\nenable=1\n[error]0"), .empty)
+        XCTAssertEqual(gap("[error]0", nil), .empty)
+        XCTAssertEqual(gap(nil, nil), .unanswered)
+        XCTAssertNil(report(traffic: "[1,0,0,0,0,0]0\nmacAddress=00:00:5E:00:53:01\ntotalBytesRx=1000\ntotalBytesTx=0\n[error]0").gap)
         let low = report(traffic: "[1,0,0,0,0,0]0\nmacAddress=00:00:5E:00:53:01\ntotalBytesRx=1000\ntotalBytesTx=0\n[error]0")
         XCTAssertTrue(low.countsTooLittle)
     }
@@ -165,8 +173,8 @@ final class RouterClientTests: XCTestCase {
     func testSaysWhereItFailedAndSignsOut() async {
         let (fake, client) = router()
         await assertFails(client, .failed(.answers, .http(403)))
-        // Four questions and the sign-out.
-        XCTAssertEqual(fake.count("/cgi_gdpr"), 5)
+        // Five questions and the sign-out.
+        XCTAssertEqual(fake.count("/cgi_gdpr"), 6)
         XCTAssertEqual(fake.requests.last?.value(forHTTPHeaderField: "TokenID"), "abc")
         XCTAssertFalse(fake.requests.contains { $0.url!.absoluteString.contains("admin") })
     }

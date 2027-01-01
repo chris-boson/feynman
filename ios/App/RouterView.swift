@@ -69,11 +69,20 @@ struct RouterSection: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             } else {
-                Text("The router doesn't report this. It may have to be switched on in the router's own settings, if it offers it.")
+                Text(Self.explanation(report.gap))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
         }
         .card()
+    }
+
+    private static func explanation(_ gap: RouterReport.Gap?) -> String {
+        switch gap {
+        case .switchedOff: "Counting by device is switched off in the router. You can switch it on in the router's own settings, and the app shows it from then on."
+        case .empty: "The app asked the router, but its list of devices is empty. It may have to be switched on in the router's own settings, if it offers it."
+        case .unanswered: "This router doesn't answer the question how much each device uses."
+        case nil: "The router doesn't report this."
+        }
     }
 
     private func row(_ name: String, _ value: String, note: String = "") -> some View {
