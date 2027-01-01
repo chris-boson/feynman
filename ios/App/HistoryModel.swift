@@ -125,7 +125,7 @@ final class HistoryModel {
 
     /// The inverter counts the heating rod as a part of the house.
     func use(_ rod: RodHistory) async {
-        guard rod != self.rod else { return }
+        guard !rod.hasSameValues(as: self.rod) else { return }
         self.rod = rod
         await separate()
     }

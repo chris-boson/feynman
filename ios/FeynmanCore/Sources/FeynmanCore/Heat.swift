@@ -5,11 +5,15 @@ public struct HeatBar: Equatable, Sendable {
     /// A litre of heating oil holds about 10 kWh, and an older boiler turns about 85 % of it into usable heat.
     static let wattHoursPerLitre = 10_000 * 0.85
 
+    /// When the clocks go forward.
+    private static let shortestDay = 23 * 3600.0
+
     public let start: Double
     public let end: Double
     /// For the rooms and the hot water. Nil without oil readings.
     public let burnerWh: Double?
     public let rodWh: Double?
+    /// Nil for less than a day, because the estimate doesn't know at what time the sun shone.
     public let panels: PanelHeat.Estimate?
     public var day: LocalDay { LocalDay(seconds: start) }
     public var totalWh: Double { (burnerWh ?? 0) + (rodWh ?? 0) + (panels?.middle ?? 0) }
@@ -19,7 +23,7 @@ public struct HeatBar: Equatable, Sendable {
         self.end = end
         burnerWh = oil.used(from: start, to: end).map { $0 * Self.wattHoursPerLitre }
         rodWh = rod.sum(from: start, to: end).wattHours
-        self.panels = panels.estimate(from: start, to: end)
+        self.panels = end - start >= Self.shortestDay ? panels.estimate(from: start, to: end) : nil
     }
 
     public static func bars(_ detail: Detail, in viewport: Viewport, oil: OilHistory, rod: RodHistory, panels: PanelHeat = PanelHeat()) -> [HeatBar] {

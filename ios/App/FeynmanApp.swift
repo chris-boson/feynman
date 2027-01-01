@@ -86,5 +86,6 @@ struct FeynmanApp: App {
                 if scenePhase == .active { await model.rodHistory.run() }
             }
             .task(id: model.rodHistory.revision) { await model.history.use(model.rodHistory.history) }
+            .task(id: model.history.revision) { await model.rodHistory.use(model.history.flows) }
     }
 }

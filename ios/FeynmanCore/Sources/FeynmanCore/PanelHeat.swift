@@ -30,7 +30,7 @@ public struct PanelHeat: Equatable, Sendable {
     /// So much solar power a day comes from light that is too weak to warm the water.
     private static let threshold = 3000.0
     /// The daily totals before the log lack the inverter's losses.
-    private static let totalsShare = 0.976
+    static let totalsShare = 0.976
 
     /// The beginning of every day, and of the one after the last.
     private var starts: [Double] = []

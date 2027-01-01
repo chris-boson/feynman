@@ -81,8 +81,8 @@ public struct RodHistory: Equatable, Sendable {
     public let weeks: [RodBar]
     public let months: [RodBar]
 
-    public init(_ series: RodSeries = RodSeries()) {
-        let sources = HeatSource.label(series)
+    public init(_ series: RodSeries = RodSeries(), sun: Sunshine = Sunshine()) {
+        let sources = HeatSource.label(series, sun)
         var totals = [Sum()]
         totals.reserveCapacity(series.wattHours.count + 1)
         for index in series.wattHours.indices {
@@ -114,6 +114,9 @@ public struct RodHistory: Equatable, Sendable {
         weeks = bars(.weekOfYear)
         months = bars(.month)
     }
+
+    /// Apart from what heated the water.
+    public func hasSameValues(as other: RodHistory) -> Bool { series == other.series }
 
     public var first: LocalDay? { totals.count > 1 ? LocalDay(seconds: Double(series.first) * RodSeries.length) : nil }
 

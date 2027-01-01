@@ -40,6 +40,18 @@ final class HeatTests: XCTestCase {
         XCTAssertEqual(oil.used(from: day("2026-01-01").start, to: day("2026-01-02").start)!, 0.6, accuracy: 0.001)
     }
 
+    func testEstimatesThePanelsForWholeDaysOnly() {
+        var amounts = EnergyAmounts()
+        amounts.solar = 20_000
+        amounts.houseFromSolar = 20_000
+        let date = day("2026-06-02"), panels = PanelHeat(FlowHistory(totals: [date: amounts]))
+        func heat(_ hours: ClosedRange<Double>) -> PanelHeat.Estimate? {
+            HeatBar(from: date.start + hours.lowerBound * 3600, to: date.start + hours.upperBound * 3600, oil: OilHistory(), rod: RodHistory(), panels: panels).panels
+        }
+        XCTAssertNotNil(heat(0...24))
+        XCTAssertNil(heat(0...6))
+    }
+
     func testAddsTheHeatOfBothSources() {
         let water = water(), oil = OilHistory(readings, water: water)
         let bars = HeatBar.bars(.months, in: Viewport(day("2025-12-01")...day("2026-01-31")), oil: oil, rod: water)

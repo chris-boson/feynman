@@ -182,7 +182,7 @@ struct HeatingTimelineView: View {
             }
             // Too long for half the width.
             legend(.panels, heat.panels.map { "about \(Format.energy($0.middle))" } ?? "–")
-            Text(heat.panels.map { "Solar panels: a rough estimate, probably between \(Format.energy($0.low)) and \(Format.energy($0.high))." } ?? "Solar panels: no estimate without solar power values.")
+            Text(heat.panels.map { "Solar panels: a rough estimate, probably between \(Format.energy($0.low)) and \(Format.energy($0.high))." } ?? "Solar panels: an estimate is only possible for whole days with solar power values.")
                 .font(.caption).monospacedDigit().lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
         }
     }
