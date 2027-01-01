@@ -78,6 +78,8 @@ public actor DecoVisit {
     /// Where the main Deco is, if it is another one.
     public var mainAddress: String? { points.first { $0.isMain }?.address.flatMap { $0.isEmpty || $0 == host ? nil : $0 } }
 
+    public var isSignedIn: Bool { access != nil }
+
     public func signIn(password: String) async throws {
         let read = #"{"operation":"read"}"#
         let (passwordKey, access) = try await step(.key) {

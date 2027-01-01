@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 /// Who is connected to the Decos. Signing in puts the owner out of the Deco app, so it only happens while someone has the
-/// list open, and once each time.
+/// list open, at most once each time, and the app stays signed in for the next time.
 @MainActor @Observable
 final class DecoModel {
     enum Phase: Equatable { case idle, searching, signingIn, reading, live, ended }
@@ -18,6 +18,14 @@ final class DecoModel {
     private(set) var hasPassword: Bool
 
     @ObservationIgnored private let store = SharedStore.shared
+    @ObservationIgnored private var session: Session?
+    @ObservationIgnored private var signingIn: Task<Session, Error>?
+
+    private struct Session {
+        let visit: DecoVisit
+        let host: String
+        let password: String
+    }
 
     private static let pause = 5.0
 
@@ -48,25 +56,48 @@ final class DecoModel {
         guard !password.isEmpty else { return }
         guard !store.decoRefusedPassword else { throw DecoError.wrongPassword(left: nil) }
         phase = .searching
+        if let session, session.password != password || !store.decoHost.isEmpty && store.decoHost != session.host { signOut() }
         // The password must not go to a Deco in someone else's network.
         for _ in 0..<5 where !home.isAtHome { try await Task.sleep(for: .seconds(1)) }
         guard home.isAtHome else { throw DeviceError.unreachable }
+        if let session, await session.visit.isSignedIn {
+            phase = .reading
+            do {
+                try await follow(session.visit, home.hosts)
+            } catch where phase == .reading && !Task.isCancelled {
+                // The Deco ended it since the last time, or has a new address.
+                self.session = nil
+                phase = .searching
+            }
+        }
         guard let host = await findDeco(near: home.hosts.inverter) else {
             try Task.checkCancellation()
             throw NotFound()
         }
 
         phase = .signingIn
-        let visit = DecoVisit(host: host), start = Date.now
-        do {
+        let start = Date.now
+        // On its own, so that closing the list halfway and opening it again still needs only one sign-in.
+        let signingIn = self.signingIn ?? Task {
+            let visit = DecoVisit(host: host)
             try await visit.signIn(password: password)
-            signInTook = -start.timeIntervalSinceNow
-            phase = .reading
-            try await follow(visit, home.hosts)
-        } catch {
-            await signOut(visit)
-            throw error
+            return Session(visit: visit, host: host, password: password)
         }
+        self.signingIn = signingIn
+        let result = await signingIn.result
+        self.signingIn = nil
+        let session = try result.get()
+        self.session = session
+        try Task.checkCancellation()
+        signInTook = -start.timeIntervalSinceNow
+        phase = .reading
+        try await follow(session.visit, home.hosts)
+    }
+
+    func signOut() {
+        guard let visit = session?.visit else { return }
+        session = nil
+        Task { await visit.signOut() }
     }
 
     private func follow(_ visit: DecoVisit, _ hosts: DeviceHosts) async throws {
@@ -95,9 +126,6 @@ final class DecoModel {
     private func show(_ part: DecoReport, _ showsParts: Bool) {
         if showsParts, phase == .reading, !Task.isCancelled { report = part }
     }
-
-    /// On its own, because the list may already be closed.
-    private func signOut(_ visit: DecoVisit) async { await Task { await visit.signOut() }.value }
 
     private func findDeco(near inverter: String) async -> String? {
         if !store.decoHost.isEmpty { return store.decoHost }

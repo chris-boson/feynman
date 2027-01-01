@@ -11,7 +11,7 @@ struct DecoSection: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Connected devices").font(.headline)
             if model.hasPassword {
-                Text("Shows who is connected to your Decos and how much data they use right now. Meanwhile the Deco app is signed out.")
+                Text("Shows who is connected to your Decos and how much data they use right now. That signs you out of the Deco app.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 Button("Show devices", action: open)
             } else {
@@ -49,7 +49,17 @@ struct DecoClientsView: View {
             }
             .navigationTitle("Connected devices")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if model.phase == .live {
+                        Button("Sign out") {
+                            dismiss()
+                            model.signOut()
+                        }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
         }
         // A new visit after a break, because the Deco doesn't wait for the app.
         .task(id: Visit(number: visit, isActive: scenePhase != .background)) {
@@ -84,8 +94,9 @@ struct DecoClientsView: View {
         case .signingIn: progress("Signing in…")
         case .reading: progress("Asking the Decos for their devices…")
         case .live:
-            if let signIn = model.signInTook, let read = model.firstReadTook {
-                Text("Signing in took \(seconds(signIn)), the first list \(seconds(read)).").font(.footnote).foregroundStyle(.secondary)
+            if let read = model.firstReadTook {
+                Text(model.signInTook.map { "Signing in took \(seconds($0)), the first list \(seconds(read))." } ?? "Still signed in, the first list took \(seconds(read)).")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
         case .ended: EmptyView()
         }
