@@ -149,8 +149,9 @@ final class HeatSourceTests: XCTestCase {
 
     func testAHotTankGoesOnWarmingAfterTheBurner() {
         func last(_ water: Double, quartersLater: Int) -> HeatSource? {
-            let burner: [(Double?, Double)] = [(45, 0), (water + 3, 0)]
-            let pause = Array(repeating: (Optional(water), 0.0), count: quartersLater - 1)
+            // The rod shows that the boiler doesn't hold the tank any more.
+            let burner: [(Double?, Double)] = [(45, 0), (58, 0), (40, 3000)]
+            let pause = Array(repeating: (Optional(water), 0.0), count: quartersLater - 2)
             let all = history("2026-06-10T09:00:00Z", burner + pause + [(water + 0.5, 0)])
             return all.water(at: all.days[0].start + 11 * 3600 + Double(quartersLater + 1) * 900)?.source
         }
@@ -158,6 +159,37 @@ final class HeatSourceTests: XCTestCase {
         XCTAssertEqual(last(54.9, quartersLater: 96), .panels)
         XCTAssertEqual(last(55, quartersLater: 192), .unknown)
         XCTAssertEqual(last(55, quartersLater: 193), .panels)
+    }
+
+    func testTheBoilerHoldsTheTanksTemperature() {
+        // Warm, a dip that recovers, level, and then the heating takes the warmth.
+        let water = [22.0, 30, 40, 50, 58, 59, 56, 57.8, 58.9, 59, 59, 59, 58.9, 58.9, 58.9, 58.9, 58.9, 47, 41, 38, 35, 33, 31, 30, 29]
+        let all = sources(history("2026-11-15T05:00:00Z", water.map { ($0, 0) }))
+        XCTAssertEqual(all, [nil] + Array(repeating: .burner, count: 15) + Array(repeating: nil, count: 9))
+    }
+
+    func testAHotTankWithoutTheBurnerIsNotHeld() {
+        let all = sources(history("2026-07-10T18:00:00Z", Array(repeating: (60, 0), count: 8)))
+        XCTAssertEqual(all, Array(repeating: nil, count: 8))
+    }
+
+    func testFillsGapsWhileTheTankIsHot() {
+        let start: [(Double?, Double)] = [(22, 0), (30, 0), (40, 0), (50, 0), (58, 0), (59, 0)]
+        func hours(_ rest: [(Double?, Double)]) -> Double? { history("2026-11-15T01:00:00Z", start + rest).days[0].hours[.burner] }
+        let gap = Array(repeating: (Double?.none, 0.0), count: 8)
+        XCTAssertEqual(hours(gap + [(59, 0)]), 3.5)
+        // It stopped somewhere in between.
+        XCTAssertEqual(hours(gap + [(40, 0)]), 2.25)
+        XCTAssertEqual(hours(Array(repeating: (nil, 0), count: 33) + [(59, 0)]), 1.25)
+    }
+
+    func testFindsTheBurnerBetweenReadingsFarApart() {
+        func hours(_ start: String) -> Double? {
+            history(start, [(25, 0)] + Array(repeating: (Double?.none, 0.0), count: 8) + [(58, 0), (58, 0)]).days[0].hours[.burner]
+        }
+        XCTAssertEqual(hours("2026-11-15T02:00:00Z"), 1.5)
+        // By day it may have been the panels.
+        XCTAssertNil(hours("2026-06-10T09:00:00Z"))
     }
 
     func testKnowsHowHighTheSunIs() {

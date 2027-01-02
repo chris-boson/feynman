@@ -63,9 +63,9 @@ private struct OilSummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 0) {
-                figure("In the tank", Format.litres(history.level))
+                figure("In the tank", about + Format.litres(history.level))
                 Divider()
-                figure("Since July", Format.litres(history.thisYear?.now.litres))
+                figure("Since July", about + Format.litres(history.thisYear?.now.litres))
                 Divider()
                 figure("A year earlier", Format.litres(history.thisYear?.before))
             }
@@ -84,12 +84,19 @@ private struct OilSummary: View {
                 }
                 .buttonStyle(.bordered).controlSize(.small)
             }
+            if let estimate = history.estimate {
+                Text("Includes about \(Format.litres(estimate.litres)) since then, estimated from how long the burner heated the water. Your next reading corrects it."
+                    + (estimate.knownShare < 0.9 ? " For \(Int(((1 - estimate.knownShare) * 100).rounded())) % of that time there are no temperatures, so it may be more." : ""))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if history.level == nil {
                 Text("Enter the level in the tank once with the Add button, and the app keeps track of it.").font(.caption).foregroundStyle(.secondary)
             }
         }
         .card()
     }
+
+    private var about: String { history.estimate == nil ? "" : "~ " }
 
     private func figure(_ name: String, _ value: String) -> some View {
         VStack(spacing: 5) {
