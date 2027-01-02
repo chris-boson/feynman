@@ -127,11 +127,14 @@ struct HeatingTimelineView: View {
     private func header(_ lane: HeatingLane) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(lane.name).font(.subheadline.weight(.semibold))
-            // The graph must not move when a value appears.
-            Text(value(lane) ?? " ").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.6)
+            // The graph must not move when a value appears or shrinks to fit.
+            Text(" ").font(.caption).frame(maxWidth: .infinity).overlay(alignment: .leading) {
+                Text(value(lane) ?? " ").font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            }
             if let origin = origin(lane) {
-                Text(origin).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
+                Text(" \n ").font(.caption2).frame(maxWidth: .infinity).overlay(alignment: .topLeading) {
+                    Text(origin).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(2).minimumScaleFactor(0.8)
+                }
             }
         }
         .padding(.top, lane == .water ? 0 : 8)
@@ -167,10 +170,10 @@ struct HeatingTimelineView: View {
     private var heatSources: some View {
         let heat = HeatBar(from: model.shown.start, to: model.shown.end, oil: oil.history, rod: rod.history, panels: energy.panels)
         let rodBar = rod.history.sum(from: model.shown.start, to: model.shown.end), rodRange = rodBar.estimatedRange
-        let rodEnergy = (isMostlyMeasured(rodBar) ? "" : "about ") + Format.energy(rodBar.allWattHours)
+        let rodEnergy = (isMostlyMeasured(rodBar) ? "" : "~ ") + Format.energy(rodBar.allWattHours)
         return VStack(alignment: .leading, spacing: 8) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
-                legend(.burner, (heat.isBurnerEstimated ? "about " : "") + Format.energy(heat.burnerWh))
+                legend(.burner, (heat.isBurnerEstimated ? "~ " : "") + Format.energy(heat.burnerWh))
                 legend(.rod, rodEnergy)
             }
             // Too long for half the width.
@@ -277,12 +280,14 @@ struct HeatingTimelineView: View {
             guard let bar = selectedTime.flatMap({ content.heatBar(at: $0, in: model.shown) }) else {
                 return "Burner from the oil meter, rod measured. Paler parts are estimated, solar panels always."
             }
-            let burner = bar.burnerWh == nil ? "" : bar.isBurnerEstimated ? "Burner: partly estimated, see oil. " : "Burner: oil meter. "
+            let burner = (bar.burnerWh ?? 0) <= 0 ? "" : bar.estimatedBurnerWh > 0.99 * (bar.burnerWh ?? 0) ? "Burner: estimated, see oil. " : bar.isBurnerEstimated ? "Burner: partly estimated, see oil. " : "Burner: oil meter. "
             let rod = bar.estimatedRodWh > 0.1 * (bar.rodWh ?? 0) ? "Rod: estimated. " : bar.rodWh == nil ? "" : "Rod: measured. "
             return burner + rod + (bar.panels.map { "Panels: from the solar power, \(Format.energy($0.low)) to \(Format.energy($0.high))." } ?? "")
         case .rod:
             guard let bar = selectedTime.flatMap({ content.rodBar(at: $0, in: model.shown) }) else { return "Measured. Paler parts are estimated for times without readings." }
-            if bar.estimatedWattHours > 0.1 * (bar.allWattHours ?? 0) { return "Not measured all the time. The rest is estimated from the water, the weather and the house's electricity." }
+            if bar.estimatedWattHours > 0.1 * (bar.allWattHours ?? 0) {
+                return (bar.wattHours == nil ? "Not measured. Estimated" : "Not measured all the time. The rest is estimated") + " from the water, the weather and the house's electricity."
+            }
             return bar.wattHours == nil ? "No readings." : "Measured."
         case .oil:
             guard let bar = selectedTime.flatMap({ content.oilBar(at: $0, in: model.shown) }) else {
