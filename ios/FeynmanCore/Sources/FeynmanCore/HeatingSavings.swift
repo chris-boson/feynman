@@ -55,12 +55,9 @@ public struct HeatingSavings: Equatable, Sendable {
 
     public init(_ flows: FlowHistory, _ conditions: HeatConditions, oil: OilHistory, water: RodHistory, today: LocalDay = LocalDay(.now)) {
         let presence = Presence(flows), isHome = presence.isHome
-        guard let first = isHome.keys.min(), let last = isHome.keys.max() else {
-            self.init()
-            return
-        }
         var runs: [[Day]] = [[]]
-        for weather in conditions.weather(from: first, to: last) {
+        let weather = isHome.keys.min().flatMap { first in isHome.keys.max().map { conditions.weather(from: first, to: $0) } } ?? []
+        for weather in weather {
             if let weather, let day = Self.day(weather, oil, water, isHome[weather.day]) {
                 runs[runs.count - 1].append(day)
             } else if !runs[runs.count - 1].isEmpty {
