@@ -89,16 +89,31 @@ final class HeatTests: XCTestCase {
         XCTAssertNil(OilHistory(inJanuary, water: water(missing: 200..<800)).estimate)
     }
 
-    func testPartOfADayNeedsSignsOfThePanels() {
+    func testPartOfADayGetsThePanelsHeatBySunshine() {
+        let date = day("2026-06-02")
+        func heat(_ flows: FlowHistory, _ hours: ClosedRange<Double>) -> Double? {
+            HeatBar(from: date.start + hours.lowerBound * 3600, to: date.start + hours.upperBound * 3600, oil: OilHistory(), rod: RodHistory(), panels: PanelHeat(flows)).panels?.middle
+        }
+        let rows = [(10.0, 1000.0), (11, 4000), (12, 6000), (13, 6000), (14, 3000)].flatMap { (hour: Double, watts: Double) -> [LogRow] in
+            (1...12).map { LogRow(time: Date(timeIntervalSince1970: date.start + hour * 3600 + Double($0) * 300), solarW: watts, houseFromSolarW: watts, inverterW: watts, houseW: watts) }
+        }
+        var log = HourlySeries()
+        log.merge(FlowSum.bins(rows, seconds: 3600))
+        let logged = FlowHistory(hours: log)
+        // 20 kWh less the weak light, by what each hour has above a third of the best one: 0, 2, 4, 4 and 1.
+        XCTAssertEqual(heat(logged, 0...24)!, 6800, accuracy: 20)
+        XCTAssertEqual(heat(logged, 10...11)!, 0, accuracy: 1)
+        XCTAssertEqual(heat(logged, 12...13)!, 6800 * 4 / 11, accuracy: 20)
+        XCTAssertEqual(heat(logged, 12...12.5)!, 6800 * 2 / 11, accuracy: 20)
+        XCTAssertEqual(heat(logged, 20...21)!, 0, accuracy: 1)
         var amounts = EnergyAmounts()
         amounts.solar = 20_000
         amounts.houseFromSolar = 20_000
-        let date = day("2026-06-02"), panels = PanelHeat(FlowHistory(totals: [date: amounts]))
-        func heat(_ hours: ClosedRange<Double>) -> PanelHeat.Estimate? {
-            HeatBar(from: date.start + hours.lowerBound * 3600, to: date.start + hours.upperBound * 3600, oil: OilHistory(), rod: RodHistory(), panels: panels).panels
-        }
-        XCTAssertNotNil(heat(0...24))
-        XCTAssertNil(heat(0...6))
+        // Without hours it follows the sun's height.
+        let total = FlowHistory(totals: [date: amounts])
+        XCTAssertEqual(heat(total, 0...6)!, 0, accuracy: 1)
+        XCTAssertGreaterThan(heat(total, 13...14)!, 1.5 * heat(total, 9...10)!)
+        XCTAssertEqual(heat(total, 0...13)! + heat(total, 13...24)!, heat(total, 0...24)!, accuracy: 1)
     }
 
     func testAddsTheHeatOfBothSources() {

@@ -4,13 +4,14 @@ import Foundation
 public struct Sunshine: Equatable, Sendable {
     private static let brightW = 600.0
     // Without hours, as in the years before the log. Agrees with them for about 98 % of the quarter hours.
-    private static let sunnyDayWh = 5000.0
+    private static let sunnyDay = 5
     private static let highDegrees = 10.0
 
     private var firstHour = 0
     /// Nil where the log has a gap.
     private var hours: [Bool?] = []
-    private var days: [LocalDay: Bool] = [:]
+    /// Whole kWh, so that today's sum doesn't change everything every few minutes.
+    private var days: [LocalDay: Int] = [:]
 
     public init() {}
 
@@ -19,7 +20,7 @@ public struct Sunshine: Equatable, Sendable {
         hours = flows.hours.slots.map { $0.hours > 0 ? $0.amounts.solar / $0.hours >= Self.brightW : nil }
         let logStart = flows.totalsEnd ?? -.infinity
         for day in flows.days where day.sum.hours > 0 || day.sum.stacked > 0 {
-            days[day.day] = day.sum.amounts.solar / (day.start < logStart ? PanelHeat.totalsShare : 1) >= Self.sunnyDayWh
+            days[day.day] = Int(day.sum.amounts.solar / (day.start < logStart ? PanelHeat.totalsShare : 1) / 1000)
         }
     }
 
@@ -29,7 +30,15 @@ public struct Sunshine: Equatable, Sendable {
         let known = [hour, hour - 1].compactMap { bright($0) }
         if !known.isEmpty { return known.contains(true) }
         // Where nothing is known about a day, only its darkness counts.
-        return Self.height(at: time) >= Self.highDegrees && days[LocalDay(seconds: time)] ?? true
+        return Self.height(at: time) >= Self.highDegrees && days[LocalDay(seconds: time)].map { $0 >= Self.sunnyDay } ?? true
+    }
+
+    /// The rod hides what the panels do: it warms the water at the sensor anywhere between hardly and 20 °C per kWh.
+    /// So this is the chance, fitted to hours without the rod. On sunny days, 87 % of the stretches right after the rod went on warming, in the dark none.
+    func probablyWarmsThePanels(_ time: Double) -> Bool {
+        guard reached(time), let energy = days[LocalDay(seconds: time)] else { return false }
+        let height = Self.height(at: time) / 10, solar = Double(energy) / 10
+        return 0.55 * height * solar - 0.45 * height - 1.1 * solar > 2.2
     }
 
     private func bright(_ hour: Int) -> Bool? {

@@ -3,6 +3,8 @@ import Foundation
 /// What heated the water. Only the rod is measured; the others show in how the temperature rises.
 public enum HeatSource: Int, CaseIterable, Sendable {
     case burner, rod, panels, unknown
+    /// The rod is measured, the panels beside it are only likely.
+    case rodAndPanels
 
     /// For up to two days after the burner, a hot tank goes on getting slowly warmer, in the dark too.
     private static let hotC = 55.0, burnerLasts = 192
@@ -49,13 +51,28 @@ public enum HeatSource: Int, CaseIterable, Sendable {
                 // Its first quarter hour can be slow.
                 if labels[index - 1] == .panels || labels[index - 1] == .unknown { labels[index - 1] = .burner }
             } else if watts >= 200 {
-                labels[index] = .rod
+                labels[index] = sun.probablyWarmsThePanels(time(series, index)) ? .rodAndPanels : .rod
             } else if rise >= 0.3 {
                 let isAfterBurner = Double(before) >= hotC && lastBurnt.map { index - $0 <= burnerLasts } ?? false
                 labels[index] = !isAfterBurner && sun.reached(time(series, index)) ? .panels : .unknown
             }
         }
+        addPanels(to: &labels, series, sun)
         return labels
+    }
+
+    /// If the panels warmed the water by themselves that day, they probably did beside the rod too, unless the sun was lower then.
+    /// Right after the rod, the water went on warming on 76 % of such days, and on 37 % of the others.
+    private static func addPanels(to labels: inout [HeatSource?], _ series: RodSeries, _ sun: Sunshine) {
+        func day(_ index: Int) -> Int { Int(time(series, index) / 86_400) }
+        var lowest: [Int: Double] = [:]
+        for index in labels.indices.dropFirst() where labels[index] == .panels && labels[index - 1] == .panels {
+            lowest[day(index)] = min(lowest[day(index)] ?? 90, Sunshine.height(at: time(series, index)))
+        }
+        for index in labels.indices where labels[index] == .rod {
+            guard let needed = lowest[day(index)], sun.reached(time(series, index)), Sunshine.height(at: time(series, index)) >= needed else { continue }
+            labels[index] = .rodAndPanels
+        }
     }
 
     private static func isHeld(_ series: RodSeries, _ index: Int, _ rise: Double) -> Bool {

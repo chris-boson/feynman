@@ -269,8 +269,9 @@ struct HeatingTimelineView: View {
 
     private var note: String {
         "What heated the water is estimated from how its temperature changes. Water that stays hot by itself counts as heated by the burner. "
+            + "A line in two colors: the rod ran, and the panels probably helped, because the sun was strong or they warmed the water by themselves that day. "
             + "Burner: rooms and hot water, 10 kWh per litre and 85 % efficiency. Oil follows the burner's hours between two meter readings; paler bars are estimated since the last one. "
-            + "Solar panels: estimated from each day's solar power, so single days are only rough. Temperature and rod: \(origin)"
+            + "Solar panels: estimated from the solar power of each day and hour, so short stretches are only rough. Temperature and rod: \(origin)"
     }
 }
 
@@ -318,6 +319,9 @@ private struct WaterDrawing: SteppedDrawing {
         for source in order {
             guard let path = paths[source] else { continue }
             context.stroke(path, with: .color(source?.color ?? .secondary.opacity(0.6)), style: StrokeStyle(lineWidth: source == nil ? 1.5 : 3, lineCap: .round, lineJoin: .round))
+            if source == .rodAndPanels {
+                context.stroke(path, with: .color(HeatSource.panels.color), style: StrokeStyle(lineWidth: 3, lineJoin: .round, dash: [5, 5]))
+            }
         }
     }
 }
@@ -362,15 +366,22 @@ private extension HeatSource {
         case .rod: "Heating rod"
         case .panels: "Solar panels"
         case .unknown: "Unclear"
+        case .rodAndPanels: "Heating rod and solar panels"
         }
     }
 
-    var inSentence: String { self == .unknown ? "something else" : "the \(name.lowercased())" }
+    var inSentence: String {
+        switch self {
+        case .unknown: "something else"
+        case .rodAndPanels: "the heating rod and probably the solar panels"
+        default: "the \(name.lowercased())"
+        }
+    }
 
     var color: Color {
         switch self {
         case .burner: .oil
-        case .rod: .rod
+        case .rod, .rodAndPanels: .rod
         case .panels: .solarHeat
         case .unknown: .grid
         }

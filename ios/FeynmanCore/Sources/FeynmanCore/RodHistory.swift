@@ -63,7 +63,7 @@ public struct RodHistory: Equatable, Sendable {
     private struct Sum: Equatable, Sendable {
         var wattHours = 0.0, degrees = 0.0
         var measured: Int32 = 0, readings: Int32 = 0, known: Int32 = 0
-        var heated = SIMD4<Int32>()
+        var heated = SIMD8<Int32>()
     }
 
     /// The water at one moment.

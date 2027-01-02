@@ -34,6 +34,11 @@ public struct PanelHeat: Equatable, Sendable {
 
     /// The beginning of every day, and of the one after the last.
     private var starts: [Double] = []
+    /// How much of each day's heat has come after each hour of it, `slots` for each day. The longest day has 25 hours.
+    private var progress: [Float] = []
+    private static let slots = 26
+    /// The share of the day's strongest sun that the panels need. Fits how the water warmed on sunny days without the rod.
+    private static let weakest = 1.0 / 3
     /// Running totals of the heat, and of the days with values.
     private var sums = [Sum()]
 
@@ -49,17 +54,34 @@ public struct PanelHeat: Equatable, Sendable {
                 sum.days += 1
             }
             starts.append(day.start)
+            progress += Self.progress(of: day, flows.hours)
             sums.append(sum)
         }
         starts.append(last.end)
     }
 
-    /// Days that are only partly inside count in proportion. Nil where no solar power is known.
+    /// Parts of a day count by how strong the sun was then. Nil where no solar power is known.
     public func estimate(from start: Double, to end: Double) -> Estimate? {
         let a = total(start), b = total(max(start, end))
         guard b.days > a.days else { return nil }
         let heat = b.heat - a.heat
         return Estimate(low: heat.x, middle: heat.y, high: heat.z)
+    }
+
+    private static func progress(of day: FlowBar, _ log: HourlySeries) -> [Float] {
+        let hours = (0..<slots - 1).map { day.start + Double($0) * 3600 }.filter { $0 < day.end }
+        var sun = hours.map { log[Int(($0 / 3600).rounded(.down))].amounts.solar }
+        // Before the log, a clear sky has to do.
+        if sun.allSatisfy({ $0 <= 0 }) { sun = hours.map { max(0, sin(Sunshine.height(at: $0 + 1800) * .pi / 180)) } }
+        let needed = (sun.max() ?? 0) * weakest
+        let strength = sun.map { max(0, $0 - needed) }, all = strength.reduce(0, +)
+        guard all > 0 else { return (0..<slots).map { Float($0) / Float(slots - 1) } }
+        var sum = 0.0, result: [Float] = [0]
+        for hour in strength {
+            sum += hour
+            result.append(Float(sum / all))
+        }
+        return result + Array(repeating: 1, count: slots - result.count)
     }
 
     /// The panels add less to a tank that the rod has already heated.
@@ -82,7 +104,9 @@ public struct PanelHeat: Equatable, Sendable {
             let middle = (low + high) / 2
             if starts[middle] <= time { low = middle } else { high = middle }
         }
-        let share = (time - starts[low]) / (starts[high] - starts[low]), a = sums[low], b = sums[high]
-        return Sum(heat: a.heat + (b.heat - a.heat) * share, days: a.days + (b.days - a.days) * share)
+        let passed = time - starts[low], share = passed / (starts[high] - starts[low]), a = sums[low], b = sums[high]
+        let hour = min(Self.slots - 2, Int(passed / 3600)), before = Double(progress[low * Self.slots + hour]), after = Double(progress[low * Self.slots + hour + 1])
+        let heated = before + (after - before) * min(1, passed / 3600 - Double(hour))
+        return Sum(heat: a.heat + (b.heat - a.heat) * heated, days: a.days + (b.days - a.days) * share)
     }
 }
