@@ -170,7 +170,7 @@ struct HeatingTimelineView: View {
         let rodEnergy = (isMostlyMeasured(rodBar) ? "" : "about ") + Format.energy(rodBar.allWattHours)
         return VStack(alignment: .leading, spacing: 8) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
-                legend(.burner, Format.energy(heat.burnerWh))
+                legend(.burner, (heat.isBurnerEstimated ? "about " : "") + Format.energy(heat.burnerWh))
                 legend(.rod, rodEnergy)
             }
             // Too long for half the width.
