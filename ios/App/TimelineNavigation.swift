@@ -98,6 +98,7 @@ private extension StatisticsPeriod {
         case .day:
             if first == LocalDay(.now) { return "Today" }
             if first == LocalDay(.now).adding(-1) { return "Yesterday" }
+            if first == LocalDay(.now).adding(1) { return "Tomorrow" }
             return first.text(.dateTime.weekday().day().month().year())
         case .week: return "\(first.text(.dateTime.day().month())) – \(last.text(.dateTime.day().month().year()))"
         case .month: return first.text(.dateTime.month(.wide).year())

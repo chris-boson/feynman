@@ -7,8 +7,14 @@ import Observation
 final class WeatherModel: TimelineContent {
     /// In the order of the charts.
     static let metrics: [WeatherMetric] = [.temperature, .wind, .light, .rain]
+    static let archivedMetrics: [WeatherMetric] = [.temperature, .wind, .rainfall]
+    /// Always the same number, because each has its own axis.
+    static let charts = metrics + [.rainfall]
     private(set) var latest: Reading<WeatherSample>?
     private(set) var levels = AirLevels()
+    /// What the weather models say about the area, up to some days ahead.
+    private(set) var archived = AirLevels()
+    private(set) var archiveError: String?
     private(set) var error: String?
     private(set) var historyError: String?
     private(set) var isLoading = false
@@ -17,6 +23,9 @@ final class WeatherModel: TimelineContent {
     /// Nil for a build that doesn't know the hub's weather access.
     let access: WeatherAccess?
     var isAvailable: Bool { access != nil || levels.first != nil }
+
+    @ObservationIgnored private let archive: WeatherArchive?
+    @ObservationIgnored private let openingArchive: Task<WeatherArchiveHistory?, Never>
 
     /// Reading a year of values would hold up the app's start.
     @ObservationIgnored private let opening: Task<WeatherHistory?, Never>
@@ -30,6 +39,14 @@ final class WeatherModel: TimelineContent {
         let seed = WeatherSeed.bundled()
         access = simulated ?? seed?.access
         let isSimulated = simulated != nil
+        #if DEBUG
+        archive = isSimulated ? DebugLaunch.weatherArchive : seed?.place.map { WeatherArchive(place: $0) }
+        #else
+        archive = seed?.place.map { WeatherArchive(place: $0) }
+        #endif
+        openingArchive = Task.detached(priority: .userInitiated) {
+            try? WeatherArchiveHistory(directory: .applicationSupportDirectory.appending(path: isSimulated ? "weather-archive-simulated" : "weather-archive"))
+        }
         opening = Task.detached(priority: .userInitiated) {
             let directory = URL.applicationSupportDirectory.appending(path: isSimulated ? "weather-simulated" : "weather-values")
             return try? WeatherHistory(directory: directory) { isSimulated ? [] : seed?.samples ?? [] }
@@ -52,6 +69,23 @@ final class WeatherModel: TimelineContent {
                 round += 1
             }
             try? await Task.sleep(for: .seconds(round == 1 ? 5 : 15))
+        }
+    }
+
+    /// Comes from the internet, so it also works away from home.
+    func loadArchive() async {
+        guard let archive, let history = await openingArchive.value, let first = await opening.value?.levels.first else { return }
+        archived = await history.levels
+        revision += 1
+        do {
+            if try await history.update(from: archive, since: first) {
+                archived = await history.levels
+                revision += 1
+            }
+            archiveError = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            archiveError = "No newer values from the weather archive."
         }
     }
 
@@ -90,22 +124,34 @@ final class WeatherModel: TimelineContent {
 
     var available: ClosedRange<LocalDay> {
         let today = LocalDay(.now)
-        return min(levels.first.map { LocalDay(seconds: $0) } ?? today, today)...today
+        let last = archived.end.map { LocalDay(seconds: $0 - 1) } ?? today
+        return min(levels.first.map { LocalDay(seconds: $0) } ?? today, today)...max(today, last)
     }
 
     func prepare(_ viewport: Viewport) {}
 
     func scale(_ viewport: Viewport) -> TimelineScale {
-        TimelineScale(unit: "weather", ranges: Self.metrics.map { metric in
+        TimelineScale(unit: "weather", ranges: Self.charts.map { metric in
+            if metric == .rainfall { return metric.scale(0, archived.rainfall(in: viewport).map(\.millimetres).max() ?? 0) }
             let known = levels.points(metric, in: viewport).filter { $0.mean != nil }
-            return metric.scale(known.map(\.low).min() ?? 0, known.map(\.high).max() ?? 0)
+            let others = Self.archivedMetrics.contains(metric) ? archived.points(metric, in: viewport).compactMap(\.mean) : []
+            return metric.scale((known.map(\.low) + others).min() ?? 0, (known.map(\.high) + others).max() ?? 0)
         })
     }
 
-    /// All of them are measured at the same times.
-    func place(at time: Double, in viewport: Viewport) -> Double? { point(Self.metrics[0], at: time, in: viewport)?.time }
+    /// Both the station's and the archive's values are cut into the same stretches, and only the archive goes past today.
+    func place(at time: Double, in viewport: Viewport) -> Double? {
+        let known = (levels.points(Self.metrics[0], in: viewport) + archived.points(Self.metrics[0], in: viewport)).filter { $0.mean != nil }
+        return known.min { abs($0.time - time) < abs($1.time - time) }?.time
+    }
 
+    /// - Parameter time: a selected place.
     func point(_ metric: WeatherMetric, at time: Double, in viewport: Viewport) -> AirPoint? {
-        levels.points(metric, in: viewport).min { abs($0.time - time) < abs($1.time - time) }
+        levels.points(metric, in: viewport).first { abs($0.time - time) < 1 }
+    }
+
+    func archivedValue(_ metric: WeatherMetric, at time: Double, in viewport: Viewport) -> Double? {
+        if metric == .rainfall { return archived.rainfall(in: viewport).first { abs($0.time - time) < 1 }?.millimetres }
+        return archived.points(metric, in: viewport).first { abs($0.time - time) < 1 }?.mean
     }
 }

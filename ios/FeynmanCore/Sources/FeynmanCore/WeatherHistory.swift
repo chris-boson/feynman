@@ -3,12 +3,15 @@ import Foundation
 /// The values of the weather station, numbered as they are stored.
 public enum WeatherMetric: Int, CaseIterable, Sendable {
     case wind, light, temperature, rain
+    /// In millimetres an hour. The station only knows whether it rains.
+    case rainfall
 
     /// The axis for values between these two. It never zooms in so far that noise looks like a change.
     public func scale(_ low: Double, _ high: Double) -> ClosedRange<Double> {
         switch self {
         case .wind: return 0...ChartScale.fitting(max(high, 4)).top
         case .light: return 0...ChartScale.fitting(max(high, 10)).top
+        case .rainfall: return 0...ChartScale.fitting(max(high, 2)).top
         case .rain: return 0...1
         case .temperature:
             let step = Self.step(low, high), bottom = (low / step).rounded(.down) * step
@@ -19,7 +22,7 @@ public enum WeatherMetric: Int, CaseIterable, Sendable {
     public func ticks(_ range: ClosedRange<Double>) -> [Double] {
         let (low, high) = (range.lowerBound, range.upperBound)
         return switch self {
-        case .wind, .light: ChartScale.ticks(range, step: ChartScale.fitting(high).step)
+        case .wind, .light, .rainfall: ChartScale.ticks(range, step: ChartScale.fitting(high).step)
         case .rain: [0, 1]
         case .temperature: ChartScale.ticks(range, step: Self.step(low, high))
         }
@@ -30,6 +33,13 @@ public enum WeatherMetric: Int, CaseIterable, Sendable {
 
 extension AirLevels {
     public func points(_ metric: WeatherMetric, in viewport: Viewport) -> [AirPoint] { points(at: metric.rawValue, in: viewport) }
+
+    /// Millimetres in each hour close up, and in each day or week from further away.
+    public func rainfall(in viewport: Viewport) -> [(time: Double, length: Double, millimetres: Double)] {
+        let length = Self.step(in: viewport), hours = max(1, length / 3600)
+        return points(.rainfall, in: viewport).compactMap { point in point.mean.map { (point.time, length, $0 * hours) } }
+    }
+    public func totalRainfall(in viewport: Viewport) -> Double? { total(at: WeatherMetric.rainfall.rawValue, in: viewport) }
     /// For rain, the mean is the share of the time.
     public func summary(_ metric: WeatherMetric, in viewport: Viewport) -> Summary? { summary(at: metric.rawValue, in: viewport) { _ in false } }
 }
@@ -86,6 +96,8 @@ public struct WeatherSeed: Decodable, Sendable {
     private let key: [UInt8]
     private let eui: Int?
     private let hours: Hours?
+    /// Where the archive should look.
+    public let place: WeatherArchive.Place?
 
     private struct Hours: Decodable, Sendable {
         let times: [Double]
