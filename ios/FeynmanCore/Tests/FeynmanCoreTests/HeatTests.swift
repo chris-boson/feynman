@@ -94,7 +94,7 @@ final class HeatTests: XCTestCase {
         func heat(_ flows: FlowHistory, _ hours: ClosedRange<Double>) -> Double? {
             HeatBar(from: date.start + hours.lowerBound * 3600, to: date.start + hours.upperBound * 3600, oil: OilHistory(), rod: RodHistory(), panels: PanelHeat(flows)).panels?.middle
         }
-        let rows = [(10.0, 1000.0), (11, 4000), (12, 6000), (13, 6000), (14, 3000)].flatMap { hour, watts in
+        let rows = [(10.0, 1000.0), (11, 4000), (12, 6000), (13, 6000), (14, 3000)].flatMap { (hour: Double, watts: Double) -> [LogRow] in
             (1...12).map { LogRow(time: Date(timeIntervalSince1970: date.start + hour * 3600 + Double($0) * 300), solarW: watts, houseFromSolarW: watts, inverterW: watts, houseW: watts) }
         }
         var log = HourlySeries()
