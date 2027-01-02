@@ -101,7 +101,8 @@ struct TimelineGestures: UIViewRepresentable {
         }
 
         func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool {
-            a.view === self && b.view === self
+            // A short drag would otherwise count as a tap too.
+            a.view === self && b.view === self && !(a is UITapGestureRecognizer) && !(b is UITapGestureRecognizer)
         }
 
         /// The page decides only after it is clear that the finger isn't moving sideways.

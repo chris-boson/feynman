@@ -205,7 +205,8 @@ private final class TapWatcher: NSObject, UIGestureRecognizerDelegate {
         !sequence(first: touch.view as UIResponder?, next: { $0?.next }).contains { $0 is TimelineGestures.TouchView || $0 is UIControl }
     }
 
-    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    /// A short scroll isn't a tap.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { !(other is UIPanGestureRecognizer) }
 }
 
 /// Marks where a swipe must not turn the page.
