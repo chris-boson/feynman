@@ -130,21 +130,42 @@ final class HeatSourceTests: XCTestCase {
         XCTAssertEqual(sources(history("2026-06-10T09:00:00Z", slow, sun: sun([("2026-06-10T07:00:00Z", 620), ("2026-06-10T08:00:00Z", 100), ("2026-06-10T09:00:00Z", 580)]))), [nil, .unknown])
     }
 
+    /// Only that day's total, as in the years before the log.
+    private func sun(_ date: String, solar: Double) -> Sunshine {
+        var amounts = EnergyAmounts()
+        amounts.solar = solar
+        amounts.houseFromSolar = solar
+        // Any log makes the days before it daily totals.
+        var log = HourlySeries()
+        log.merge(FlowSum.bins([LogRow(time: Date(timeIntervalSince1970: day("2025-05-16").start + 300), solarW: 0, houseFromSolarW: 0, inverterW: 0, houseW: 0)], seconds: 3600))
+        return Sunshine(FlowHistory(hours: log, totals: [day(date): amounts]))
+    }
+
     func testWithoutHoursTheSunMustBeHighOnASunnyDay() {
         func sources(_ start: String, solar: Double) -> [HeatSource?] {
-            var amounts = EnergyAmounts()
-            amounts.solar = solar
-            amounts.houseFromSolar = solar
-            // Any log makes the days before it daily totals.
-            var log = HourlySeries()
-            log.merge(FlowSum.bins([LogRow(time: Date(timeIntervalSince1970: day("2025-05-16").start + 300), solarW: 0, houseFromSolarW: 0, inverterW: 0, houseW: 0)], seconds: 3600))
-            let flows = FlowHistory(hours: log, totals: [LocalDay(String(start.prefix(10)))!: amounts])
-            return self.sources(history(start, [(20, 0), (21, 0)], sun: Sunshine(flows)))
+            self.sources(history(start, [(20, 0), (21, 0)], sun: sun(String(start.prefix(10)), solar: solar)))
         }
         XCTAssertEqual(sources("2024-12-20T11:00:00Z", solar: 4900), [nil, .panels])
         XCTAssertEqual(sources("2024-12-20T11:00:00Z", solar: 4800), [nil, .unknown])
         // Still light, but the sun is low.
         XCTAssertEqual(sources("2024-12-20T14:30:00Z", solar: 9000), [nil, .unknown])
+    }
+
+    func testThePanelsProbablyHelpTheRodInStrongSun() {
+        func sources(_ start: String, solar: Double) -> [HeatSource?] {
+            self.sources(history(start, [(40, 0), (44, 2000)], sun: sun(String(start.prefix(10)), solar: solar)))
+        }
+        XCTAssertEqual(sources("2024-06-10T11:00:00Z", solar: 40_000), [nil, .rodAndPanels])
+        XCTAssertEqual(sources("2024-06-10T11:00:00Z", solar: 10_000), [nil, .rod])
+        XCTAssertEqual(sources("2024-06-10T05:30:00Z", solar: 40_000), [nil, .rod])
+        XCTAssertEqual(sources("2024-12-20T11:00:00Z", solar: 15_000), [nil, .rod])
+    }
+
+    func testCountsThePanelsBesideTheRod() {
+        let both = history("2024-06-10T11:00:00Z", [(40, 0), (41, 0), (45, 2000), (49, 2000)], sun: sun("2024-06-10", solar: 40_000)).days[0]
+        XCTAssertEqual(both.hours, [.panels: 0.25, .rodAndPanels: 0.5])
+        XCTAssertEqual(both.panelHours, 0.75)
+        XCTAssertNil(history("2024-06-10T11:00:00Z", [(40, 0), (44, 2000)]).days[0].panelHours)
     }
 
     func testAHotTankGoesOnWarmingAfterTheBurner() {

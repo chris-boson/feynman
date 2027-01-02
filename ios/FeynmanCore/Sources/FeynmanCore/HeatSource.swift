@@ -3,6 +3,8 @@ import Foundation
 /// What heated the water. Only the rod is measured; the others show in how the temperature rises.
 public enum HeatSource: Int, CaseIterable, Sendable {
     case burner, rod, panels, unknown
+    /// The rod is measured, the panels beside it are only likely.
+    case rodAndPanels
 
     /// For up to two days after the burner, a hot tank goes on getting slowly warmer, in the dark too.
     private static let hotC = 55.0, burnerLasts = 192
@@ -49,7 +51,7 @@ public enum HeatSource: Int, CaseIterable, Sendable {
                 // Its first quarter hour can be slow.
                 if labels[index - 1] == .panels || labels[index - 1] == .unknown { labels[index - 1] = .burner }
             } else if watts >= 200 {
-                labels[index] = .rod
+                labels[index] = sun.probablyWarmsThePanels(time(series, index)) ? .rodAndPanels : .rod
             } else if rise >= 0.3 {
                 let isAfterBurner = Double(before) >= hotC && lastBurnt.map { index - $0 <= burnerLasts } ?? false
                 labels[index] = !isAfterBurner && sun.reached(time(series, index)) ? .panels : .unknown

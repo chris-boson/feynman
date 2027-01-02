@@ -27,9 +27,9 @@ public struct HeatBar: Equatable, Sendable {
     }
 
     private static func part(_ start: Double, _ end: Double, _ rod: RodHistory, _ panels: PanelHeat) -> PanelHeat.Estimate? {
-        guard let warmed = rod.sum(from: start, to: end).hours[.panels] else { return nil }
+        guard let warmed = rod.sum(from: start, to: end).panelHours else { return nil }
         let day = LocalDay(seconds: start), from = day.start, to = day.adding(1).start
-        guard let all = rod.sum(from: from, to: to).hours[.panels], let heat = panels.estimate(from: from, to: to) else { return nil }
+        guard let all = rod.sum(from: from, to: to).panelHours, let heat = panels.estimate(from: from, to: to) else { return nil }
         let share = min(1, warmed / all)
         return PanelHeat.Estimate(low: heat.low * share, middle: heat.middle * share, high: heat.high * share)
     }
