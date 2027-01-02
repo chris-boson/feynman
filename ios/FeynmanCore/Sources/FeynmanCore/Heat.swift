@@ -12,7 +12,8 @@ public struct HeatBar: Equatable, Sendable {
     public let rodWh: Double?
     /// While nobody measured the rod.
     public let estimatedRodWh: Double
-    /// Which day it was burnt is only estimated.
+    /// The part of the burner's heat that isn't the oil meter's own number.
+    public let estimatedBurnerWh: Double
     public let isBurnerEstimated: Bool
     public let panels: PanelHeat.Estimate?
     public var day: LocalDay { LocalDay(seconds: start) }
@@ -21,11 +22,13 @@ public struct HeatBar: Equatable, Sendable {
     public init(from start: Double, to end: Double, oil: OilHistory, rod: RodHistory, panels: PanelHeat = PanelHeat()) {
         self.start = start
         self.end = end
-        burnerWh = oil.used(from: start, to: end).map { $0 * Self.wattHoursPerLitre }
+        let bar = oil.bar(from: start, to: end)
+        burnerWh = bar.map { $0.litres * Self.wattHoursPerLitre }
         let sum = rod.sum(from: start, to: end)
         rodWh = sum.wattHours
         estimatedRodWh = sum.estimatedWattHours
-        isBurnerEstimated = oil.isEstimated(from: start, to: end)
+        estimatedBurnerWh = (bar?.estimatedLitres ?? 0) * Self.wattHoursPerLitre
+        isBurnerEstimated = bar?.isEstimated ?? false
         self.panels = panels.estimate(from: start, to: end)
     }
 
