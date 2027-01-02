@@ -17,6 +17,21 @@ enum DebugLaunch {
         environment["FEYNMAN_WEATHER"] == nil ? nil : WeatherAccess(key: (0..<1024).map { UInt8(($0 * 7 + 3) % 256) }, eui: 42)
     }
 
+    /// Stands in for the weather archive, with made-up values.
+    static let weatherArchive = WeatherArchive(place: WeatherArchive.Place(latitude: 0, longitude: 0)) { request in
+        let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func day(_ name: String) -> LocalDay? { items.first { $0.name == name }?.value.flatMap { LocalDay($0) } }
+        let today = LocalDay(.now), first = (day("start_date") ?? today.adding(-1)).start, last = (day("end_date") ?? today.adding(6)).adding(1).start
+        let times = Array(stride(from: first, to: last, by: 3600))
+        func wave(_ time: Double, _ period: Double) -> Double { sin(time / period * 2 * .pi) }
+        let hourly: [String: Any] = [
+            "time": times, "temperature_2m": times.map { 12 - 5 * wave($0, 86400) + 3 * wave($0, 11 * 86400) },
+            "wind_gusts_10m": times.map { 7 + 3 * wave($0, 86400) + 3 * wave($0, 3.3 * 86400) },
+            "precipitation": times.map { max(0, 2 * wave($0, 2.3 * 86400) + wave($0, 9 * 3600) - 1.5) },
+        ]
+        return (try JSONSerialization.data(withJSONObject: ["hourly": hourly]), 200)
+    }
+
     static var showsAir: Bool { environment["FEYNMAN_SHOW_AIR"] != nil }
 
     static var showsNetwork: Bool { environment["FEYNMAN_SHOW_NETWORK"] != nil }

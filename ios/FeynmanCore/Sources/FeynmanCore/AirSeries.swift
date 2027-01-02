@@ -132,10 +132,21 @@ public struct AirLevels: Sendable {
     /// The curve inside the viewport and one step beyond each edge.
     public func points(_ metric: AirMetric, in viewport: Viewport) -> [AirPoint] { points(at: metric.rawValue, in: viewport) }
 
-    func points(at metric: Int, in viewport: Viewport) -> [AirPoint] {
+    /// How many seconds each point stands for.
+    public static func step(in viewport: Viewport) -> Double {
         switch viewport.span / 86400 {
-        case ...4:
-            let step = Double(AirSeries.step)
+        case ...4: Double(AirSeries.step)
+        case ...16: 3600
+        case ...400: 86400
+        default: 7 * 86400
+        }
+    }
+
+    func points(at metric: Int, in viewport: Viewport) -> [AirPoint] { points(at: metric, in: viewport, every: Self.step(in: viewport)) }
+
+    private func points(at metric: Int, in viewport: Viewport, every step: Double) -> [AirPoint] {
+        switch step {
+        case Double(AirSeries.step):
             let low = max(quarters.first, Int((viewport.start / step).rounded(.down)) - 1)
             let high = min(quarters.first + quarters.slots.count, Int((viewport.end / step).rounded(.up)) + 1)
             guard low < high else { return [] }
@@ -143,9 +154,9 @@ public struct AirLevels: Sendable {
                 let value = Double(quarters.slots[slot - quarters.first][metric])
                 return AirPoint(time: (Double(slot) + 0.5) * step, mean: value.isNaN ? nil : value, low: value, high: value)
             }
-        case ...16: return Self.visible(hours, viewport, metric, margin: 3600)
-        case ...400: return Self.visible(days, viewport, metric, margin: 86400)
-        default: return Self.visible(weeks, viewport, metric, margin: 7 * 86400)
+        case 3600: return Self.visible(hours, viewport, metric, margin: step)
+        case 86400: return Self.visible(days, viewport, metric, margin: step)
+        default: return Self.visible(weeks, viewport, metric, margin: step)
         }
     }
 
@@ -155,6 +166,12 @@ public struct AirLevels: Sendable {
 
     public func summary(_ metric: AirMetric, in viewport: Viewport) -> Summary? {
         summary(at: metric.rawValue, in: viewport) { metric.rating($0) == .good }
+    }
+
+    /// The sum over the viewport of a value that is given for each hour.
+    func total(at metric: Int, in viewport: Viewport) -> Double? {
+        let all = points(at: metric, in: viewport, every: Double(AirSeries.step)).filter { $0.time > viewport.start && $0.time < viewport.end }.compactMap(\.mean)
+        return all.isEmpty ? nil : all.reduce(0, +) * Double(AirSeries.step) / 3600
     }
 
     func summary(at metric: Int, in viewport: Viewport, isGood: (Double) -> Bool) -> Summary? {

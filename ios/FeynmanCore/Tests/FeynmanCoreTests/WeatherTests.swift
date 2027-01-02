@@ -115,3 +115,79 @@ final class WeatherTests: XCTestCase {
 
     private final class Asked: @unchecked Sendable { var count = 0 }
 }
+
+final class WeatherArchiveTests: XCTestCase {
+    private func answer(_ times: [Double], _ temperature: [String], _ gusts: [String]) -> String {
+        #"{"hourly":{"time":[\#(times.map { String(Int($0)) }.joined(separator: ","))],"temperature_2m":[\#(temperature.joined(separator: ","))],"wind_gusts_10m":[\#(gusts.joined(separator: ","))],"precipitation":[\#(times.map { _ in "0.5" }.joined(separator: ","))]}}"#
+    }
+
+    private let place = WeatherArchive.Place(latitude: 12.3456, longitude: 7.891, elevation: 499.6)
+
+    func testAsksForARoundedPlace() async throws {
+        let fake = FakeDevice(["/v1/archive": [(200, answer([noon], ["1"], ["2"]))]])
+        _ = try await WeatherArchive(place: place, send: fake.send).past(LocalDay("2026-06-30")!...LocalDay("2026-07-01")!)
+        let url = try XCTUnwrap(fake.requests.first?.url)
+        XCTAssertEqual(url.host, "archive-api.open-meteo.com")
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value) }), [
+            "latitude": "12.35", "longitude": "7.89", "elevation": "500", "start_date": "2026-06-30", "end_date": "2026-07-01",
+            "hourly": "temperature_2m,wind_gusts_10m,precipitation", "wind_speed_unit": "ms", "timeformat": "unixtime",
+        ])
+    }
+
+    func testGustsBelongToTheHourBefore() {
+        let samples = WeatherArchive.quarters([noon, noon + 3600, noon + 7200], temperature: [10, 14, nil], gusts: [1, 8, 9], rainfall: [0, 0.4, nil])
+        XCTAssertEqual(samples.map(\.time), (0..<8).map { noon + Double($0) * 900 })
+        XCTAssertEqual(samples.prefix(4).map { $0.values[WeatherMetric.temperature.rawValue] }, [10.5, 11.5, 12.5, 13.5])
+        XCTAssertEqual(samples.map { $0.values[WeatherMetric.wind.rawValue] }, [8, 8, 8, 8, 9, 9, 9, 9])
+        XCTAssertTrue(samples[4].values[WeatherMetric.temperature.rawValue].isNaN)
+        XCTAssertTrue(samples[0].values[WeatherMetric.light.rawValue].isNaN)
+        XCTAssertEqual(samples[3].values[WeatherMetric.rainfall.rawValue], 0.4)
+        XCTAssertEqual(WeatherArchive.quarters([noon, noon + 3600], temperature: [1, nil], gusts: [1, nil], rainfall: [1, nil]), [])
+    }
+
+    func testAddsUpTheRain() {
+        let midnight = LocalDay("2026-07-01")!.start, times = (0...48).map { midnight + Double($0) * 3600 }
+        var series = AirSeries()
+        series.merge(WeatherArchive.quarters(times, temperature: times.map { _ in nil }, gusts: times.map { _ in nil }, rainfall: times.map { _ in 0.5 }))
+        let levels = AirLevels(series)
+        let close = levels.rainfall(in: Viewport(start: midnight, end: midnight + 86400))
+        XCTAssertEqual(close.first?.millimetres, 0.5)
+        XCTAssertEqual(close.first?.length, 900)
+        let month = levels.rainfall(in: Viewport(LocalDay("2026-07-01")!...LocalDay("2026-07-31")!))
+        XCTAssertEqual(month.map(\.millimetres), [12, 12])
+        XCTAssertEqual(month.first?.length, 86400)
+        XCTAssertEqual(levels.totalRainfall(in: Viewport(LocalDay("2026-07-01")!...LocalDay("2026-07-31")!)), 24)
+    }
+
+    func testAsksOnlyForNewDaysAndDoesNotKeepTheForecast() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "archive-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // From ten days ago until an hour that is still to come.
+        let times = Array(stride(from: noon - 11 * 86400, through: noon + 7200, by: 3600))
+        let fake = FakeDevice([
+            "/v1/archive": [(200, answer(times, times.map { _ in "5" }, times.map { _ in "6" }))],
+            "/v1/forecast": [(200, answer([noon - 3600, noon, noon + 3600, noon + 7200], ["8", "8", "8", "8"], ["9", "9", "9", "9"]))],
+        ])
+        let archive = WeatherArchive(place: place, send: fake.send)
+        let clock: @Sendable () -> Date = { Date(timeIntervalSince1970: noon + 1000) }
+        let history = try WeatherArchiveHistory(directory: directory, now: clock)
+        let isNew = try await history.update(from: archive, since: noon - 10 * 86400)
+        XCTAssertTrue(isNew)
+        let again = try await history.update(from: archive, since: noon - 10 * 86400)
+        XCTAssertFalse(again)
+        let end = await history.levels.end
+        XCTAssertEqual(end, noon + 7200)
+        let levels = await history.levels
+        let around = levels.points(.wind, in: Viewport(start: noon - 5400, end: noon + 7200)).filter { $0.time > noon - 900 && $0.time < noon + 2700 }
+        // The archive comes first, where it has values.
+        XCTAssertEqual(around.map(\.mean), [6, 6, 9, 9])
+
+        let reopened = try WeatherArchiveHistory(directory: directory, now: clock)
+        let kept = await reopened.levels.end
+        XCTAssertEqual(kept, noon + 900)
+        _ = try await reopened.update(from: archive, since: noon - 10 * 86400)
+        func start(_ request: URLRequest) -> String? { URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "start_date" }?.value }
+        XCTAssertEqual(fake.requests.filter { $0.url?.path == "/v1/archive" }.map(start), ["2026-06-20", "2026-06-24"])
+    }
+}
