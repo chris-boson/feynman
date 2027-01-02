@@ -18,7 +18,7 @@ final class HistoryModel {
     private(set) var revision = 0
 
     @ObservationIgnored private let history: EnergyHistory?
-    @ObservationIgnored private var prices: EnergyPrices
+    private(set) var prices: EnergyPrices
     @ObservationIgnored private var pricing = 0
     @ObservationIgnored private var rod = RodHistory()
     @ObservationIgnored private var stored: [LocalDay: EnergyDay] = [:]

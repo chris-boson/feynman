@@ -16,7 +16,7 @@ final class RodModel {
         try? RodStore(directory: .applicationSupportDirectory.appending(path: "rod-values"), measured: RodModel.measured)
     }
     @ObservationIgnored private var shown: RodSeries?
-    @ObservationIgnored private var conditions = HeatConditions()
+    @ObservationIgnored private(set) var conditions = HeatConditions()
     @ObservationIgnored private var labelling = 0
 
     private nonisolated static var measured: [Int: RodSample] {

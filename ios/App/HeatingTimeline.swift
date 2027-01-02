@@ -115,6 +115,7 @@ struct HeatingTimelineView: View {
             }
             .card()
             .sensoryFeedback(.selection, trigger: model.selection)
+            HeatingSavingsCard(oil: oil, rod: rod, energy: energy, model: model)
         }
         .pinsInside()
         .onAppear { model.refresh() }
