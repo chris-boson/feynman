@@ -60,6 +60,7 @@ struct OilEntryView: View {
         guard let value = EnergyPrices.number(litres) else { return nil }
         var typed = entry
         typed.litres = value
+        if isNew, typed.day == LocalDay(.now) { typed.time = Date.now.timeIntervalSince1970 }
         return typed
     }
 

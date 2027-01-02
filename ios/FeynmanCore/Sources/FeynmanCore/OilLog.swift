@@ -16,14 +16,22 @@ public struct OilEntry: Codable, Equatable, Sendable, Identifiable {
     public var kind: Kind
     public var litres: Double
     public var note: String
+    /// Seconds since 1970, if it was entered on the same day. It matters while the burner runs.
+    public var time: Double?
 
-    public init(id: String = UUID().uuidString, day: LocalDay, kind: Kind, litres: Double, note: String = "") {
+    public init(id: String = UUID().uuidString, day: LocalDay, kind: Kind, litres: Double, note: String = "", time: Double? = nil) {
         self.id = id
         self.day = day
         self.kind = kind
         self.litres = litres
         self.note = note
+        self.time = time
     }
+}
+
+extension OilEntry {
+    /// Without a time, the whole day counts as after it.
+    var moment: Double { time.flatMap { LocalDay(seconds: $0) == day ? $0 : nil } ?? day.start }
 }
 
 /// Everything the owner entered. There is no other copy until the backup has it.

@@ -35,6 +35,8 @@ struct HeatLabels {
     private(set) var rodWh: [Float?]
     /// How cold it was, from 0 at 18 °C to 1 at 3 °C. A litre then lasts less long.
     let cold: [Float]
+    /// The sun is high enough to warm the panels.
+    let sunny: [Bool]
     /// Days with hardly any reading.
     private(set) var emptyDays: [Range<Int>] = []
 
@@ -49,6 +51,7 @@ struct HeatLabels {
         self.series = series
         sun = conditions.sun
         quarters = conditions.quarters(series)
+        sunny = quarters.inputs.sun.map { $0 >= 10 }
         cold = quarters.outdoorSlow.map { max(0, 18 - $0) / 15 }
         sources = Array(repeating: nil, count: count)
         burner = Array(repeating: 0, count: count)
