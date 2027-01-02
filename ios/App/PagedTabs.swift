@@ -42,6 +42,7 @@ final class PagedTabsController: UIViewController {
     private var sliding: NSKeyValueObservation?
     private var hosts: [(tab: HomeTab, controller: UIHostingController<AnyView>)] = []
     private lazy var blocker = SwipeBlocker()
+    private lazy var tapWatcher = TapWatcher()
 
     private var current: HomeTab? {
         guard let shown = pager.viewControllers?.first else { return nil }
@@ -75,6 +76,7 @@ final class PagedTabsController: UIViewController {
         ])
         pager.didMove(toParent: self)
         blocker.attach(to: pager)
+        tapWatcher.attach(to: pager.view)
         let scroll = pager.view.subviews.lazy.compactMap { $0 as? UIScrollView }.first
         sliding = scroll?.observe(\.contentOffset) { [weak self] scroll, _ in
             MainActor.assumeIsolated {
@@ -177,6 +179,30 @@ private final class SwipeBlocker: NSObject, UIGestureRecognizerDelegate {
         }
         guard let window = touch.window else { return false }
         return SwipeShield.covers(touch.location(in: window), in: window)
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+}
+
+/// Lets go of a timeline's selection when someone taps beside it.
+@MainActor
+private final class TapWatcher: NSObject, UIGestureRecognizerDelegate {
+    private let tap = UITapGestureRecognizer()
+
+    func attach(to view: UIView) {
+        // It only watches. What is beneath still gets the tap.
+        tap.cancelsTouchesInView = false
+        tap.delaysTouchesEnded = false
+        tap.delegate = self
+        tap.addTarget(self, action: #selector(tapped))
+        view.addGestureRecognizer(tap)
+    }
+
+    @objc private func tapped() { TimelineModel.tappedElsewhere() }
+
+    /// A timeline handles its own taps. The picker above it goes to the selected day, so it still needs the selection.
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        !sequence(first: touch.view as UIResponder?, next: { $0?.next }).contains { $0 is TimelineGestures.TouchView || $0 is UIControl }
     }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
