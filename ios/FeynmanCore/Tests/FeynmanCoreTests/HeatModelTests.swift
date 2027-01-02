@@ -16,12 +16,14 @@ final class HeatModelTests: XCTestCase {
         }
         let inputs: Inputs
         let day: [Int]
-        let burner, heatingUp: [Float]
+        let burner, heatingUp, rodKW: [Float]
         let panels: [Double]
         let periods: [Period]
         let litres: [Double]
         let days: [[Double]]
         let burnerDays: [Double]
+        let rodInputs: [[Double]]
+        let rodDays: [Double]
 
         var modelInputs: HeatModel.Inputs {
             var all = HeatModel.Inputs()
@@ -49,6 +51,7 @@ final class HeatModelTests: XCTestCase {
         for (index, chances) in all.enumerated() {
             XCTAssertEqual(chances.burner, test.burner[index], accuracy: 0.001, "\(index)")
             XCTAssertEqual(chances.heatingUp, test.heatingUp[index], accuracy: 0.001, "\(index)")
+            XCTAssertEqual(chances.rodKW, test.rodKW[index], accuracy: 0.003, "\(index)")
         }
         // A part of it, for which only what lies near counts.
         let part = model.chances(test.modelInputs, in: 180..<220)
@@ -79,12 +82,15 @@ final class HeatModelTests: XCTestCase {
             XCTAssertEqual(rate.litres(.init(hours: period.hours, cold: period.cold, heatingUp: period.heatingUp)), test.litres[index], accuracy: 0.001)
         }
         for (inputs, expected) in zip(test.days, test.burnerDays) { XCTAssertEqual(model.burnerDay.value(inputs), expected, accuracy: 0.001) }
+        for (inputs, expected) in zip(test.rodInputs, test.rodDays) { XCTAssertEqual(model.rodDay.value(inputs), expected, accuracy: 0.001) }
     }
 
     private func flows(from first: LocalDay, days: Int, solar: Double, house: Double) -> FlowHistory {
         var amounts = EnergyAmounts()
         amounts.solar = solar
-        amounts.houseFromGrid = house
+        amounts.houseFromSolar = solar / 4
+        amounts.fedIn = solar * 3 / 4
+        amounts.houseFromGrid = house - solar / 4
         return FlowHistory(totals: Dictionary(uniqueKeysWithValues: (0..<days).map { (first.adding($0), amounts) }))
     }
 
@@ -100,10 +106,10 @@ final class HeatModelTests: XCTestCase {
         return AirLevels(series)
     }
 
-    private func water(from first: LocalDay, _ values: [Double?]) -> RodSeries {
+    private func water(from first: LocalDay, _ values: [Double?], rodWh: Double = 0) -> RodSeries {
         var series = RodSeries()
         let start = Int(first.start / 900)
-        series.merge(Dictionary(uniqueKeysWithValues: values.enumerated().compactMap { index, value in value.map { (start + index, RodSample(wattHours: 0, waterC: $0)) } }))
+        series.merge(Dictionary(uniqueKeysWithValues: values.enumerated().compactMap { index, value in value.map { (start + index, RodSample(wattHours: index % 96 == 60 ? rodWh : 0, waterC: $0)) } }))
         return series
     }
 
@@ -134,12 +140,20 @@ final class HeatModelTests: XCTestCase {
         let parts: [[Double]] = [[20, 20], night, [45, 38, 32, 28, 25], Array(repeating: 22, count: 73)]
         let usual = parts.flatMap { $0 }.map { Double?.some($0) }, none = Array(repeating: Double?.none, count: 96)
         let values: [Double?] = Array((0..<50).map { (42..<47).contains($0) ? none : usual }.joined())
-        let cold = weather(from: first, days: 50) { _ in 1 }, all = flows(from: first, days: 50, solar: 4000, house: 9000)
-        let history = RodHistory(water(from: first, values), HeatConditions(all, weather: cold))
+        let cold = weather(from: first, days: 50) { _ in 1 }, all = flows(from: first, days: 50, solar: 40_000, house: 30_000)
+        let history = RodHistory(water(from: first, values, rodWh: 600), HeatConditions(all, weather: cold))
         func hours(_ number: Int) -> Double? { history.days[number].hours[.burner] }
         XCTAssertEqual(hours(10)!, 4, accuracy: 0.01)
         XCTAssertEqual(hours(44)!, 4, accuracy: 0.4)
         XCTAssertNil(history.days[44].waterC)
+        // The rod's energy is known in the same way, but it never counts as measured.
+        let bar = history.days[44]
+        XCTAssertNil(bar.wattHours)
+        XCTAssertEqual(bar.estimatedWattHours, 600, accuracy: 60)
+        XCTAssertEqual(bar.estimatedRange.lowerBound, bar.estimatedWattHours - 300, accuracy: 0.01)
+        XCTAssertEqual(history.days[10].wattHours, 600)
+        XCTAssertEqual(history.days[10].estimatedWattHours, 0)
+        XCTAssertEqual(history.sum(from: bar.start, to: bar.start + 6 * 3600).estimatedWattHours, 0, accuracy: 0.01)
         XCTAssertEqual(history.longestGap(from: first.start, to: first.adding(50).start), 5)
         XCTAssertEqual(history.coverage(from: first.start, to: first.adding(50).start), 1)
         XCTAssertEqual(history.readShare(from: first.start, to: first.adding(50).start), 0.9, accuracy: 0.001)

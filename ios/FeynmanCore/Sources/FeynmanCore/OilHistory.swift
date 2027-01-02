@@ -4,8 +4,10 @@ public struct OilBar: Equatable, Sendable {
     public let start: Double
     public let end: Double
     public let litres: Double
-    /// At least partly after the last reading.
+    /// At least partly after the last reading, or from days without readings of the water.
     public var isEstimated = false
+    /// Between readings of the meter, a day or a week can still be off by about a third.
+    public var estimatedRange: ClosedRange<Double> { litres * 2 / 3...litres * 4 / 3 }
     public var day: LocalDay { LocalDay(seconds: start) }
 }
 
@@ -155,8 +157,15 @@ public struct OilHistory: Equatable, Sendable {
     }
 
     private static func bar(_ meter: Meter, _ start: Double, _ end: Double) -> OilBar {
-        OilBar(start: start, end: end, litres: meter.at(end) - meter.at(start), isEstimated: meter.open.map { end > $0.lowerBound } ?? false)
+        OilBar(start: start, end: end, litres: meter.at(end) - meter.at(start), isEstimated: isEstimated(meter, start, end))
     }
+
+    private static func isEstimated(_ meter: Meter, _ start: Double, _ end: Double) -> Bool {
+        if let open = meter.open, end > open.lowerBound { return true }
+        return meter.water.coverage(from: start, to: end) >= 0.95 && meter.water.readShare(from: start, to: end) < 0.5
+    }
+
+    func isEstimated(from start: Double, to end: Double) -> Bool { Self.isEstimated(meter, start, end) }
 
     private static func used(_ meter: Meter, _ start: Double, _ end: Double) -> Double? {
         guard meter.points.count > 1, let first = meter.points.first, let last = meter.end, end > first.time, start < last else { return nil }

@@ -10,6 +10,9 @@ public struct HeatConditions: Equatable, Sendable {
             let solarKWh: Double?
             /// For the burner's hours on a day without readings. Nil where something isn't known.
             let burnerInputs: [Double]?
+            /// The same for the rod's energy.
+            let rodInputs: [Double]?
+            let houseKWh: Double
         }
         var inputs = HeatModel.Inputs()
         /// Smoothed over three days.
@@ -19,7 +22,11 @@ public struct HeatConditions: Equatable, Sendable {
         var days: [Day] = []
     }
 
-    private static let usualHouse = 10.0
+    /// A day's electricity in kWh, with the rod and the car.
+    private struct Use: Equatable {
+        var house = 10.0, fromSolar = 0.0, fromBattery = 0.0, solar = 0.0, fedIn = 0.0, charged = 0.0
+    }
+
     /// A day with fewer hours in the log says nothing about the whole day.
     private static let wholeDay = 20.0
 
@@ -28,7 +35,7 @@ public struct HeatConditions: Equatable, Sendable {
     /// Mean kW. Nil where the log has a gap.
     private var solarKW: [Float?] = []
     private var solarKWh: [LocalDay: Double] = [:]
-    private var houseKWh: [LocalDay: Double] = [:]
+    private var uses: [LocalDay: Use] = [:]
     private var firstOutdoor = 0
     private var outdoor: [Float?] = []
 
@@ -41,7 +48,13 @@ public struct HeatConditions: Equatable, Sendable {
         for day in flows.days where day.sum.hours > 0 || day.sum.stacked > 0 {
             let amounts = day.sum.amounts, isTotal = day.sum.hours == 0
             solarKWh[day.day] = amounts.solar / (isTotal ? PanelHeat.totalsShare : 1) / 1000
-            if isTotal || day.sum.hours >= Self.wholeDay { houseKWh[day.day] = (amounts.house + amounts.rod) / 1000 }
+            if isTotal || day.sum.hours >= Self.wholeDay {
+                uses[day.day] = Use(
+                    house: (amounts.house + amounts.rod) / 1000, fromSolar: (amounts.houseFromSolar + amounts.rodFromSolar) / 1000,
+                    fromBattery: (amounts.houseFromBattery + amounts.rodFromBattery) / 1000, solar: solarKWh[day.day]!,
+                    fedIn: amounts.fedIn / 1000, charged: amounts.batteryIn / 1000
+                )
+            }
         }
         firstOutdoor = weather.quarters.first
         // Not NaN, because that never equals itself.
@@ -68,7 +81,7 @@ public struct HeatConditions: Equatable, Sendable {
             days.append((day, (days.last?.slots.upperBound ?? 0)..<min(count, Int(next.start / RodSeries.length) - first)))
             day = next
         }
-        let house = knownHouse(days.map(\.day))
+        let uses = knownUses(days.map(\.day)), house = uses.map(\.house)
         let outdoorMeans = days.map { day in Double(result.inputs.outdoor[day.slots].reduce(0, +)) / Double(day.slots.count) }
         for (number, (day, slots)) in days.enumerated() {
             addClock(day, slots, first, to: &result)
@@ -78,7 +91,12 @@ public struct HeatConditions: Equatable, Sendable {
             }
             result.inputs.house += repeatElement(SIMD3(mean(0), mean(1), mean(3)), count: slots.count)
             addSun(day, slots, first, to: &result)
-            result.days.append(Quarters.Day(slots: slots, solarKWh: solarKWh[day], burnerInputs: burnerInputs(number, day, house, outdoorMeans)))
+            // Without the sun and the weather of that day there is nothing to go by.
+            let isKnown = solarKWh[day] != nil && !outdoor.isEmpty
+            result.days.append(Quarters.Day(
+                slots: slots, solarKWh: solarKWh[day], burnerInputs: isKnown ? burnerInputs(number, solarKWh[day]!, house, outdoorMeans) : nil,
+                rodInputs: isKnown ? rodInputs(number, uses, outdoorMeans[number]) : nil, houseKWh: house[number]
+            ))
         }
         return result
     }
@@ -96,40 +114,54 @@ public struct HeatConditions: Equatable, Sendable {
 
     /// Without hours, as in the years before the log, a day's sum is spread like the light of a clear sky.
     private func addSun(_ day: LocalDay, _ slots: Range<Int>, _ first: Int, to result: inout Quarters) {
-        let logged = slots.map { slot -> Float? in
-            let hour = (first + slot) / 4 - firstHour
+        // The first and the last day can be cut off, but their sun counts from midnight.
+        let start = Int(day.start / RodSeries.length), count = Int(day.adding(1).start / RodSeries.length) - start
+        let logged = (start..<start + count).map { slot -> Float? in
+            let hour = slot / 4 - firstHour
             return solarKW.indices.contains(hour) ? solarKW[hour] : nil
         }
         var power = logged.map { max(0, $0 ?? 0) }
         if logged.allSatisfy({ $0 == nil }), let total = solarKWh[day] {
-            let light = slots.map { max(0, sin(result.inputs.sun[$0] * .pi / 180)) }, all = light.reduce(0, +) / 4
+            let light = Sunshine.heights(from: start, count: count).map { max(0, sin($0 * .pi / 180)) }, all = light.reduce(0, +) / 4
             if all > 0 { power = light.map { $0 / all * Float(total) } }
         }
         var sum: Float = 0
-        for kilowatts in power {
+        for (index, kilowatts) in power.enumerated() {
             sum += kilowatts / 4
+            guard slots.contains(start + index - first) else { continue }
+            result.inputs.solarKW.append(kilowatts)
             result.solarSoFar.append(sum)
         }
-        result.inputs.solarKW += power
     }
 
     /// Days without a value count like the one before them.
-    private func knownHouse(_ days: [LocalDay]) -> [Double] {
-        var last = days.lazy.compactMap { houseKWh[$0] }.first ?? Self.usualHouse
+    private func knownUses(_ days: [LocalDay]) -> [Use] {
+        var last = days.lazy.compactMap { uses[$0] }.first ?? Use()
         return days.map { day in
-            last = houseKWh[day] ?? last
+            last = uses[day] ?? last
             return last
         }
     }
 
-    private func burnerInputs(_ number: Int, _ day: LocalDay, _ house: [Double], _ outdoorMeans: [Double]) -> [Double]? {
-        guard let solar = solarKWh[day], !outdoor.isEmpty else { return nil }
+    private func burnerInputs(_ number: Int, _ solar: Double, _ house: [Double], _ outdoorMeans: [Double]) -> [Double] {
         func use(_ offset: Int) -> Double { log(house[min(house.count - 1, max(0, number + offset))] + 1) }
         func temperature(_ offset: Int) -> Double { outdoorMeans[max(0, number + offset)] }
         let season = house[max(0, number - 45)...min(house.count - 1, number + 45)].sorted()
         let place = 0.15 * Double(season.count - 1), below = Int(place), above = min(season.count - 1, below + 1)
         let quiet = season[below] + (season[above] - season[below]) * (place - Double(below))
         return [temperature(0), temperature(-1), temperature(-2), solar, use(0), use(-1), use(1), use(-2), use(2), use(0) - log(quiet + 1)]
+    }
+
+    private func rodInputs(_ number: Int, _ uses: [Use], _ outdoor: Double) -> [Double] {
+        func quiet(_ share: Double, _ value: (Use) -> Double) -> Double {
+            let season = uses[max(0, number - 45)...min(uses.count - 1, number + 45)].map(value).sorted()
+            return season[Int(share * Double(season.count))]
+        }
+        let day = uses[number], before = uses[max(0, number - 1)], after = uses[min(uses.count - 1, number + 1)]
+        return [
+            day.solar, day.house, day.fromSolar, day.fromBattery, max(0, day.house - day.fromSolar - day.fromBattery), day.fedIn, day.charged, outdoor,
+            day.fromSolar - quiet(0.2, \.fromSolar), day.house - quiet(0.15, \.house), before.fromSolar, after.fromSolar, before.solar, before.fedIn,
+        ]
     }
 
     /// A straight line across holes, and the usual temperature of the season before and after all values.

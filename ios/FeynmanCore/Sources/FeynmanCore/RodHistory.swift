@@ -48,8 +48,10 @@ public struct RodSeries: Codable, Equatable, Sendable {
 public struct RodBar: Equatable, Sendable {
     public let start: Double
     public let end: Double
-    /// Nil where there are no values.
+    /// What was measured. Nil where there are no values.
     public let wattHours: Double?
+    /// What the rod probably used besides, while nobody measured it.
+    public let estimatedWattHours: Double
     /// The mean temperature of the water.
     public let waterC: Double?
     /// From the coldest to the warmest reading. Only for whole days, weeks and months.
@@ -58,12 +60,20 @@ public struct RodBar: Equatable, Sendable {
     public let hours: [HeatSource: Double]
     public var day: LocalDay { LocalDay(seconds: start) }
     public var middle: Double { (start + end) / 2 }
+    public var allWattHours: Double? { wattHours == nil && estimatedWattHours <= 0 ? nil : (wattHours ?? 0) + estimatedWattHours }
+
+    /// Four of five estimates for hidden days and months were within this range.
+    public var estimatedRange: ClosedRange<Double> {
+        let days = (end - start) / 86_400, kWh = estimatedWattHours / 1000
+        let error = days < 1.5 ? (kWh < 1 ? 0.3 : kWh < 5 ? 1.2 : kWh < 10 ? 1.8 : 2.5) : max(0.2 * kWh, min(5, 1.8 * days.squareRoot()))
+        return max(0, kWh - error) * 1000...(kWh + error) * 1000
+    }
 }
 
 /// The rod's energy, the water's temperature and what heated it, in the levels of detail that the timeline draws.
 public struct RodHistory: Equatable, Sendable {
     private struct Sum: Equatable, Sendable {
-        var wattHours = 0.0, degrees = 0.0
+        var wattHours = 0.0, estimatedWh = 0.0, degrees = 0.0
         var burner = BurnerTime()
         var measured: Int32 = 0, readings: Int32 = 0, known: Int32 = 0
         var heated = SIMD8<Int32>()
@@ -104,6 +114,7 @@ public struct RodHistory: Equatable, Sendable {
         for index in series.wattHours.indices {
             var next = totals[index]
             if let energy = series.wattHours[index] { next.wattHours += Double(energy); next.measured += 1 }
+            if let energy = labels.rodWh[index] { next.estimatedWh += Double(energy) }
             if let water = series.waterC[index] { next.degrees += Double(water); next.readings += 1 }
             if let source = sources[index], source != .burner { next.heated[source.rawValue] += 1 }
             if let burner = labels.burner[index] {
@@ -246,7 +257,7 @@ public struct RodHistory: Equatable, Sendable {
         func total(_ time: Double) -> Sum { totals[min(totals.count - 1, max(0, Int((time / RodSeries.length).rounded()) - first))] }
         let a = total(start), b = total(max(start, end)), heated = b.heated &- a.heated, burner = (b.burner - a.burner).hours
         return RodBar(
-            start: start, end: end, wattHours: b.measured > a.measured ? b.wattHours - a.wattHours : nil,
+            start: start, end: end, wattHours: b.measured > a.measured ? b.wattHours - a.wattHours : nil, estimatedWattHours: b.estimatedWh - a.estimatedWh,
             waterC: b.readings > a.readings ? (b.degrees - a.degrees) / Double(b.readings - a.readings) : nil,
             hours: Dictionary(uniqueKeysWithValues: HeatSource.allCases.compactMap { source in
                 if source == .burner { return burner > 0.001 ? (source, burner) : nil }

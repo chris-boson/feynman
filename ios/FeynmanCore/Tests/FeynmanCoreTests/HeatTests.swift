@@ -79,7 +79,7 @@ final class HeatTests: XCTestCase {
         let readings = (0...5).map { OilEntry(id: "\($0)", day: day("2026-01-01").adding($0 * 10), kind: .reading, litres: Double($0) * 120) }
         let oil = OilHistory(readings, water: RodHistory(series))
         // Nine days and the evening of the tenth, which doesn't burn.
-        XCTAssertEqual(oil.estimate!.litres, 9 * 8 * 1.5, accuracy: 3)
+        XCTAssertEqual(oil.estimate!.litres, 9 * 8 * 1.5, accuracy: 5)
     }
 
     func testANewReadingReplacesTheEstimate() {

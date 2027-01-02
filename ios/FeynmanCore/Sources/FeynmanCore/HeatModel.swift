@@ -26,6 +26,8 @@ struct HeatModel: Decodable, Sendable {
         var burner: Float
         /// That it makes the water warmer by 2 °C in an hour.
         var heatingUp: Float
+        /// The rod's likely power, for quarter hours in which nobody measured it.
+        var rodKW: Float
     }
 
     struct Matrix: Decodable, Sendable {
@@ -88,6 +90,8 @@ struct HeatModel: Decodable, Sendable {
     let litres: Litres
     /// The burner's hours on a day without readings, as a multiple of the usual day.
     let burnerDay: Trees
+    /// The rod's energy on such a day, also as a multiple of the usual.
+    let rodDay: Trees
     let shareHeatingUp: Double
 
     static let shared: HeatModel = {
@@ -112,7 +116,7 @@ struct HeatModel: Decodable, Sendable {
         func chance(_ value: Float) -> Float { 1 / (1 + exp(-value)) }
         return range.map { index in
             let row = (index - around.lowerBound) * width
-            return Chances(burner: chance(result[row]), heatingUp: chance(result[row + 1]))
+            return Chances(burner: chance(result[row]), heatingUp: chance(result[row + 1]), rodKW: 3.2 * chance(result[row + 2]))
         }
     }
 

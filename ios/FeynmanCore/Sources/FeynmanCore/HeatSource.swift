@@ -21,6 +21,7 @@ struct HeatLabels {
     private static let unsafeQuarters = 12
     /// Smaller chances only add up to hours that never were.
     private static let leastChance: Float = 0.05
+    private static let leastRodKW: Float = 0.05
     /// So many days with readings are needed to know what is usual.
     private static let fewestDays = 30
 
@@ -30,6 +31,8 @@ struct HeatLabels {
     private(set) var burner: [Float?]
     /// The part of it that made the water clearly warmer.
     private(set) var heatingUp: [Float]
+    /// What the rod probably used in quarter hours without its own value. Nil where it was measured or nothing is known.
+    private(set) var rodWh: [Float?]
     /// How cold it was, from 0 at 18 °C to 1 at 3 °C. A litre then lasts less long.
     let cold: [Float]
     /// Days with hardly any reading.
@@ -50,6 +53,7 @@ struct HeatLabels {
         sources = Array(repeating: nil, count: count)
         burner = Array(repeating: 0, count: count)
         heatingUp = Array(repeating: 0, count: count)
+        rodWh = Array(repeating: nil, count: count)
         var missing = [0]
         missing.reserveCapacity(count + 1)
         for value in series.waterC { missing.append(missing[missing.count - 1] + (value == nil ? 1 : 0)) }
@@ -74,6 +78,7 @@ struct HeatLabels {
             for (slot, chances) in zip(start..<slot, model.chances(quarters.inputs, in: start..<slot)) {
                 burner[slot] = chances.burner >= Self.leastChance ? chances.burner : 0
                 heatingUp[slot] = chances.heatingUp >= Self.leastChance ? chances.heatingUp : 0
+                if series.wattHours[slot] == nil { rodWh[slot] = chances.rodKW >= Self.leastRodKW ? chances.rodKW * 250 : 0 }
             }
         }
     }
@@ -147,22 +152,37 @@ struct HeatLabels {
         return Double(warmest - now) >= -Self.slackC - 0.01
     }
 
-    /// From the weather and the house's electricity. The model only knows how a day compares with a usual one, so other days show how long that is.
+    /// From the weather and the house's electricity. The model only knows how a day compares with a usual one, so other days show what is usual.
     private mutating func fillEmptyDays(usual days: [HeatConditions.Quarters.Day]) {
-        guard !emptyDays.isEmpty else { return }
-        func hours(_ day: HeatConditions.Quarters.Day) -> Double? { day.burnerInputs.map { max(0, model.burnerDay.value($0)) } }
-        var seen = 0.0, expected = 0.0
-        for day in days {
-            guard let hours = hours(day) else { continue }
-            expected += hours
-            seen += Double(burner[day.slots].reduce(0) { $0 + ($1 ?? 0) }) / 4
+        guard !emptyDays.isEmpty, days.count >= Self.fewestDays else { return fill(nil, nil) }
+        func usual(_ trees: HeatModel.Trees, _ inputs: @escaping (HeatConditions.Quarters.Day) -> [Double]?, _ seen: (Range<Int>) -> Float) -> ((HeatConditions.Quarters.Day) -> Double?)? {
+            var sum = 0.0, expected = 0.0
+            for day in days {
+                guard let values = inputs(day) else { continue }
+                expected += max(0, trees.value(values))
+                sum += Double(seen(day.slots))
+            }
+            guard expected > 0 else { return nil }
+            return { day in inputs(day).map { max(0, trees.value($0)) * sum / expected } }
         }
-        let isUsable = days.count >= Self.fewestDays && expected > 0
-        for day in quarters.days where emptyDays.contains(day.slots) {
-            let share = isUsable ? hours(day).map { Float(min(1, $0 * seen / expected / 24)) } : nil
+        let burner = burner, wattHours = series.wattHours
+        fill(
+            usual(model.burnerDay, \.burnerInputs) { slots in burner[slots].reduce(0) { $0 + ($1 ?? 0) } / 4 },
+            usual(model.rodDay, \.rodInputs) { slots in wattHours[slots].reduce(0) { $0 + ($1 ?? 0) } }
+        )
+    }
+
+    private mutating func fill(_ burnerHours: ((HeatConditions.Quarters.Day) -> Double?)?, _ rodEnergy: ((HeatConditions.Quarters.Day) -> Double?)?) {
+        let empty = Set(emptyDays)
+        for day in quarters.days where empty.contains(day.slots) {
+            // A day at the edge isn't whole.
+            let share = burnerHours?(day).map { Float(min(1, $0 / 24)) }, energy = rodEnergy?(day).map { Float(min($0, day.houseKWh * 1000) * Double(day.slots.count) / 96) }
+            // The rod follows the sun.
+            let sun = quarters.inputs.solarKW[day.slots].reduce(0, +)
             for slot in day.slots {
                 burner[slot] = share
                 heatingUp[slot] = (share ?? 0) * Float(model.shareHeatingUp)
+                if series.wattHours[slot] == nil, let energy { rodWh[slot] = sun > 0 ? energy * quarters.inputs.solarKW[slot] / sun : energy / Float(day.slots.count) }
             }
         }
     }
