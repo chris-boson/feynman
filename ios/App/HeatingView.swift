@@ -160,7 +160,11 @@ private struct HeatingYearsView: View {
             .chartXScale(domain: -0.5...(Double(max(years.count, 1)) - 0.5))
             .chartXSelection(value: $selected)
             // By itself, the selection only follows a long press inside a scroll view.
-            .chartGesture { chart in SpatialTapGesture().onEnded { chart.selectXValue(at: $0.location.x) } }
+            .chartGesture { chart in
+                SpatialTapGesture().onEnded { tap in
+                    if selected == nil { chart.selectXValue(at: tap.location.x) } else { selected = nil }
+                }
+            }
             .chartXAxis {
                 AxisMarks(values: labelled) { value in
                     AxisValueLabel(anchor: .top, collisionResolution: .disabled) {
