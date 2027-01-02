@@ -76,6 +76,8 @@ public struct RodHistory: Equatable, Sendable {
         var wattHours = 0.0, estimatedWh = 0.0, degrees = 0.0
         /// The burner's hours that no reading shows.
         var guessedHours = 0.0
+        /// Quarter hours with sun, and those of them without a reading of the water.
+        var sunny: Int32 = 0, unseen: Int32 = 0
         var burner = BurnerTime()
         var measured: Int32 = 0, readings: Int32 = 0, known: Int32 = 0
         var heated = SIMD8<Int32>()
@@ -118,6 +120,7 @@ public struct RodHistory: Equatable, Sendable {
             if let energy = series.wattHours[index] { next.wattHours += Double(energy); next.measured += 1 }
             if let energy = labels.rodWh[index] { next.estimatedWh += Double(energy) }
             if let water = series.waterC[index] { next.degrees += Double(water); next.readings += 1 }
+            if labels.sunny[index] { next.sunny += 1; next.unseen += series.waterC[index] == nil ? 1 : 0 }
             if let source = sources[index], source != .burner { next.heated[source.rawValue] += 1 }
             if let burner = labels.burner[index] {
                 let hours = Double(burner) / 4
@@ -199,6 +202,13 @@ public struct RodHistory: Equatable, Sendable {
     func guessedShare(from start: Double, to end: Double) -> Double {
         let a = total(start), b = total(max(start, end)), hours = b.burner.hours - a.burner.hours
         return hours > 0.001 ? min(1, max(0, (b.guessedHours - a.guessedHours) / hours)) : 0
+    }
+
+    /// How much of a stretch's daylight has no readings of the water. Before the first and after the last one that is all of it.
+    func unseenSunShare(from start: Double, to end: Double) -> Double {
+        let a = total(start), b = total(max(start, end)), sunny = b.sunny - a.sunny
+        guard sunny > 0 else { return b.readings > a.readings ? 0 : 1 }
+        return Double(b.unseen - a.unseen) / Double(sunny)
     }
 
     /// The share of a stretch with readings of the water.

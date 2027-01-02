@@ -188,7 +188,7 @@ struct HeatingTimelineView: View {
 
     private func legend(_ source: HeatSource, _ value: String) -> some View {
         HStack(spacing: 6) {
-            Circle().fill(source == .panels ? Self.estimated(.panels) : source.color).frame(width: 10, height: 10)
+            Circle().fill(source.color).frame(width: 10, height: 10)
             Text(source.name).foregroundStyle(.secondary)
             Text(value).monospacedDigit()
         }
@@ -228,7 +228,7 @@ struct HeatingTimelineView: View {
         switch lane {
         case .water: []
         case .heat: content.heatBars(viewport).map {
-            .init(start: $0.start, end: $0.end, parts: [((($0.burnerWh ?? 0) - $0.estimatedBurnerWh) / 1000, HeatSource.burner.color), ($0.estimatedBurnerWh / 1000, Self.estimated(.burner)), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color), ($0.estimatedRodWh / 1000, Self.estimated(.rod)), (($0.panels?.middle ?? 0) / 1000, Self.estimated(.panels))])
+            .init(start: $0.start, end: $0.end, parts: [((($0.burnerWh ?? 0) - $0.estimatedBurnerWh) / 1000, HeatSource.burner.color), ($0.estimatedBurnerWh / 1000, Self.estimated(.burner)), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color), ($0.estimatedRodWh / 1000, Self.estimated(.rod)), ((($0.panels?.middle ?? 0) - $0.unseenPanelsWh) / 1000, HeatSource.panels.color), ($0.unseenPanelsWh / 1000, Self.estimated(.panels))])
         }
         case .rod: rod.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [(($0.wattHours ?? 0) / 1000, HeatSource.rod.color), ($0.estimatedWattHours / 1000, Self.estimated(.rod))]) }
         case .oil: oil.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [($0.litres - $0.estimatedLitres, .oil), ($0.estimatedLitres, .oil.opacity(0.5))]) }
@@ -280,11 +280,11 @@ struct HeatingTimelineView: View {
         case .water: return nil
         case .heat:
             guard let bar = selectedTime.flatMap({ content.heatBar(at: $0, in: model.shown) }) else {
-                return "Burner from the oil and the water temperature, rod measured. Paler parts are estimated, solar panels always."
+                return "From the water temperature, the oil meter, the rod's power and the sun. Paler: readings of the water are missing."
             }
             let burner = (bar.burnerWh ?? 0) <= 0 ? "" : bar.estimatedBurnerWh > 0.99 * (bar.burnerWh ?? 0) ? "Burner: estimated, see oil. " : bar.estimatedBurnerWh > 0.1 * (bar.burnerWh ?? 0) ? "Burner: partly estimated, see oil. " : "Burner: seen in the water or on the meter. "
             let rod = bar.estimatedRodWh > 0.1 * (bar.rodWh ?? 0) ? "Rod: estimated. " : bar.rodWh == nil ? "" : "Rod: measured. "
-            return burner + rod + (bar.panels.map { "Panels: from the solar power, \(Format.energy($0.low)) to \(Format.energy($0.high))." } ?? "")
+            return burner + rod + (bar.panels.map { (bar.unseenPanelsWh > 0.1 * $0.middle ? "Panels: only from the solar power, " : "Panels: ") + "\(Format.energy($0.low)) to \(Format.energy($0.high))." } ?? "")
         case .rod:
             guard let bar = selectedTime.flatMap({ content.rodBar(at: $0, in: model.shown) }) else { return "Measured. Paler parts are estimated for times without readings." }
             if bar.estimatedWattHours > 0.1 * (bar.allWattHours ?? 0) {

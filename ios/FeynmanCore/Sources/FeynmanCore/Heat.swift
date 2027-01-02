@@ -16,6 +16,8 @@ public struct HeatBar: Equatable, Sendable {
     public let estimatedBurnerWh: Double
     public let isBurnerEstimated: Bool
     public let panels: PanelHeat.Estimate?
+    /// The part of the panels' heat from daylight without readings of the water.
+    public let unseenPanelsWh: Double
     public var day: LocalDay { LocalDay(seconds: start) }
     public var totalWh: Double { (burnerWh ?? 0) + (rodWh ?? 0) + estimatedRodWh + (panels?.middle ?? 0) }
 
@@ -30,6 +32,7 @@ public struct HeatBar: Equatable, Sendable {
         estimatedBurnerWh = (bar?.estimatedLitres ?? 0) * Self.wattHoursPerLitre
         isBurnerEstimated = bar?.isEstimated ?? false
         self.panels = panels.estimate(from: start, to: end)
+        unseenPanelsWh = (self.panels?.middle ?? 0) * rod.unseenSunShare(from: start, to: end)
     }
 
     public static func bars(_ detail: Detail, in viewport: Viewport, oil: OilHistory, rod: RodHistory, panels: PanelHeat = PanelHeat()) -> [HeatBar] {

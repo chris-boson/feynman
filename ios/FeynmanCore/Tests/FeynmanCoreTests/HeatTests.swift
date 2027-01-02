@@ -181,6 +181,27 @@ final class HeatTests: XCTestCase {
         XCTAssertEqual(heat(total, 0...13)! + heat(total, 13...24)!, heat(total, 0...24)!, accuracy: 1)
     }
 
+    func testPanelsAreOnlyUnseenWithoutReadingsInDaylight() {
+        var amounts = EnergyAmounts()
+        amounts.solar = 20_000
+        amounts.houseFromSolar = 20_000
+        let date = day("2026-06-02"), panels = PanelHeat(FlowHistory(totals: [date: amounts]))
+        func unseen(_ missing: Range<Int>) -> Double {
+            var series = RodSeries()
+            let first = Int(date.start / 900)
+            series.merge(Dictionary(uniqueKeysWithValues: (0..<96).filter { !missing.contains($0) }.map { (first + $0, RodSample(wattHours: 0, waterC: 40)) }))
+            let bar = HeatBar(from: date.start, to: date.adding(1).start, oil: OilHistory(), rod: RodHistory(series), panels: panels)
+            return bar.unseenPanelsWh / bar.panels!.middle
+        }
+        XCTAssertEqual(unseen(0..<0), 0)
+        // At night it doesn't matter.
+        XCTAssertEqual(unseen(4..<20), 0)
+        XCTAssertEqual(unseen(40..<60), 0.4, accuracy: 0.1)
+        XCTAssertEqual(unseen(1..<95), 1)
+        let without = HeatBar(from: date.start, to: date.adding(1).start, oil: OilHistory(), rod: RodHistory(), panels: panels)
+        XCTAssertEqual(without.unseenPanelsWh, without.panels!.middle)
+    }
+
     func testAddsTheHeatOfBothSources() {
         let water = water(), oil = OilHistory(readings, water: water)
         let bars = HeatBar.bars(.months, in: Viewport(day("2025-12-01")...day("2026-01-31")), oil: oil, rod: water)
