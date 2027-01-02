@@ -128,11 +128,13 @@ struct HeatingTimelineView: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(lane.name).font(.subheadline.weight(.semibold))
             // The graph must not move when a value appears or shrinks to fit.
-            Text(" ").font(.caption).frame(maxWidth: .infinity).overlay(alignment: .leading) {
+            ZStack(alignment: .leading) {
+                Text(" ").font(.caption).accessibilityHidden(true)
                 Text(value(lane) ?? " ").font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             }
             if let origin = origin(lane) {
-                Text(" \n ").font(.caption2).frame(maxWidth: .infinity).overlay(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    Text(" \n ").font(.caption2).accessibilityHidden(true)
                     Text(origin).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(2).minimumScaleFactor(0.8)
                 }
             }
@@ -177,7 +179,7 @@ struct HeatingTimelineView: View {
                 legend(.rod, rodEnergy)
             }
             // Too long for half the width.
-            legend(.panels, heat.panels.map { "about \(Format.energy($0.middle))" } ?? "–")
+            legend(.panels, heat.panels.map { "~ \(Format.energy($0.middle))" } ?? "–")
             Text((heat.panels.map { "Solar panels: a rough estimate, probably between \(Format.energy($0.low)) and \(Format.energy($0.high))." } ?? "Solar panels: no estimate for this time.")
                 + (isMostlyMeasured(rodBar) ? "" : " Heating rod: \(Format.energy(rodBar.estimatedWattHours)) weren't measured, probably \(Format.energy(rodRange.lowerBound)) to \(Format.energy(rodRange.upperBound))."))
                 .font(.caption).monospacedDigit().lineLimit(3, reservesSpace: true).minimumScaleFactor(0.8)
