@@ -4,16 +4,20 @@ public struct OilBar: Equatable, Sendable {
     public let start: Double
     public let end: Double
     public let litres: Double
-    /// At least partly after the last reading.
+    /// At least partly after the last reading, or from days without readings of the water.
     public var isEstimated = false
+    /// Between readings of the meter, a day or a week can still be off by about a third.
+    public var estimatedRange: ClosedRange<Double> { litres * 2 / 3...litres * 4 / 3 }
     public var day: LocalDay { LocalDay(seconds: start) }
 }
 
 /// What was probably used since the last reading.
 public struct OilEstimate: Equatable, Sendable {
     public let litres: Double
+    /// Four of five estimates were within this range.
+    public let range: ClosedRange<Double>
     public let until: Date
-    /// The share of that time for which the water's temperature is known. The oil of the rest is missing.
+    /// The share of that time about which enough is known. The oil of the rest is missing.
     public let knownShare: Double
 }
 
@@ -41,40 +45,21 @@ public struct OilHistory: Equatable, Sendable {
     private struct Meter: Equatable, Sendable {
         let points: [Point]
         let water: RodHistory
-        /// Litres for each hour of the burner.
-        let rate: Double
         /// When the estimate starts and ends. Nil without one.
         let open: ClosedRange<Double>?
+        /// For all of that time.
+        let openLitres: Double
 
         init(points: [Point], water: RodHistory) {
             self.points = points
             self.water = water
-            rate = Self.rate(points, water)
             // Nobody knows at what time of the day the meter was read.
             let start = (points.last?.time ?? .infinity) + 12 * 3600
             open = water.end.flatMap { $0 > start && water.coverage(from: start, to: $0) >= Meter.leastKnown ? start...$0 : nil }
+            openLitres = open.map { BurnerRate(points.map { ($0.time, $0.meter) }, water).litres(water.burner(from: $0.lowerBound, to: $0.upperBound)) } ?? 0
         }
 
         private static let leastKnown = 0.5
-        /// The rate changes with the use of the house, so each pair of readings moves it, more so after a long time and for much oil
-        /// (a Kalman filter for a random walk). Predicting each of 63 stretches from those before it, this was off by 11 %, a plain
-        /// average by 14 %. Models with more inputs gained at most one more.
-        private static func rate(_ points: [Point], _ water: RodHistory) -> Double {
-            // It begins with a litre an hour, give or take a third.
-            var rate = 1.0, doubt = 0.1, last: Double?
-            for (a, b) in zip(points, points.dropFirst()) {
-                doubt += 0.01 * (a.time - (last ?? a.time)) / (30 * 86_400)
-                last = a.time
-                let used = b.meter - a.meter
-                guard let hours = water.burnerHours(from: a.time, to: b.time), used <= 2 * hours else { continue }
-                // Nobody knows the time of day of a reading, which is worth about five litres.
-                let error = pow(0.12 * max(used, 10), 2) + 25
-                let gain = doubt * hours / (hours * hours * doubt + error)
-                rate += gain * (used - rate * hours)
-                doubt *= 1 - gain * hours
-            }
-            return rate
-        }
 
         /// As far as anything is known.
         var end: Double? { open?.upperBound ?? points.last?.time }
@@ -94,7 +79,8 @@ public struct OilHistory: Equatable, Sendable {
 
         func estimated(until time: Double) -> Double {
             guard let open, time > open.lowerBound else { return 0 }
-            return rate * (water.sum(from: open.lowerBound, to: min(time, open.upperBound)).hours[.burner] ?? 0)
+            let hours = water.burner(from: open.lowerBound, to: open.upperBound).hours
+            return hours > 0 ? openLitres * water.burner(from: open.lowerBound, to: min(time, open.upperBound)).hours / hours : 0
         }
     }
 
@@ -123,7 +109,20 @@ public struct OilHistory: Equatable, Sendable {
         years = Self.years(meter)
         level = Self.level(entries, meter)
         estimate = meter.open.map {
-            OilEstimate(litres: meter.estimated(until: $0.upperBound), until: Date(timeIntervalSince1970: $0.upperBound), knownShare: water.coverage(from: $0.lowerBound, to: $0.upperBound))
+            let litres = meter.openLitres, error = Self.error(water, $0) * max(20, litres)
+            return OilEstimate(
+                litres: litres, range: max(0, litres - error)...(litres + error), until: Date(timeIntervalSince1970: $0.upperBound),
+                knownShare: water.coverage(from: $0.lowerBound, to: $0.upperBound)
+            )
+        }
+    }
+
+    /// Four of five estimates were not further off than this, depending on which readings of the water were missing.
+    private static func error(_ water: RodHistory, _ time: ClosedRange<Double>) -> Double {
+        switch water.longestGap(from: time.lowerBound, to: time.upperBound) {
+        case 0: water.readShare(from: time.lowerBound, to: time.upperBound) >= 0.95 ? 0.16 : 0.23
+        case ..<14: 0.28
+        default: 0.4
         }
     }
 
@@ -158,8 +157,15 @@ public struct OilHistory: Equatable, Sendable {
     }
 
     private static func bar(_ meter: Meter, _ start: Double, _ end: Double) -> OilBar {
-        OilBar(start: start, end: end, litres: meter.at(end) - meter.at(start), isEstimated: meter.open.map { end > $0.lowerBound } ?? false)
+        OilBar(start: start, end: end, litres: meter.at(end) - meter.at(start), isEstimated: isEstimated(meter, start, end))
     }
+
+    private static func isEstimated(_ meter: Meter, _ start: Double, _ end: Double) -> Bool {
+        if let open = meter.open, end > open.lowerBound { return true }
+        return meter.water.coverage(from: start, to: end) >= 0.95 && meter.water.readShare(from: start, to: end) < 0.5
+    }
+
+    func isEstimated(from start: Double, to end: Double) -> Bool { Self.isEstimated(meter, start, end) }
 
     private static func used(_ meter: Meter, _ start: Double, _ end: Double) -> Double? {
         guard meter.points.count > 1, let first = meter.points.first, let last = meter.end, end > first.time, start < last else { return nil }

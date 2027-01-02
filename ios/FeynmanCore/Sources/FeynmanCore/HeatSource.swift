@@ -5,7 +5,10 @@ public enum HeatSource: Int, CaseIterable, Sendable {
     case burner, rod, panels, unknown
     /// The rod is measured, the panels beside it are only likely.
     case rodAndPanels
+}
 
+/// What heated the water in each quarter hour of a series.
+struct HeatLabels {
     /// For up to two days after the burner, a hot tank goes on getting slowly warmer, in the dark too.
     private static let hotC = 55.0, burnerLasts = 192
 
@@ -14,88 +17,177 @@ public enum HeatSource: Int, CaseIterable, Sendable {
     private static let coldC = 50.0
     /// A dip counts as held if the warmth is back within so many quarter hours.
     private static let dipLasts = 8, slackC = 0.5
-    /// So many quarter hours without a reading can be filled.
-    private static let longestGap = 32
+    /// A missing reading makes the burner's rule unsafe for so many quarter hours before and after it.
+    private static let unsafeQuarters = 12
+    /// Smaller chances only add up to hours that never were.
+    private static let leastChance: Float = 0.05
+    private static let leastRodKW: Float = 0.05
+    /// So many days with readings are needed to know what is usual.
+    private static let fewestDays = 30
+
+    /// Only for quarter hours with a reading.
+    private(set) var sources: [HeatSource?]
+    /// How much of each quarter hour the burner heated, from 0 to 1. Nil where nothing is known.
+    private(set) var burner: [Float?]
+    /// The part of it that made the water clearly warmer.
+    private(set) var heatingUp: [Float]
+    /// What the rod probably used in quarter hours without its own value. Nil where it was measured or nothing is known.
+    private(set) var rodWh: [Float?]
+    /// How cold it was, from 0 at 18 °C to 1 at 3 °C. A litre then lasts less long.
+    let cold: [Float]
+    /// Days with hardly any reading.
+    private(set) var emptyDays: [Range<Int>] = []
+
+    private let series: RodSeries
+    private let sun: Sunshine
+    private let quarters: HeatConditions.Quarters
+    /// Loaded only when there is something to label.
+    private var model: HeatModel { .shared }
+
+    init(_ series: RodSeries, _ conditions: HeatConditions) {
+        let count = series.waterC.count
+        self.series = series
+        sun = conditions.sun
+        quarters = conditions.quarters(series)
+        cold = quarters.outdoorSlow.map { max(0, 18 - $0) / 15 }
+        sources = Array(repeating: nil, count: count)
+        burner = Array(repeating: 0, count: count)
+        heatingUp = Array(repeating: 0, count: count)
+        rodWh = Array(repeating: nil, count: count)
+        var missing = [0]
+        missing.reserveCapacity(count + 1)
+        for value in series.waterC { missing.append(missing[missing.count - 1] + (value == nil ? 1 : 0)) }
+        let isUnsafe = (0..<count).map { missing[min(count, $0 + Self.unsafeQuarters + 1)] - missing[max(0, $0 - Self.unsafeQuarters)] > 0 }
+        func missingShare(_ day: Range<Int>) -> Double { Double(missing[day.upperBound] - missing[day.lowerBound]) / Double(day.count) }
+        emptyDays = quarters.days.map(\.slots).filter { missingShare($0) > 0.95 }
+
+        fillGaps(isUnsafe)
+        followRules(isUnsafe)
+        fillEmptyDays(usual: quarters.days.filter { missingShare($0.slots) <= 0.06 })
+    }
+
+    /// The learned model takes over where readings are missing.
+    private mutating func fillGaps(_ isUnsafe: [Bool]) {
+        var isAsked = isUnsafe
+        for day in emptyDays { for slot in day { isAsked[slot] = false } }
+        var slot = 0
+        while slot < isAsked.count {
+            guard isAsked[slot] else { slot += 1; continue }
+            let start = slot
+            while slot < isAsked.count, isAsked[slot] { slot += 1 }
+            for (slot, chances) in zip(start..<slot, model.chances(quarters.inputs, in: start..<slot)) {
+                burner[slot] = chances.burner >= Self.leastChance ? chances.burner : 0
+                heatingUp[slot] = chances.heatingUp >= Self.leastChance ? chances.heatingUp : 0
+                if series.wattHours[slot] == nil { rodWh[slot] = chances.rodKW >= Self.leastRodKW ? chances.rodKW * 250 : 0 }
+            }
+        }
+    }
 
     /// The burner heats much faster than the panels ever do, and afterwards the boiler holds the tank's temperature.
     /// Checked against 83 stretches between oil readings, July 2022 to 2026: r = 0.96, and nothing in the summers without oil.
-    static func label(_ series: RodSeries, _ sun: Sunshine) -> [HeatSource?] {
-        var labels = [HeatSource?](repeating: nil, count: series.waterC.count)
+    private mutating func followRules(_ isUnsafe: [Bool]) {
+        let water = series.waterC
         var burns = false, holds = false
-        var lastBurnt: Int?, last: Int?
-        for index in labels.indices {
-            guard let now = series.waterC[index] else { burns = false; continue }
-            defer { last = index }
-            guard let last, let before = series.waterC[last] else { continue }
-            let watts = power(series, index)
-            if index - last > 1 {
-                let gap = fill(series, from: last, to: index, holds, sun)
-                holds = gap.holds
-                for filled in gap.slots { labels[filled] = .burner }
-                if holds { labels[index] = .burner }
-                if let end = gap.slots.last { lastBurnt = holds ? index : end }
-                continue
-            }
+        var lastBurnt: Int?
+        for index in water.indices {
+            let isLikelyBurner = isUnsafe[index] && burner[index]! >= 0.5
+            if isLikelyBurner { lastBurnt = index }
+            guard let now = water[index] else { burns = false; holds = false; continue }
+            let before = index > 0 ? water[index - 1] : nil
+            let watts = power(index)
             // Float leaves 0.3 slightly above or below.
-            let rise = (Double(now - before) * 10).rounded() / 10
-            if rise >= 5, watts < 200, power(series, index - 1) < 200 {
-                burns = true
-                holds = true
-            } else if burns, rise <= -2 || watts >= 1200 {
+            let rise = before.map { (Double(now - $0) * 10).rounded() / 10 }
+            if isUnsafe[index] {
                 burns = false
+                holds = isLikelyBurner && Double(now) >= Self.coldC
+            } else if let rise {
+                if rise >= 5, watts < 200, power(index - 1) < 200 {
+                    burns = true
+                    holds = true
+                } else if burns, rise <= -2 || watts >= 1200 {
+                    burns = false
+                }
+                if !burns, watts >= 1200 || Double(now) < Self.coldC { holds = false }
+                if burns || holds && watts < 200 && isHeld(index, rise) {
+                    setBurner(index)
+                    lastBurnt = index
+                    // Its first quarter hour can be slow.
+                    if !isUnsafe[index - 1], sources[index - 1] == .panels || sources[index - 1] == .unknown { setBurner(index - 1) }
+                }
             }
-            if !burns, watts >= 1200 || Double(now) < coldC { holds = false }
-            if burns || holds && watts < 200 && isHeld(series, index, rise) {
-                labels[index] = .burner
-                lastBurnt = index
-                // Its first quarter hour can be slow.
-                if labels[index - 1] == .panels || labels[index - 1] == .unknown { labels[index - 1] = .burner }
-            } else if watts >= 200 {
-                labels[index] = sun.probablyWarmsThePanels(time(series, index)) ? .rodAndPanels : .rod
-            } else if rise >= 0.3 {
-                let isAfterBurner = Double(before) >= hotC && lastBurnt.map { index - $0 <= burnerLasts } ?? false
-                labels[index] = !isAfterBurner && sun.reached(time(series, index)) ? .panels : .unknown
+            if isLikelyBurner {
+                sources[index] = .burner
+            } else if sources[index] != .burner {
+                sources[index] = otherSource(index, watts, rise, before, lastBurnt)
             }
         }
-        addPanels(to: &labels, series, sun)
-        return labels
     }
 
-    /// If the panels warmed the water by themselves that day, they probably did beside the rod too, unless the sun was lower then.
-    /// Right after the rod, the water went on warming on 76 % of such days, and on 37 % of the others.
-    private static func addPanels(to labels: inout [HeatSource?], _ series: RodSeries, _ sun: Sunshine) {
-        func day(_ index: Int) -> Int { Int(time(series, index) / 86_400) }
-        var lowest: [Int: Double] = [:]
-        for index in labels.indices.dropFirst() where labels[index] == .panels && labels[index - 1] == .panels {
-            lowest[day(index)] = min(lowest[day(index)] ?? 90, Sunshine.height(at: time(series, index)))
+    private mutating func setBurner(_ index: Int) {
+        sources[index] = .burner
+        burner[index] = 1
+        if index >= 4, let now = series.waterC[index], let hourAgo = series.waterC[index - 4], now - hourAgo > 2 { heatingUp[index] = 1 }
+    }
+
+    private func otherSource(_ index: Int, _ watts: Double, _ rise: Double?, _ before: Float?, _ lastBurnt: Int?) -> HeatSource? {
+        // The rod hides what the panels do: it warms the water at the sensor anywhere between hardly and 20 °C per kWh.
+        if watts >= 200 { return panelsChance(index) >= model.panels.likely ? .rodAndPanels : .rod }
+        guard let rise, let before, rise >= 0.3 else { return nil }
+        let isAfterBurner = Double(before) >= Self.hotC && lastBurnt.map { index - $0 <= Self.burnerLasts } ?? false
+        return !isAfterBurner && sun.reached((Double(series.first + index) + 0.5) * RodSeries.length) ? .panels : .unknown
+    }
+
+    private func panelsChance(_ index: Int) -> Double {
+        let inputs = quarters.inputs, neighbors = max(0, index - 1)...min(inputs.solarKW.count - 1, index + 1)
+        let last = (max(0, index - 24)..<index).last { series.waterC[$0] != nil }
+        return model.panelsChance(
+            solarKW: Double(inputs.solarKW[neighbors].reduce(0, +)) / Double(neighbors.count), solarKWh: Double(quarters.solarSoFar[index]), sun: Double(inputs.sun[index]),
+            outdoor: Double(inputs.outdoor[index]), water: last.flatMap { series.waterC[$0] }.map(Double.init)
+        )
+    }
+
+    private func isHeld(_ index: Int, _ rise: Double) -> Bool {
+        let later = series.waterC[(index + 1)..<min(series.waterC.count, index + 1 + Self.dipLasts)].compactMap { $0 }
+        guard let warmest = later.max(), let now = series.waterC[index] else { return rise >= -Self.slackC }
+        return Double(warmest - now) >= -Self.slackC - 0.01
+    }
+
+    /// From the weather and the house's electricity. The model only knows how a day compares with a usual one, so other days show what is usual.
+    private mutating func fillEmptyDays(usual days: [HeatConditions.Quarters.Day]) {
+        guard !emptyDays.isEmpty, days.count >= Self.fewestDays else { return fill(nil, nil) }
+        func usual(_ trees: HeatModel.Trees, _ inputs: @escaping (HeatConditions.Quarters.Day) -> [Double]?, _ seen: (Range<Int>) -> Float) -> ((HeatConditions.Quarters.Day) -> Double?)? {
+            var sum = 0.0, expected = 0.0
+            for day in days {
+                guard let values = inputs(day) else { continue }
+                expected += max(0, trees.value(values))
+                sum += Double(seen(day.slots))
+            }
+            guard expected > 0 else { return nil }
+            return { day in inputs(day).map { max(0, trees.value($0)) * sum / expected } }
         }
-        for index in labels.indices where labels[index] == .rod {
-            guard let needed = lowest[day(index)], sun.reached(time(series, index)), Sunshine.height(at: time(series, index)) >= needed else { continue }
-            labels[index] = .rodAndPanels
+        let burner = burner, wattHours = series.wattHours
+        fill(
+            usual(model.burnerDay, \.burnerInputs) { slots in burner[slots].reduce(0) { $0 + ($1 ?? 0) } / 4 },
+            usual(model.rodDay, \.rodInputs) { slots in wattHours[slots].reduce(0) { $0 + ($1 ?? 0) } }
+        )
+    }
+
+    private mutating func fill(_ burnerHours: ((HeatConditions.Quarters.Day) -> Double?)?, _ rodEnergy: ((HeatConditions.Quarters.Day) -> Double?)?) {
+        let empty = Set(emptyDays)
+        for day in quarters.days where empty.contains(day.slots) {
+            // A day at the edge isn't whole.
+            let share = burnerHours?(day).map { Float(min(1, $0 / 24)) }, energy = rodEnergy?(day).map { Float(min($0, day.houseKWh * 1000) * Double(day.slots.count) / 96) }
+            // The rod follows the sun.
+            let sun = quarters.inputs.solarKW[day.slots].reduce(0, +)
+            for slot in day.slots {
+                burner[slot] = share
+                heatingUp[slot] = (share ?? 0) * Float(model.shareHeatingUp)
+                if series.wattHours[slot] == nil, let energy { rodWh[slot] = sun > 0 ? energy * quarters.inputs.solarKW[slot] / sun : energy / Float(day.slots.count) }
+            }
         }
     }
 
-    private static func isHeld(_ series: RodSeries, _ index: Int, _ rise: Double) -> Bool {
-        let later = series.waterC[(index + 1)..<min(series.waterC.count, index + 1 + dipLasts)].compactMap { $0 }
-        guard let warmest = later.max(), let now = series.waterC[index] else { return rise >= -slackC }
-        return Double(warmest - now) >= -slackC - 0.01
-    }
-
-    /// What the boiler probably did between two readings that lie further apart, as the app's own often do.
-    private static func fill(_ series: RodSeries, from last: Int, to index: Int, _ holds: Bool, _ sun: Sunshine) -> (slots: Range<Int>, holds: Bool) {
-        let none = index..<index, missing = index - last - 1
-        guard missing <= longestGap, power(series, last) < 200, power(series, index) < 200,
-              let a = series.waterC[last].map(Double.init), let b = series.waterC[index].map(Double.init) else { return (none, false) }
-        if holds, min(a, b) >= hotC, b >= a - 2 { return (last + 1..<index, true) }
-        // It started or stopped at some moment in between, so about half of the time counts.
-        if b >= coldC, b - a >= 10, !sun.reached(time(series, index)) { return (index - (missing + 1) / 2..<index, true) }
-        if holds, a >= hotC { return (last + 1..<last + 1 + missing / 2, false) }
-        return (none, false)
-    }
-
-    private static func time(_ series: RodSeries, _ index: Int) -> Double { (Double(series.first + index) + 0.5) * RodSeries.length }
-
-    private static func power(_ series: RodSeries, _ index: Int) -> Double { Double(series.wattHours[index] ?? 0) * 3600 / RodSeries.length }
+    private func power(_ index: Int) -> Double { Double(series.wattHours[index] ?? 0) * 3600 / RodSeries.length }
 }
 
 /// Values that were read before the app could. Git ignores the file.

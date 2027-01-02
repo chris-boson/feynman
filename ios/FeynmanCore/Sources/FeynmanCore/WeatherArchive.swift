@@ -103,7 +103,7 @@ public actor WeatherArchiveHistory {
     /// Returns whether there is anything new. Where the archive has no values yet, the forecast fills in.
     public func update(from archive: WeatherArchive, since first: Double) async throws -> Bool {
         let time = now()
-        guard time.timeIntervalSince(askedAt) >= Self.pause else { return false }
+        guard time.timeIntervalSince(askedAt) >= Self.pause || !reaches(first) else { return false }
         askedAt = time
         let days = missingDays(since: first)
         do {
@@ -125,9 +125,11 @@ public actor WeatherArchiveHistory {
         }
     }
 
+    private func reaches(_ first: Double) -> Bool { !series.slots.isEmpty && Double(series.first * AirSeries.step) <= first }
+
     private func missingDays(since first: Double) -> ClosedRange<LocalDay> {
         let today = LocalDay(now()), start = LocalDay(seconds: first).adding(-1), step = Double(AirSeries.step)
-        guard !series.slots.isEmpty, Double(series.first) * step <= first else { return min(start, today)...today }
+        guard reaches(first) else { return min(start, today)...today }
         let end = LocalDay(seconds: Double(series.first + series.slots.count) * step)
         return min(max(start, end.adding(-Self.recentDays)), today)...today
     }

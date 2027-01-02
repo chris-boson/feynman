@@ -88,6 +88,10 @@ struct FeynmanApp: App {
                 if scenePhase == .active { await model.rodHistory.run() }
             }
             .task(id: model.rodHistory.revision) { await model.history.use(model.rodHistory.history) }
-            .task(id: model.history.revision) { await model.rodHistory.use(model.history.flows) }
+            .task(id: [model.history.revision, model.weather.archiveRevision]) { await model.rodHistory.use(model.history.flows, model.weather.archived) }
+            // The heating needs the temperature outside for years back.
+            .task(id: scenePhase) {
+                if scenePhase == .active { await model.weather.loadArchive(since: await model.rodHistory.start) }
+            }
     }
 }

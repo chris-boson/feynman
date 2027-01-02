@@ -157,7 +157,7 @@ struct StatisticsGallery: View {
             .task { await history.run() }
             .task { await rod.run() }
             .task(id: rod.revision) { await history.use(rod.history) }
-            .task(id: history.revision) { await rod.use(history.flows) }
+            .task(id: history.revision) { await rod.use(history.flows, AirLevels()) }
     }
 }
 

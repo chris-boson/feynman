@@ -14,6 +14,7 @@ final class WeatherModel: TimelineContent {
     private(set) var levels = AirLevels()
     /// What the weather models say about the area, up to some days ahead.
     private(set) var archived = AirLevels()
+    private(set) var archiveRevision = 0
     private(set) var archiveError: String?
     private(set) var error: String?
     private(set) var historyError: String?
@@ -25,6 +26,7 @@ final class WeatherModel: TimelineContent {
     var isAvailable: Bool { access != nil || levels.first != nil }
 
     @ObservationIgnored private let archive: WeatherArchive?
+    @ObservationIgnored private var archiveStart: Double?
     @ObservationIgnored private let openingArchive: Task<WeatherArchiveHistory?, Never>
 
     /// Reading a year of values would hold up the app's start.
@@ -73,14 +75,16 @@ final class WeatherModel: TimelineContent {
     }
 
     /// Comes from the internet, so it also works away from home.
-    func loadArchive() async {
-        guard let archive, let history = await openingArchive.value, let first = await opening.value?.levels.first else { return }
-        archived = await history.levels
-        revision += 1
+    /// - Parameter start: from when on others need it too.
+    func loadArchive(since start: Double? = nil) async {
+        archiveStart = [archiveStart, start].compactMap { $0 }.min()
+        guard let archive, let history = await openingArchive.value else { return }
+        let station = await opening.value?.levels.first
+        guard let first = [archiveStart, station].compactMap({ $0 }).min() else { return }
+        show(archived: await history.levels)
         do {
             if try await history.update(from: archive, since: first) {
-                archived = await history.levels
-                revision += 1
+                show(archived: await history.levels)
             }
             archiveError = nil
         } catch {
@@ -115,6 +119,12 @@ final class WeatherModel: TimelineContent {
             guard !Task.isCancelled else { return }
             historyError = error.localizedDescription
         }
+    }
+
+    private func show(archived levels: AirLevels) {
+        archived = levels
+        archiveRevision += 1
+        revision += 1
     }
 
     private func show(_ levels: AirLevels) {

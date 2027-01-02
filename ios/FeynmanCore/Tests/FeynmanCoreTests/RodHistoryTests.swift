@@ -83,11 +83,11 @@ final class RodStoreTests: XCTestCase {
 
 final class HeatSourceTests: XCTestCase {
     /// Quarter hours from the given time on: temperature, and the rod's power in watts.
-    private func history(_ start: String, _ samples: [(Double?, Double)], sun: Sunshine = Sunshine()) -> RodHistory {
+    private func history(_ start: String, _ samples: [(Double?, Double)], sun: HeatConditions = HeatConditions()) -> RodHistory {
         var series = RodSeries()
         let first = Int((try! Date(start, strategy: .iso8601)).timeIntervalSince1970 / 900)
         series.merge(Dictionary(uniqueKeysWithValues: samples.enumerated().map { (first + $0, RodSample(wattHours: $1.1 / 4, waterC: $1.0)) }))
-        return RodHistory(series, sun: sun)
+        return RodHistory(series, sun)
     }
 
     private func sources(_ history: RodHistory) -> [HeatSource?] {
@@ -114,13 +114,13 @@ final class HeatSourceTests: XCTestCase {
     }
 
     /// The inverter's log with that much solar power in some hours.
-    private func sun(_ hours: [(String, Double)]) -> Sunshine {
+    private func sun(_ hours: [(String, Double)]) -> HeatConditions {
         let rows = hours.flatMap { start, watts in
             (1...12).map { LogRow(time: try! Date(start, strategy: .iso8601) + Double($0) * 300, solarW: watts, houseFromSolarW: watts, inverterW: watts, houseW: watts) }
         }
         var series = HourlySeries()
         series.merge(FlowSum.bins(rows, seconds: 3600))
-        return Sunshine(FlowHistory(hours: series))
+        return HeatConditions(FlowHistory(hours: series))
     }
 
     func testPanelsNeedSunInThisHourOrTheOneBefore() {
@@ -131,14 +131,14 @@ final class HeatSourceTests: XCTestCase {
     }
 
     /// Only that day's total, as in the years before the log.
-    private func sun(_ date: String, solar: Double) -> Sunshine {
+    private func sun(_ date: String, solar: Double) -> HeatConditions {
         var amounts = EnergyAmounts()
         amounts.solar = solar
         amounts.houseFromSolar = solar
         // Any log makes the days before it daily totals.
         var log = HourlySeries()
         log.merge(FlowSum.bins([LogRow(time: Date(timeIntervalSince1970: day("2025-05-16").start + 300), solarW: 0, houseFromSolarW: 0, inverterW: 0, houseW: 0)], seconds: 3600))
-        return Sunshine(FlowHistory(hours: log, totals: [day(date): amounts]))
+        return HeatConditions(FlowHistory(hours: log, totals: [day(date): amounts]))
     }
 
     func testWithoutHoursTheSunMustBeHighOnASunnyDay() {
@@ -159,16 +159,6 @@ final class HeatSourceTests: XCTestCase {
         XCTAssertEqual(sources("2024-06-10T11:00:00Z", solar: 10_000), [nil, .rod])
         XCTAssertEqual(sources("2024-06-10T05:30:00Z", solar: 40_000), [nil, .rod])
         XCTAssertEqual(sources("2024-12-20T11:00:00Z", solar: 15_000), [nil, .rod])
-    }
-
-    func testPanelsSeenThatDayAlsoHelpTheRod() {
-        // Seen an hour before noon, so they help around noon, but not in the evening.
-        let seen: [(Double?, Double)] = [(40, 0), (40.5, 0), (41, 0), (45, 2000)]
-        XCTAssertEqual(sources(history("2026-09-27T10:00:00Z", seen)), [nil, .panels, .panels, .rodAndPanels])
-        let evening = Array(repeating: (Double?.some(41), 0.0), count: 20) + [(45, 2000)]
-        XCTAssertEqual(sources(history("2026-09-27T10:00:00Z", Array(seen.prefix(3)) + evening)).last ?? nil, HeatSource.rod)
-        // A single rise can be chance.
-        XCTAssertEqual(sources(history("2026-09-27T10:00:00Z", [(40, 0), (40.5, 0), (45, 2000)])), [nil, .panels, .rod])
     }
 
     func testAHotTankGoesOnWarmingAfterTheBurner() {
@@ -197,33 +187,24 @@ final class HeatSourceTests: XCTestCase {
         XCTAssertEqual(all, Array(repeating: nil, count: 8))
     }
 
-    func testFillsGapsWhileTheTankIsHot() {
-        let start: [(Double?, Double)] = [(22, 0), (30, 0), (40, 0), (50, 0), (58, 0), (59, 0)]
-        func hours(_ rest: [(Double?, Double)]) -> Double? { history("2026-11-15T01:00:00Z", start + rest).days[0].hours[.burner] }
-        let gap = Array(repeating: (Double?.none, 0.0), count: 8)
-        XCTAssertEqual(hours(gap + [(59, 0)]), 3.5)
-        // It stopped somewhere in between.
-        XCTAssertEqual(hours(gap + [(40, 0)]), 2.25)
-        XCTAssertEqual(hours(Array(repeating: (nil, 0), count: 33) + [(59, 0)]), 1.25)
+    /// On a November night, from one o'clock on.
+    private func burnerHours(_ parts: [[Double?]]) -> Double {
+        history("2026-11-17T00:00:00Z", parts.joined().map { ($0, 0) }).days[0].hours[.burner] ?? 0
     }
 
-    func testFindsTheBurnerBetweenReadingsFarApart() {
-        func hours(_ start: String) -> Double? {
-            history(start, [(25, 0)] + Array(repeating: (Double?.none, 0.0), count: 8) + [(58, 0), (58, 0)]).days[0].hours[.burner]
-        }
-        XCTAssertEqual(hours("2026-11-15T02:00:00Z"), 1.5)
-        // By day it may have been the panels.
-        XCTAssertNil(hours("2026-06-10T09:00:00Z"))
+    func testTheModelFindsTheBurnerInGaps() {
+        func level(_ degrees: Double?, _ count: Int) -> [Double?] { Array(repeating: degrees, count: count) }
+        // It went on while the tank was hot.
+        XCTAssertEqual(burnerHours([level(22, 8), [30, 40, 50, 58, 59], level(nil, 8), level(59, 8), [45, 38, 33, 30, 28, 27], level(26, 40)]), 4.8, accuracy: 0.3)
+        // It started in the gap.
+        XCTAssertEqual(burnerHours([level(25, 16), level(nil, 8), [58, 58.5, 58.5, 58.4, 48, 40, 34, 30], level(28, 30)]), 2.4, accuracy: 0.3)
+        XCTAssertLessThan(burnerHours([level(25, 16), level(nil, 8), level(25, 30)]), 0.2)
     }
 
     func testKnowsHowHighTheSunIs() {
         func height(_ time: String) -> Double { Sunshine.height(at: try! Date(time, strategy: .iso8601).timeIntervalSince1970 + 450) }
         XCTAssertEqual(height("2026-12-21T12:00:00Z"), 18.01, accuracy: 0.01)
         XCTAssertEqual(height("2024-03-20T16:00:00Z"), 12.93, accuracy: 0.01)
-    }
-
-    func testAGapEndsTheBurner() {
-        XCTAssertEqual(sources(history("2026-01-10T03:00:00Z", [(20, 0), (28, 0), (nil, 0), (30, 0), (30.1, 0)])), [nil, .burner, nil, nil, nil])
     }
 
     func testStartsWithTheValuesFromTheBuild() async throws {
