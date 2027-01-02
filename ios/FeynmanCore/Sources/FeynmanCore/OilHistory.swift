@@ -161,7 +161,11 @@ public struct OilHistory: Equatable, Sendable {
     }
 
     private static func isEstimated(_ meter: Meter, _ start: Double, _ end: Double) -> Bool {
-        if let open = meter.open, end > open.lowerBound { return true }
+        if let open = meter.open, end > open.lowerBound {
+            // A few hours after a reading don't make a whole year an estimate.
+            let all = meter.at(end) - meter.at(start)
+            if start >= open.lowerBound || all <= 0 || meter.at(end) - meter.at(open.lowerBound) > 0.1 * all { return true }
+        }
         return meter.water.coverage(from: start, to: end) >= 0.95 && meter.water.readShare(from: start, to: end) < 0.5
     }
 

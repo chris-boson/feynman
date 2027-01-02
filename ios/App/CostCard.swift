@@ -307,7 +307,7 @@ private struct Figure: View {
     }
 }
 
-private extension View {
+extension View {
     @ViewBuilder func onVisibility(_ action: @escaping (Bool) -> Void) -> some View {
         if #available(iOS 18, *) {
             onScrollVisibilityChange(threshold: 0.01, action)

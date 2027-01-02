@@ -85,6 +85,11 @@ public enum Format {
         return (euros <= -0.005 ? "−€" : "€") + size
     }
 
+    /// For estimates.
+    public static func roundMoney(_ euros: Double) -> String {
+        (euros <= -0.5 ? "−€" : "€") + abs(euros).formatted(.number.precision(.fractionLength(0)).locale(Locale(identifier: "en_US")))
+    }
+
     public static func percent(_ value: Double?) -> String {
         value.map { "\(Int($0.rounded())) %" } ?? "–"
     }

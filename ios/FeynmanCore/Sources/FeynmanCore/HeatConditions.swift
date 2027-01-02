@@ -101,6 +101,18 @@ public struct HeatConditions: Equatable, Sendable {
         return result
     }
 
+    /// The mean temperature outside and the solar power of whole days. Nil where one of them isn't known.
+    func weather(from first: LocalDay, to last: LocalDay) -> [(day: LocalDay, outdoor: Double, solarKWh: Double)?] {
+        guard !outdoor.isEmpty, first <= last else { return [] }
+        let start = Int(first.start / RodSeries.length)
+        let temperatures = outdoorTemperatures(start, Int(last.adding(1).start / RodSeries.length) - start)
+        return (0...first.days(until: last)).map { first.adding($0) }.map { day in
+            guard let solar = solarKWh[day] else { return nil }
+            let slots = Int(day.start / RodSeries.length) - start..<Int(day.adding(1).start / RodSeries.length) - start
+            return (day, Double(temperatures[slots].reduce(0, +)) / Double(slots.count), solar)
+        }
+    }
+
     private func addClock(_ day: LocalDay, _ slots: Range<Int>, _ first: Int, to result: inout Quarters) {
         let zone = LocalDay.calendar.timeZone
         func offset(_ slot: Int) -> Int { zone.secondsFromGMT(for: Date(timeIntervalSince1970: Double(first + slot) * RodSeries.length)) }

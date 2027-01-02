@@ -3,7 +3,7 @@ import Foundation
 /// The heat from the oil, the rod and the solar panels.
 public struct HeatBar: Equatable, Sendable {
     /// A litre of heating oil holds about 10 kWh, and an older boiler turns about 85 % of it into usable heat.
-    static let wattHoursPerLitre = 10_000 * 0.85
+    public static let wattHoursPerLitre = 10_000 * 0.85
 
     public let start: Double
     public let end: Double
