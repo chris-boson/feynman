@@ -141,7 +141,7 @@ struct HeatLabels {
         let inputs = quarters.inputs, neighbors = max(0, index - 1)...min(inputs.solarKW.count - 1, index + 1)
         let last = (max(0, index - 24)..<index).last { series.waterC[$0] != nil }
         return model.panelsChance(
-            solarKW: Double(inputs.solarKW[neighbors].reduce(0, +)) / 3, solarKWh: Double(quarters.solarSoFar[index]), sun: Double(inputs.sun[index]),
+            solarKW: Double(inputs.solarKW[neighbors].reduce(0, +)) / Double(neighbors.count), solarKWh: Double(quarters.solarSoFar[index]), sun: Double(inputs.sun[index]),
             outdoor: Double(inputs.outdoor[index]), water: last.flatMap { series.waterC[$0] }.map(Double.init)
         )
     }
