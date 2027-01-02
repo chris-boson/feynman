@@ -70,13 +70,15 @@ struct WeatherSection: View {
 
     private func archiveLegend(_ metric: WeatherMetric, _ value: String) -> some View {
         HStack(spacing: 6) {
-            Path { path in
-                path.move(to: CGPoint(x: 0, y: 4))
-                path.addLine(to: CGPoint(x: 20, y: 4))
+            if metric != .rainfall {
+                Path { path in
+                    path.move(to: CGPoint(x: 0, y: 4))
+                    path.addLine(to: CGPoint(x: 20, y: 4))
+                }
+                .stroke(WeatherDrawing.archiveColor, style: WeatherDrawing.archiveLine)
+                .frame(width: 20, height: 8)
+                .accessibilityHidden(true)
             }
-            .stroke(metric == .rainfall ? .clear : WeatherDrawing.archiveColor, style: WeatherDrawing.archiveLine)
-            .frame(width: metric == .rainfall ? 0 : 20, height: 8)
-            .accessibilityHidden(true)
             Text(metric == .wind ? "Archive and forecast, gusts" : "Archive and forecast")
             Spacer(minLength: 8)
             Text(value).monospacedDigit()
@@ -176,11 +178,12 @@ private struct WeatherDrawing: TimelineDrawing {
     }
 
     func draw(_ context: GraphicsContext, _ plot: TimelinePlot) {
-        drawForecast(context, plot)
         for bar in rainfall where bar.millimetres > 0 {
             let left = plot.x(bar.time - bar.length / 2), right = plot.x(bar.time + bar.length / 2), top = plot.y(bar.millimetres)
             context.fill(Path(CGRect(x: left, y: top, width: right - left, height: plot.area.maxY - top)), with: .color(.charging))
         }
+        // After the rain's bars, which would cover its name.
+        drawForecast(context, plot)
         context.drawCurve(points, plot, metric == .rain ? .charging : .discharging) { plot.y($0) }
         for run in archived.split(whereSeparator: { $0.mean == nil }) {
             var line = Path()
