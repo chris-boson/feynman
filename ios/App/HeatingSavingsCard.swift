@@ -83,7 +83,7 @@ struct HeatingSavingsCard: View {
         let wattHours = share > 0.005 && sum.hours > 0 ? sum.amounts.rod : nil
         return Line(
             name: "Heating rod", color: .rod, litres: wattHours.map { $0 / Self.wattHoursPerLitre }, euros: wattHours == nil ? nil : costs.flatMap { $0.hasValues ? $0.rod.saved : nil },
-            note: wattHours == nil ? "Not measured in this time." : share < 0.95 ? "Measured for \(Format.percent(share * 100)) of this time. Only that counts here." : "Measured."
+            note: wattHours == nil ? "Not measured in this time." : share < 0.95 ? "Measured for \(Format.percent(share * 100)) of this time. Only that counts here." : "From its measured electricity; the oil it replaced is calculated."
         )
     }
 

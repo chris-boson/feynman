@@ -130,6 +130,9 @@ struct HeatingTimelineView: View {
             // The graph must not move when a value appears.
             Text(value(lane) ?? " ").font(.caption).foregroundStyle(.secondary).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.6)
+            if let origin = origin(lane) {
+                Text(origin).font(.caption2).foregroundStyle(.secondary).monospacedDigit().lineLimit(2, reservesSpace: true).minimumScaleFactor(0.8)
+            }
         }
         .padding(.top, lane == .water ? 0 : 8)
         .accessibilityElement(children: .combine)
@@ -137,9 +140,9 @@ struct HeatingTimelineView: View {
 
     private var figures: some View {
         let start = model.shown.start, end = model.shown.end
-        let sum = rod.history.sum(from: start, to: end)
+        let sum = rod.history.sum(from: start, to: end), burnt = oil.history.bar(from: start, to: end)
         return HStack(alignment: .top, spacing: 0) {
-            figure("Oil", (isOilEstimated ? "~ " : "") + Format.litres(oil.history.used(from: start, to: end)))
+            figure("Oil", (burnt.map { $0.isEstimated || $0.isSplit } ?? false ? "~ " : "") + Format.litres(burnt?.litres))
             Divider()
             figure("Heating rod", (isMostlyMeasured(sum) ? "" : "~ ") + Format.energy(sum.allWattHours))
             Divider()
@@ -149,9 +152,6 @@ struct HeatingTimelineView: View {
     }
 
     private func isMostlyMeasured(_ rod: RodBar) -> Bool { rod.estimatedWattHours <= 0.02 * (rod.allWattHours ?? 0) }
-
-    /// Up to the last reading it's the meter's own number.
-    private var isOilEstimated: Bool { oil.history.estimate != nil && oil.history.last.map { model.shown.end > $0.start } ?? false }
 
     private func figure(_ name: String, _ value: String) -> some View {
         VStack(spacing: 4) {
@@ -170,7 +170,7 @@ struct HeatingTimelineView: View {
         let rodEnergy = (isMostlyMeasured(rodBar) ? "" : "about ") + Format.energy(rodBar.allWattHours)
         return VStack(alignment: .leading, spacing: 8) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: legendWidth), alignment: .leading)], alignment: .leading, spacing: 6) {
-                legend(.burner, (heat.isBurnerEstimated ? "about " : "") + Format.energy(heat.burnerWh))
+                legend(.burner, (heat.isBurnerEstimated || heat.isBurnerSplit ? "about " : "") + Format.energy(heat.burnerWh))
                 legend(.rod, rodEnergy)
             }
             // Too long for half the width.
@@ -183,7 +183,7 @@ struct HeatingTimelineView: View {
 
     private func legend(_ source: HeatSource, _ value: String) -> some View {
         HStack(spacing: 6) {
-            Circle().fill(source.color).frame(width: 10, height: 10)
+            Circle().fill(source == .panels ? Self.estimated(.panels) : source.color).frame(width: 10, height: 10)
             Text(source.name).foregroundStyle(.secondary)
             Text(value).monospacedDigit()
         }
@@ -217,13 +217,15 @@ struct HeatingTimelineView: View {
         .accessibilityAdjustableAction { model.step($0 == .increment ? 1 : -1) }
     }
 
+    private static func estimated(_ source: HeatSource) -> Color { source.color.opacity(0.5) }
+
     private func bars(_ lane: HeatingLane, _ detail: Detail, _ viewport: Viewport) -> [HeatingDrawing.Bar] {
         switch lane {
         case .water: []
         case .heat: content.heatBars(viewport).map {
-            .init(start: $0.start, end: $0.end, parts: [(($0.burnerWh ?? 0) / 1000, HeatSource.burner.color.opacity($0.isBurnerEstimated ? 0.5 : 1)), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color), ($0.estimatedRodWh / 1000, HeatSource.rod.color.opacity(0.5)), (($0.panels?.middle ?? 0) / 1000, HeatSource.panels.color)])
+            .init(start: $0.start, end: $0.end, parts: [(($0.burnerWh ?? 0) / 1000, $0.isBurnerEstimated ? Self.estimated(.burner) : HeatSource.burner.color), (($0.rodWh ?? 0) / 1000, HeatSource.rod.color), ($0.estimatedRodWh / 1000, Self.estimated(.rod)), (($0.panels?.middle ?? 0) / 1000, Self.estimated(.panels))])
         }
-        case .rod: rod.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [(($0.wattHours ?? 0) / 1000, HeatSource.rod.color), ($0.estimatedWattHours / 1000, HeatSource.rod.color.opacity(0.5))]) }
+        case .rod: rod.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [(($0.wattHours ?? 0) / 1000, HeatSource.rod.color), ($0.estimatedWattHours / 1000, Self.estimated(.rod))]) }
         case .oil: oil.history.bars(detail, in: viewport).map { .init(start: $0.start, end: $0.end, parts: [($0.litres, .oil.opacity($0.isEstimated ? 0.5 : 1))]) }
         }
     }
@@ -251,7 +253,7 @@ struct HeatingTimelineView: View {
             }
         case .heat:
             return content.heatBar(at: time, in: model.shown).map {
-                "Burner \($0.isBurnerEstimated ? "about " : "")\(Format.energy($0.burnerWh)), rod \(rodText($0.rodWh, $0.estimatedRodWh))\($0.panels.map { ", panels about \(Format.energy($0.middle))" } ?? "")\(inHour)"
+                "Burner \($0.isBurnerEstimated || $0.isBurnerSplit ? "about " : "")\(Format.energy($0.burnerWh)), rod \(rodText($0.rodWh, $0.estimatedRodWh))\($0.panels.map { ", panels about \(Format.energy($0.middle))" } ?? "")\(inHour)"
             }
         case .rod:
             return content.rodBar(at: time, in: model.shown).map { bar in
@@ -261,9 +263,36 @@ struct HeatingTimelineView: View {
             }
         case .oil:
             return content.oilBar(at: time, in: model.shown).map {
-                ($0.isEstimated ? "about " : "") + ($0.litres < 9.95 ? String(format: "%.1f l", $0.litres) : Format.litres($0.litres))
-                    + (isHour || !$0.isEstimated ? inHour : " (\(Format.litres($0.estimatedRange.lowerBound)) to \(Format.litres($0.estimatedRange.upperBound)))")
+                ($0.isEstimated || $0.isSplit ? "about " : "") + ($0.litres < 9.95 ? String(format: "%.1f l", $0.litres) : Format.litres($0.litres))
+                    + (isHour || !$0.isEstimated && !$0.isSplit ? inHour : " (\(Format.litres($0.estimatedRange.lowerBound)) to \(Format.litres($0.estimatedRange.upperBound)))")
             }
+        }
+    }
+
+    /// Where the numbers come from: for the selected bar, or in general.
+    private func origin(_ lane: HeatingLane) -> String? {
+        switch lane {
+        case .water: return nil
+        case .heat:
+            guard let bar = selectedTime.flatMap({ content.heatBar(at: $0, in: model.shown) }) else {
+                return "Burner from the oil meter, rod measured. Paler parts are estimated, solar panels always."
+            }
+            let burner = bar.burnerWh == nil ? "" : bar.isBurnerEstimated ? "Burner: estimated. " : bar.isBurnerSplit ? "Burner: oil meter, split estimated. " : "Burner: oil meter. "
+            let rod = bar.estimatedRodWh > 0.1 * (bar.rodWh ?? 0) ? "Rod: estimated. " : bar.rodWh == nil ? "" : "Rod: measured. "
+            return burner + rod + (bar.panels.map { "Panels: from the solar power, \(Format.energy($0.low)) to \(Format.energy($0.high))." } ?? "")
+        case .rod:
+            guard let bar = selectedTime.flatMap({ content.rodBar(at: $0, in: model.shown) }) else { return "Measured. Paler parts are estimated for times without readings." }
+            if bar.estimatedWattHours > 0.1 * (bar.allWattHours ?? 0) { return "Not measured all the time. The rest is estimated from the water, the weather and the house's electricity." }
+            return bar.wattHours == nil ? "No readings." : "Measured."
+        case .oil:
+            guard let bar = selectedTime.flatMap({ content.oilBar(at: $0, in: model.shown) }) else {
+                return "From your meter readings; their split over the days is estimated. Paler bars come after the last reading."
+            }
+            if bar.isEstimated { return "After the last meter reading, estimated from the burner's hours. Your next reading corrects it." }
+            guard bar.isSplit else { return "From your meter readings." }
+            guard let around = oil.history.readings(around: bar.start, bar.end) else { return "From your meter readings, their split over the days is estimated." }
+            let days = [around.first, around.last].map { $0.date.text(.dateTime.day().month().year()) }
+            return "The meter: \(Format.litres(around.litres)) from \(days[0]) to \(days[1]). Only the split over this time is estimated."
         }
     }
 
@@ -287,8 +316,7 @@ struct HeatingTimelineView: View {
         "What heated the water is estimated from how its temperature changes. Water that stays hot by itself counts as heated by the burner. "
             + "A line in two colors: the rod ran, and the panels probably helped, judging by the sun, the temperature outside and how warm the tank already was. "
             + "Where readings of the water are missing, a small model that learned from the other years estimates the burner, also from the weather and the house's electricity. "
-            + "Burner: rooms and hot water, 10 kWh per litre and 85 % efficiency. Oil follows the burner's hours between two meter readings; paler bars are estimated, since the last reading or for days on which nobody read the water. "
-            + "Paler parts of the heating rod are estimated too. They don't count in the costs and savings. "
+            + "Burner: rooms and hot water, 10 kWh per litre and 85 % efficiency. Oil between two meter readings is the meter's own sum, split by the burner's hours. Paler parts are estimated. Those of the heating rod don't count in the costs and savings. "
             + "Solar panels: estimated from the solar power of each day and hour, so short stretches are only rough. Temperature and rod: \(origin)"
     }
 }

@@ -30,6 +30,27 @@ final class HeatTests: XCTestCase {
         XCTAssertEqual(oil.months.map(\.litres).reduce(0, +), 106, accuracy: 0.001)
     }
 
+    func testOnlyTheSplitBetweenReadingsIsEstimated() throws {
+        let oil = OilHistory(readings, water: water())
+        func bar(_ from: String, _ to: String) throws -> OilBar { try XCTUnwrap(oil.bar(from: day(from).start, to: day(to).start)) }
+        let whole = try bar("2025-12-22", "2026-01-11")
+        XCTAssertFalse(whole.isEstimated || whole.isSplit)
+        XCTAssertEqual(whole.estimatedRange, 106...106)
+        let single = try bar("2026-01-01", "2026-01-02")
+        XCTAssertFalse(single.isEstimated)
+        XCTAssertTrue(single.isSplit)
+        XCTAssertEqual(single.splitLitres, 2, accuracy: 0.001)
+        // One whole stretch, and a part of the one before.
+        let mixed = try bar("2025-12-31", "2026-01-11")
+        XCTAssertEqual(mixed.splitLitres, 10, accuracy: 0.001)
+        XCTAssertEqual(mixed.estimatedRange.upperBound, 16 + 10 / 3, accuracy: 0.001)
+        let around = try XCTUnwrap(oil.readings(around: day("2026-01-03").start, day("2026-01-04").start))
+        XCTAssertEqual(around.first, day("2026-01-01"))
+        XCTAssertEqual(around.last, day("2026-01-11"))
+        XCTAssertEqual(around.litres, 6)
+        XCTAssertNil(oil.readings(around: day("2026-01-10").start, day("2026-01-12").start))
+    }
+
     func testOilIsEvenWhereTheBurnerWasMostlyMissed() {
         let oil = OilHistory([reading("2026-01-01", 0), reading("2026-01-11", 200)], water: water())
         XCTAssertEqual(oil.used(from: day("2026-01-01").start, to: day("2026-01-02").start)!, 20, accuracy: 0.001)
