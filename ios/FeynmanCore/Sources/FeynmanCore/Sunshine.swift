@@ -33,24 +33,32 @@ public struct Sunshine: Equatable, Sendable {
         return Self.height(at: time) >= Self.highDegrees && days[LocalDay(seconds: time)].map { $0 >= Self.sunnyDay } ?? true
     }
 
-    /// The rod hides what the panels do: it warms the water at the sensor anywhere between hardly and 20 °C per kWh.
-    /// So this is the chance, fitted to hours without the rod. On sunny days, 87 % of the stretches right after the rod went on warming, in the dark none.
-    func probablyWarmsThePanels(_ time: Double) -> Bool {
-        guard reached(time), let energy = days[LocalDay(seconds: time)] else { return false }
-        let height = Self.height(at: time) / 10, solar = Double(energy) / 10
-        return 0.55 * height * solar - 0.45 * height - 1.1 * solar > 2.2
-    }
-
     private func bright(_ hour: Int) -> Bool? {
         let index = hour - firstHour
         return hours.indices.contains(index) ? hours[index] : nil
     }
 
     /// The sun's height in degrees, for a rounded place.
-    static func height(at time: Double) -> Double {
+    static func height(at time: Double) -> Double { height(at: time, dayOfYear(time)) }
+
+    /// In the middle of each quarter hour. Asking the calendar every time would take far longer than the rest.
+    static func heights(from first: Int, count: Int) -> [Float] {
+        var day = Int.min, number = 0.0
+        return (first..<first + count).map { slot in
+            let time = (Double(slot) + 0.5) * RodSeries.length
+            if slot / 96 != day {
+                day = slot / 96
+                number = dayOfYear(time)
+            }
+            return Float(height(at: time, number))
+        }
+    }
+
+    private static func dayOfYear(_ time: Double) -> Double { Double(utc.ordinality(of: .day, in: .year, for: Date(timeIntervalSince1970: time))!) }
+
+    private static func height(at time: Double, _ day: Double) -> Double {
         let latitude = 48 * Double.pi / 180, longitude = 8.0
         let midnight = (time / 86_400).rounded(.down) * 86_400
-        let day = Double(utc.ordinality(of: .day, in: .year, for: Date(timeIntervalSince1970: time))!)
         let tilt = -23.44 * cos(2 * .pi / 365 * (day + 10)) * .pi / 180
         let angle = 15 * ((time - midnight) / 3600 + longitude / 15 - 12) * .pi / 180
         return asin(sin(latitude) * sin(tilt) + cos(latitude) * cos(tilt) * cos(angle)) * 180 / .pi

@@ -95,7 +95,7 @@ public struct AirLevels: Sendable {
         }
     }
 
-    private let quarters: AirSeries
+    let quarters: AirSeries
     private let hours: [Block]
     private let days: [Block]
     private let weeks: [Block]

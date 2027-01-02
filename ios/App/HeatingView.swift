@@ -85,8 +85,8 @@ private struct OilSummary: View {
                 .buttonStyle(.bordered).controlSize(.small)
             }
             if let estimate = history.estimate {
-                Text("Includes about \(Format.litres(estimate.litres)) since then, estimated from how long the burner heated the water. Your next reading corrects it."
-                    + (estimate.knownShare < 0.9 ? " For \(Int(((1 - estimate.knownShare) * 100).rounded())) % of that time there are no temperatures, so it may be more." : ""))
+                Text("Includes about \(Format.litres(estimate.litres)) since then, probably \(Format.litres(estimate.range.lowerBound)) to \(Format.litres(estimate.range.upperBound)). It is estimated from the water temperature, the weather and the house's electricity. Your next reading corrects it."
+                    + (estimate.knownShare < 0.9 ? " Nothing is known about \(Int(((1 - estimate.knownShare) * 100).rounded())) % of that time, so it may be more." : ""))
                     .font(.caption).foregroundStyle(.secondary)
             }
             if history.level == nil {

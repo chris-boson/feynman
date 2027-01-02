@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "FeynmanCore", targets: ["FeynmanCore"])],
     targets: [
-        .target(name: "FeynmanCore"),
-        .testTarget(name: "FeynmanCoreTests", dependencies: ["FeynmanCore"]),
+        .target(name: "FeynmanCore", resources: [.process("Resources")]),
+        .testTarget(name: "FeynmanCoreTests", dependencies: ["FeynmanCore"], resources: [.process("Resources")]),
     ]
 )
