@@ -33,7 +33,7 @@ struct HeatingSavingsCard: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Heating savings").font(.headline)
                 Spacer()
-                Text(litres.isEmpty ? "–" : "~ " + (price == nil ? Format.litres(litres.reduce(0, +)) : Format.money(euros.reduce(0, +)))).font(.title3.bold())
+                Text((price == nil ? litres : euros).isEmpty ? "–" : "~ " + (price == nil ? Format.litres(litres.reduce(0, +)) : Format.roundMoney(euros.reduce(0, +)))).font(.title3.bold())
             }
             ForEach(lines) { line in
                 VStack(alignment: .leading, spacing: 3) {
@@ -42,7 +42,7 @@ struct HeatingSavingsCard: View {
                         Text(line.name)
                         Spacer(minLength: 8)
                         Text(line.litres.map { "~ " + Format.litres($0) } ?? "–").foregroundStyle(.secondary)
-                        if price != nil { Text(Format.money(line.euros)).fontWeight(.semibold).frame(minWidth: 64, alignment: .trailing) }
+                        if price != nil { Text(line.euros.map(Format.roundMoney) ?? "–").fontWeight(.semibold).frame(minWidth: 64, alignment: .trailing) }
                     }
                     .font(.subheadline).lineLimit(1).minimumScaleFactor(0.7)
                     // Always two lines, so that the page doesn't jump.
@@ -50,7 +50,7 @@ struct HeatingSavingsCard: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            Text("Estimated. Days away are recognized by the house's electricity, from May 2025 on. Their oil is compared with what the house usually needs at home in the same weather. "
+            Text("Estimated. Days away are recognized by the house's electricity, from May 2025 on. Their oil is compared with what the house usually needs at home in the same weather. Long times with the boiler off don't count. "
                 + (price == nil ? "Enter an oil price in the settings to see euros." : "Euros use the oil price in the settings; the rod's are less its electricity."))
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -66,21 +66,23 @@ struct HeatingSavingsCard: View {
 
     private var reducedMode: Line {
         let saved = savings.saved(from: range.start, to: range.end)
-        let note = saved.map { saved in
-            "\(saved.daysAway) \(saved.daysAway == 1 ? "day" : "days") away in the heating season\(saved.daysUnsure > 0 ? ", \(saved.daysUnsure) unsure" : ""). Probably \(Format.litres(saved.range.lowerBound)) to \(Format.litres(saved.range.upperBound))."
-        }
+        let unknown = savings.unknown(from: range.start, to: range.end)
+        let gaps = (unknown.unsure > 0 ? ", \(unknown.unsure) unsure" : "") + (unknown.missing > 0 ? ", \(unknown.missing) without data" : "")
+        let away = saved?.daysAway ?? 0
+        let note = "\(away) \(away == 1 ? "day" : "days") away from October to April\(gaps)." + (saved.map { " Probably \(Format.litres($0.range.lowerBound)) to \(Format.litres($0.range.upperBound))." } ?? "")
         return Line(
             name: "Reduced while away", color: .oil, litres: saved?.litres, euros: saved.flatMap { saved in price.map { $0 * saved.litres } },
-            note: note ?? "No counted days away from October to April in this time."
+            note: note
         )
     }
 
     private var heatingRod: Line {
         let share = energy.flows.rodCoverage(from: range.start, to: range.end)
-        let sum = energy.costs?.sum(from: range.start, to: range.end)
-        let wattHours = rod.history.sum(from: range.start, to: range.end).wattHours
+        // Litres and euros from the same log, so that they fit together.
+        let costs = energy.costs?.sum(from: range.start, to: range.end), sum = energy.flows.sum(from: range.start, to: range.end)
+        let wattHours = share > 0.005 && sum.hours > 0 ? sum.amounts.rod : nil
         return Line(
-            name: "Heating rod", color: .rod, litres: wattHours.map { $0 / Self.wattHoursPerLitre }, euros: wattHours == nil ? nil : sum.flatMap { $0.hasValues ? $0.rod.saved : nil },
+            name: "Heating rod", color: .rod, litres: wattHours.map { $0 / Self.wattHoursPerLitre }, euros: wattHours == nil ? nil : costs.flatMap { $0.hasValues ? $0.rod.saved : nil },
             note: wattHours == nil ? "Not measured in this time." : share < 0.95 ? "Measured for \(Format.percent(share * 100)) of this time. Only that counts here." : "Measured."
         )
     }

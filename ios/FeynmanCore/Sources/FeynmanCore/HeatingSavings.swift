@@ -8,8 +8,14 @@ public struct HeatingSavings: Equatable, Sendable {
         public let range: ClosedRange<Double>
         /// Those that count.
         public let daysAway: Int
-        /// Days of the heating season on which nobody can tell. They don't count.
-        public let daysUnsure: Int
+    }
+
+    /// Days of the heating season about which nothing is known.
+    public struct Unknown: Equatable, Sendable {
+        /// Someone may have been home.
+        public let unsure: Int
+        /// Without power, weather or water readings.
+        public let missing: Int
     }
 
     /// One day, in order and without holes.
@@ -24,7 +30,7 @@ public struct HeatingSavings: Equatable, Sendable {
         let outdoor: Double
         let solarKWh: Double
 
-        var isHeating: Bool { day.month >= 10 || day.month <= 4 }
+        var isHeating: Bool { HeatingSavings.isHeating(day) }
         var winter: LocalDay { HeatingYear.first(of: day) }
     }
 
@@ -43,11 +49,12 @@ public struct HeatingSavings: Equatable, Sendable {
     /// What each counted day saved. Single days can be negative, only the sum means something.
     private var days: [Counted] = []
     private var unsure: [Double] = []
+    private var missing: [Double] = []
 
     public init() {}
 
-    public init(_ flows: FlowHistory, _ conditions: HeatConditions, oil: OilHistory, water: RodHistory) {
-        let isHome = Presence(flows).isHome
+    public init(_ flows: FlowHistory, _ conditions: HeatConditions, oil: OilHistory, water: RodHistory, today: LocalDay = LocalDay(.now)) {
+        let presence = Presence(flows), isHome = presence.isHome
         guard let first = isHome.keys.min(), let last = isHome.keys.max() else {
             self.init()
             return
@@ -61,6 +68,18 @@ public struct HeatingSavings: Equatable, Sendable {
             }
         }
         self.init(runs)
+        let known = Set(runs.joined().filter { $0.isHome != nil || presence.unsure.contains($0.day) }.map(\.day))
+        for day in flows.days.map(\.day) + Self.days(from: flows.days.last?.day.adding(1), before: today) where Self.isHeating(day) && day < today {
+            let middle = day.start + 12 * 3600
+            if !known.contains(day) { missing.append(middle) } else if presence.unsure.contains(day) { unsure.append(middle) }
+        }
+    }
+
+    private static func isHeating(_ day: LocalDay) -> Bool { day.month >= 10 || day.month <= 4 }
+
+    private static func days(from first: LocalDay?, before end: LocalDay) -> [LocalDay] {
+        guard let first, first < end else { return [] }
+        return (0..<first.days(until: end)).map { first.adding($0) }
     }
 
     private static func day(_ weather: (day: LocalDay, outdoor: Double, solarKWh: Double), _ oil: OilHistory, _ water: RodHistory, _ isHome: Bool?) -> Day? {
@@ -100,7 +119,6 @@ public struct HeatingSavings: Equatable, Sendable {
             }
         }
         guard usual.count >= Self.fewestDays, stays >= Self.fewestStays, let line = Self.line(usual) else { return }
-        unsure = runs.joined().filter { $0.isHome == nil && $0.isHeating }.map { $0.day.start + 12 * 3600 }
         days = away.map { day, inputs, used in Counted(middle: day.start + 12 * 3600, litres: max(0, (line * inputs).sum()) - used) }
     }
 
@@ -124,6 +142,11 @@ public struct HeatingSavings: Equatable, Sendable {
         guard !days.isEmpty else { return nil }
         let sum = days.reduce(0) { $0 + $1.litres }, isLong = end - start > 200 * 86_400
         let below = isLong ? 0.2 * abs(sum) : max(15, 0.35 * abs(sum)), above = isLong ? 0.25 * abs(sum) : below
-        return Saved(litres: sum, range: max(0, sum - below)...max(0, sum + above), daysAway: days.count, daysUnsure: unsure.filter { (start..<end).contains($0) }.count)
+        return Saved(litres: sum, range: max(0, sum - below)...max(0, sum + above), daysAway: days.count)
+    }
+
+    public func unknown(from start: Double, to end: Double) -> Unknown {
+        func count(_ days: [Double]) -> Int { days.reduce(0) { $0 + ((start..<end).contains($1) ? 1 : 0) } }
+        return Unknown(unsure: count(unsure), missing: count(missing))
     }
 }

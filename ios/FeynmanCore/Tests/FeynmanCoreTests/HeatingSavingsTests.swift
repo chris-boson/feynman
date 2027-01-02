@@ -36,6 +36,14 @@ final class HeatingSavingsTests: XCTestCase {
         XCTAssertNil(saved(days(60) { $0 % 20 < 6 }.days))
     }
 
+    func testCountsDaysOfTheHeatingSeasonWithoutData() {
+        let start = Int(LocalDay("2026-04-20")!.start / 3600)
+        var log = HourlySeries()
+        log.merge(Dictionary(uniqueKeysWithValues: (start..<start + 24 * 5).map { ($0, FlowSum()) }))
+        let savings = HeatingSavings(FlowHistory(hours: log), HeatConditions(), oil: OilHistory(), water: RodHistory(), today: LocalDay("2026-05-10")!)
+        XCTAssertEqual(savings.unknown(from: LocalDay("2026-04-01")!.start, to: LocalDay("2026-06-01")!.start), .init(unsure: 0, missing: 11))
+    }
+
     func testLeavesOutAHeatingThatWasOff() throws {
         let house = days(120, isHome: { $0 % 15 < 5 }, burnerHours: { (95..<105).contains($0) ? 0 : 8 })
         XCTAssertEqual(try XCTUnwrap(saved(house.days)).daysAway, 70)

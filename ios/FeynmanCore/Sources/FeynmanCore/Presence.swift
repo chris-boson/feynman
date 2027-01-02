@@ -17,6 +17,8 @@ struct Presence: Equatable, Sendable {
 
     /// Without the days on which it can't be told.
     private(set) var isHome: [LocalDay: Bool] = [:]
+    /// The others for which there is some power.
+    private(set) var unsure: Set<LocalDay> = []
 
     init(_ flows: FlowHistory) {
         // Daily totals say nothing about busy hours.
@@ -28,7 +30,10 @@ struct Presence: Equatable, Sendable {
                 return Hour(houseW: max(0, sum.amounts.house - sum.car) / sum.hours, solarW: sum.amounts.solar / sum.hours, carWh: sum.car)
             }
         }
-        for (day, answer) in zip(days, Self.answers(hours)) { isHome[day.day] = answer }
+        for (index, answer) in Self.answers(hours).enumerated() {
+            let day = days[index].day
+            if let answer { isHome[day] = answer } else if !hours[index].isEmpty { unsure.insert(day) }
+        }
     }
 
     /// Nil where it can't be told.
