@@ -62,7 +62,7 @@ public struct RodBar: Equatable, Sendable {
 public struct RodHistory: Equatable, Sendable {
     private struct Sum: Equatable, Sendable {
         var wattHours = 0.0, degrees = 0.0
-        var measured: Int32 = 0, readings: Int32 = 0
+        var measured: Int32 = 0, readings: Int32 = 0, known: Int32 = 0
         var heated = SIMD4<Int32>()
     }
 
@@ -90,6 +90,7 @@ public struct RodHistory: Equatable, Sendable {
             if let energy = series.wattHours[index] { next.wattHours += Double(energy); next.measured += 1 }
             if let water = series.waterC[index] { next.degrees += Double(water); next.readings += 1 }
             if let source = sources[index] { next.heated[source.rawValue] += 1 }
+            if series.waterC[index] != nil || sources[index] != nil { next.known += 1 }
             totals.append(next)
         }
         self.series = series
@@ -118,6 +119,9 @@ public struct RodHistory: Equatable, Sendable {
     /// Apart from what heated the water.
     public func hasSameValues(as other: RodHistory) -> Bool { series == other.series }
 
+    /// The end of the last quarter hour with values.
+    var end: Double? { totals.count > 1 ? Double(series.end) * RodSeries.length : nil }
+
     public var first: LocalDay? { totals.count > 1 ? LocalDay(seconds: Double(series.first) * RodSeries.length) : nil }
 
     /// Rounded to whole quarter hours.
@@ -144,9 +148,14 @@ public struct RodHistory: Equatable, Sendable {
 
     /// How much of the burner's time between two moments was over at a third. Nil where the water's history has holes, or misses too much of the burner for that much oil.
     func burnerShare(from start: Double, to end: Double, until time: Double, litres: Double) -> Double? {
-        // It burns about a litre an hour. In a cold week it can run without the water rising much, as in January 2023.
-        guard coverage(from: start, to: end) >= 0.95, let hours = sum(from: start, to: end).hours[.burner], litres <= 2 * hours else { return nil }
+        // It burns about a litre an hour.
+        guard let hours = burnerHours(from: start, to: end), litres <= 2 * hours else { return nil }
         return min(1, (sum(from: start, to: time).hours[.burner] ?? 0) / hours)
+    }
+
+    /// How long the boiler heated. Nil if it didn't, or where the water's history has holes.
+    func burnerHours(from start: Double, to end: Double) -> Double? {
+        coverage(from: start, to: end) >= 0.95 ? sum(from: start, to: end).hours[.burner] : nil
     }
 
     /// The share of a stretch for which the energy is known.
@@ -155,10 +164,10 @@ public struct RodHistory: Equatable, Sendable {
         return min(1, Double(total(end).measured - total(start).measured) * RodSeries.length / (end - start))
     }
 
-    private func coverage(from start: Double, to end: Double) -> Double {
+    func coverage(from start: Double, to end: Double) -> Double {
         let low = Int((start / RodSeries.length).rounded()), high = Int((end / RodSeries.length).rounded())
         guard high > low, low >= series.first, high <= series.end else { return 0 }
-        return Double(totals[high - series.first].readings - totals[low - series.first].readings) / Double(high - low)
+        return Double(totals[high - series.first].known - totals[low - series.first].known) / Double(high - low)
     }
 
     public func bars(_ detail: Detail, in viewport: Viewport) -> [RodBar] {

@@ -98,7 +98,7 @@ enum DebugLaunch {
         let first = LocalDay(.now).adding(-6600)
         var meter = 1000.0
         var entries = [OilEntry(id: "level", day: first.adding(6200), kind: .level, litres: 3000)]
-        for week in 0..<943 {
+        for week in 0..<940 {
             let day = first.adding(week * 7)
             entries.append(OilEntry(id: "\(week)", day: day, kind: .reading, litres: meter.rounded()))
             meter += 20 + 18 * cos(Double(day.month) / 6 * .pi)

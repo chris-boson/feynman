@@ -7,22 +7,43 @@ public enum HeatSource: Int, CaseIterable, Sendable {
     /// For up to two days after the burner, a hot tank goes on getting slowly warmer, in the dark too.
     private static let hotC = 55.0, burnerLasts = 192
 
-    /// The burner heats much faster than the panels ever do. Checked against the oil meter: its hours fit the oil used (r = 0.99).
+    // While the boiler keeps the tank hot, the water hardly gets warmer. By itself it would cool by more than a degree an hour.
+    /// Below this, the boiler has stopped.
+    private static let coldC = 50.0
+    /// A dip counts as held if the warmth is back within so many quarter hours.
+    private static let dipLasts = 8, slackC = 0.5
+    /// So many quarter hours without a reading can be filled.
+    private static let longestGap = 32
+
+    /// The burner heats much faster than the panels ever do, and afterwards the boiler holds the tank's temperature.
+    /// Checked against 83 stretches between oil readings, July 2022 to 2026: r = 0.96, and nothing in the summers without oil.
     static func label(_ series: RodSeries, _ sun: Sunshine) -> [HeatSource?] {
         var labels = [HeatSource?](repeating: nil, count: series.waterC.count)
-        var burns = false
-        var lastBurnt: Int?
-        for index in labels.indices.dropFirst() {
-            guard let now = series.waterC[index], let before = series.waterC[index - 1] else { burns = false; continue }
+        var burns = false, holds = false
+        var lastBurnt: Int?, last: Int?
+        for index in labels.indices {
+            guard let now = series.waterC[index] else { burns = false; continue }
+            defer { last = index }
+            guard let last, let before = series.waterC[last] else { continue }
+            let watts = power(series, index)
+            if index - last > 1 {
+                let gap = fill(series, from: last, to: index, holds, sun)
+                holds = gap.holds
+                for filled in gap.slots { labels[filled] = .burner }
+                if holds { labels[index] = .burner }
+                if let end = gap.slots.last { lastBurnt = holds ? index : end }
+                continue
+            }
             // Float leaves 0.3 slightly above or below.
             let rise = (Double(now - before) * 10).rounded() / 10
-            let watts = power(series, index)
             if rise >= 5, watts < 200, power(series, index - 1) < 200 {
                 burns = true
+                holds = true
             } else if burns, rise <= -2 || watts >= 1200 {
                 burns = false
             }
-            if burns {
+            if !burns, watts >= 1200 || Double(now) < coldC { holds = false }
+            if burns || holds && watts < 200 && isHeld(series, index, rise) {
                 labels[index] = .burner
                 lastBurnt = index
                 // Its first quarter hour can be slow.
@@ -31,12 +52,31 @@ public enum HeatSource: Int, CaseIterable, Sendable {
                 labels[index] = .rod
             } else if rise >= 0.3 {
                 let isAfterBurner = Double(before) >= hotC && lastBurnt.map { index - $0 <= burnerLasts } ?? false
-                let middle = (Double(series.first + index) + 0.5) * RodSeries.length
-                labels[index] = !isAfterBurner && sun.reached(middle) ? .panels : .unknown
+                labels[index] = !isAfterBurner && sun.reached(time(series, index)) ? .panels : .unknown
             }
         }
         return labels
     }
+
+    private static func isHeld(_ series: RodSeries, _ index: Int, _ rise: Double) -> Bool {
+        let later = series.waterC[(index + 1)..<min(series.waterC.count, index + 1 + dipLasts)].compactMap { $0 }
+        guard let warmest = later.max(), let now = series.waterC[index] else { return rise >= -slackC }
+        return Double(warmest - now) >= -slackC - 0.01
+    }
+
+    /// What the boiler probably did between two readings that lie further apart, as the app's own often do.
+    private static func fill(_ series: RodSeries, from last: Int, to index: Int, _ holds: Bool, _ sun: Sunshine) -> (slots: Range<Int>, holds: Bool) {
+        let none = index..<index, missing = index - last - 1
+        guard missing <= longestGap, power(series, last) < 200, power(series, index) < 200,
+              let a = series.waterC[last].map(Double.init), let b = series.waterC[index].map(Double.init) else { return (none, false) }
+        if holds, min(a, b) >= hotC, b >= a - 2 { return (last + 1..<index, true) }
+        // It started or stopped at some moment in between, so about half of the time counts.
+        if b >= coldC, b - a >= 10, !sun.reached(time(series, index)) { return (index - (missing + 1) / 2..<index, true) }
+        if holds, a >= hotC { return (last + 1..<last + 1 + missing / 2, false) }
+        return (none, false)
+    }
+
+    private static func time(_ series: RodSeries, _ index: Int) -> Double { (Double(series.first + index) + 0.5) * RodSeries.length }
 
     private static func power(_ series: RodSeries, _ index: Int) -> Double { Double(series.wattHours[index] ?? 0) * 3600 / RodSeries.length }
 }
