@@ -16,7 +16,9 @@ final class TimelineModel {
     private(set) var settled: Viewport
     /// The period that the picker marks; nil after a pinch.
     private(set) var span: StatisticsSpan?
-    var selection: Double?
+    private(set) var selection: Double?
+    /// Only one timeline has a selection at a time, so that a tap anywhere can clear it.
+    private static weak var selected: TimelineModel?
 
     /// It came to rest after someone moved it. Not observed, because a page that is out of sight would hear of it too late.
     @ObservationIgnored var arrived: () -> Void = {}
@@ -69,22 +71,37 @@ final class TimelineModel {
     }
 
     func drag(by seconds: Double) {
+        clearSelection()
         viewport = viewport.moved(by: seconds, in: limits)
         wasMoved = true
         changed()
     }
 
     func zoom(by factor: Double, keeping time: Double, at share: Double) {
+        clearSelection()
         if abs(factor - 1) > 0.001 { span = nil }
         viewport = viewport.zoomed(to: viewport.span / factor, keeping: time, at: share, in: limits)
         wasMoved = true
         changed()
     }
 
-    /// Selects a place; a second tap on it lets go.
+    /// Selects a place. The next tap lets go of it, wherever it is.
     func tap(at share: Double) {
-        let place = content.place(at: viewport.time(at: share), in: viewport)
-        selection = place == selection ? nil : place
+        let hadSelection = selection != nil
+        Self.tappedElsewhere()
+        guard !hadSelection else { return }
+        selection = content.place(at: viewport.time(at: share), in: viewport)
+        Self.selected = self
+    }
+
+    static func tappedElsewhere() {
+        selected?.clearSelection()
+        selected = nil
+    }
+
+    // Not with every move of a finger, because each change lays out the text again.
+    private func clearSelection() {
+        if selection != nil { selection = nil }
     }
 
     // MARK: Shortcuts
