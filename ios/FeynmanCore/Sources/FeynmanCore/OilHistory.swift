@@ -4,17 +4,14 @@ public struct OilBar: Equatable, Sendable {
     public let start: Double
     public let end: Double
     public let litres: Double
-    /// At least partly after the last reading of the meter.
-    public var isEstimated = false
-    /// From times between two readings that only partly lie in here. The meter knows their sum, but not which day it belongs to.
-    public var splitLitres = 0.0
-    /// A reading in the middle of a month hardly matters to its sum.
-    public var isSplit: Bool { !isEstimated && splitLitres > 0.1 * litres }
-    /// What isn't the meter's own number can be off by about a third.
-    public var estimatedRange: ClosedRange<Double> {
-        let error = (isEstimated ? litres : splitLitres) / 3
-        return litres - error...litres + error
-    }
+    /// The part that isn't the meter's own number: from times between two readings that only partly lie in here, and since the last reading.
+    public var estimatedLitres = 0.0
+    /// Of that, what came after the last reading.
+    public var openLitres = 0.0
+    /// A reading in the middle of a month hardly matters to a year.
+    public var isEstimated: Bool { estimatedLitres > 0.1 * litres }
+    /// Estimates for days and weeks can be off by about a third.
+    public var estimatedRange: ClosedRange<Double> { litres - estimatedLitres / 3...litres + estimatedLitres / 3 }
     public var day: LocalDay { LocalDay(seconds: start) }
 }
 
@@ -173,7 +170,8 @@ public struct OilHistory: Equatable, Sendable {
     }
 
     private static func bar(_ meter: Meter, _ start: Double, _ end: Double) -> OilBar {
-        OilBar(start: start, end: end, litres: meter.at(end) - meter.at(start), isEstimated: isEstimated(meter, start, end), splitLitres: meter.split(start, end))
+        let open = meter.estimated(until: end) - meter.estimated(until: start)
+        return OilBar(start: start, end: end, litres: meter.at(end) - meter.at(start), estimatedLitres: meter.split(start, end) + open, openLitres: open)
     }
 
     /// For any stretch. Nil where nothing is known.
@@ -183,15 +181,6 @@ public struct OilHistory: Equatable, Sendable {
     public func readings(around start: Double, _ end: Double) -> (first: LocalDay, last: LocalDay, litres: Double)? {
         guard let a = meter.points.last(where: { $0.time <= start }) ?? meter.points.first, let b = meter.points.first(where: { $0.time >= end }), a.time < b.time else { return nil }
         return (LocalDay(seconds: a.time), LocalDay(seconds: b.time), b.meter - a.meter)
-    }
-
-    private static func isEstimated(_ meter: Meter, _ start: Double, _ end: Double) -> Bool {
-        if let open = meter.open, end > open.lowerBound {
-            // A few hours after a reading don't make a whole year an estimate.
-            let all = meter.at(end) - meter.at(start)
-            return start >= open.lowerBound || all <= 0 || meter.at(end) - meter.at(open.lowerBound) > 0.1 * all
-        }
-        return false
     }
 
     private static func used(_ meter: Meter, _ start: Double, _ end: Double) -> Double? {
