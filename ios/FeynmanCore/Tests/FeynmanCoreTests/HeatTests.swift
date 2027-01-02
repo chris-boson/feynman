@@ -30,16 +30,16 @@ final class HeatTests: XCTestCase {
         XCTAssertEqual(oil.months.map(\.litres).reduce(0, +), 106, accuracy: 0.001)
     }
 
-    func testOnlyTheSplitBetweenReadingsIsEstimated() throws {
+    func testOnlyOilThatNeitherMeterNorWaterShowIsEstimated() throws {
         let oil = OilHistory(readings, water: water())
         func bar(_ from: String, _ to: String) throws -> OilBar { try XCTUnwrap(oil.bar(from: day(from).start, to: day(to).start)) }
         let whole = try bar("2025-12-22", "2026-01-11")
         XCTAssertFalse(whole.isEstimated)
         XCTAssertEqual(whole.estimatedRange, 106...106)
         let single = try bar("2026-01-01", "2026-01-02")
-        XCTAssertTrue(single.isEstimated)
-        XCTAssertEqual(single.estimatedLitres, 2, accuracy: 0.001)
-        XCTAssertEqual(single.openLitres, 0)
+        // The burner shows in the water's temperature.
+        XCTAssertFalse(single.isEstimated)
+        XCTAssertEqual(single.estimatedLitres, 0)
         // One whole stretch, and a part of the one before.
         let mixed = try bar("2025-12-31", "2026-01-11")
         XCTAssertEqual(mixed.estimatedLitres, 10, accuracy: 0.001)
@@ -65,12 +65,12 @@ final class HeatTests: XCTestCase {
 
     func testEstimatesTheOilSinceTheLastReading() {
         let oil = OilHistory(inJanuary, water: water()), estimate = oil.estimate!
-        // Of the two hours on the second day, none is after noon.
-        XCTAssertEqual(estimate.litres, 0)
+        // The whole day of the reading counts as after it: two hours.
+        XCTAssertGreaterThan(estimate.litres, 1)
         XCTAssertEqual(estimate.knownShare, 1)
         let early = OilHistory([inJanuary[0]] + [reading("2026-01-01", 0)], water: water())
-        let hours = water().burner(from: day("2026-01-01").start + 12 * 3600, to: day("2026-01-11").start)
-        XCTAssertEqual(hours.hours, 2)
+        let hours = water().burner(from: day("2026-01-01").start, to: day("2026-01-11").start)
+        XCTAssertEqual(hours.hours, 3)
         // A new house begins with half a litre an hour and up to as much again in the cold.
         XCTAssertEqual(early.estimate!.litres, 0.5 * hours.hours + 0.5 * hours.cold, accuracy: 0.001)
         XCTAssertEqual(early.estimate!.range.upperBound - early.estimate!.litres, 0.16 * 20, accuracy: 0.001)
@@ -85,7 +85,7 @@ final class HeatTests: XCTestCase {
         XCTAssertLessThan(rate, 1.5)
         XCTAssertEqual(history.used(from: day("2026-01-04").start, to: day("2026-01-05").start)!, rate, accuracy: 0.001)
         XCTAssertEqual(history.days.map(\.openLitres).reduce(0, +), rate, accuracy: 0.001)
-        XCTAssertEqual(history.years.last!.litres - history.bar(from: day("2026-01-01").start, to: day("2026-01-06").start)!.estimatedLitres, 1.5, accuracy: 0.001)
+        XCTAssertEqual(history.years.last!.litres - history.bar(from: day("2026-01-01").start, to: day("2026-01-06").start)!.openLitres, 1.5, accuracy: 0.001)
         XCTAssertEqual(history.years.last!.litres, 1.5 + rate, accuracy: 0.001)
         XCTAssertEqual(history.last, day("2026-01-02"))
     }
@@ -100,8 +100,7 @@ final class HeatTests: XCTestCase {
         }))
         let readings = (0...5).map { OilEntry(id: "\($0)", day: day("2026-01-01").adding($0 * 10), kind: .reading, litres: Double($0) * 120) }
         let oil = OilHistory(readings, water: RodHistory(series))
-        // Nine days and the evening of the tenth, which doesn't burn.
-        XCTAssertEqual(oil.estimate!.litres, 9 * 8 * 1.5, accuracy: 5)
+        XCTAssertEqual(oil.estimate!.litres, 10 * 8 * 1.5, accuracy: 5)
     }
 
     func testANewReadingReplacesTheEstimate() {
@@ -112,6 +111,47 @@ final class HeatTests: XCTestCase {
 
     func testDoesNotEstimateFromAFewReadings() {
         XCTAssertNil(OilHistory(inJanuary, water: water(missing: 200..<800)).estimate)
+    }
+
+    /// The burner starts at seven each day and keeps the water hot until two in the afternoon.
+    private func mornings(_ count: Int, missing: Range<Int> = 0..<0) -> RodHistory {
+        var series = RodSeries()
+        let first = Int(day("2026-01-01").start / 900)
+        series.merge(Dictionary(uniqueKeysWithValues: (0..<96 * count - 40).filter { !missing.contains($0) }.map { index in
+            let run = index % 96 - 28
+            return (first + index, RodSample(wattHours: 0, waterC: (0..<28).contains(run) ? min(60, 30 + 6 * Double(run)) + 0.05 * Double(run) : 24))
+        }))
+        return RodHistory(series)
+    }
+
+    func testEveryHourOfTheBurnerInTheWaterHasABar() {
+        let water = mornings(5), start = day("2026-01-01").start, last = day("2026-01-05")
+        let before = [reading("2026-01-01", 0), reading("2026-01-03", 14)]
+        func entered(_ hour: Double?) -> OilEntry { OilEntry(id: "last", day: last, kind: .reading, litres: 30, time: hour.map { last.start + $0 * 3600 }) }
+        for readings in [before, before + [entered(nil)], before + [entered(9.1)], before + [entered(14.2)]] {
+            let oil = OilHistory(readings, water: water)
+            for hour in stride(from: start, to: water.end!, by: 3600) {
+                let burnt = water.burner(from: hour, to: hour + 3600).hours, bar = oil.bar(from: hour, to: hour + 3600)
+                XCTAssertEqual(burnt > 0, (bar?.litres ?? 0) > 0.001, "\(readings.count) \((hour - start) / 3600)")
+                XCTAssertEqual(bar?.estimatedLitres ?? 0, 0, accuracy: 0.001)
+            }
+        }
+    }
+
+    func testOilWithoutReadingsOfTheWaterIsEstimated() {
+        let oil = OilHistory([reading("2026-01-01", 0), reading("2026-01-03", 14)], water: mornings(5, missing: 96 + 30..<96 + 80))
+        let second = oil.bar(from: day("2026-01-02").start, to: day("2026-01-03").start)!
+        XCTAssertGreaterThan(second.estimatedLitres, 0.5 * second.litres)
+        // The meter knows the sum.
+        XCTAssertEqual(oil.bar(from: day("2026-01-01").start, to: day("2026-01-03").start)!.estimatedLitres, 0)
+    }
+
+    func testTheTimeOfAReadingCountsOnlyOnItsDay() throws {
+        var entry = OilEntry(id: "a", day: day("2026-01-05"), kind: .reading, litres: 1, time: day("2026-01-05").start + 3600)
+        XCTAssertEqual(entry.moment, entry.time)
+        XCTAssertEqual(try JSONDecoder().decode(OilEntry.self, from: JSONEncoder().encode(entry)), entry)
+        entry.day = day("2026-01-04")
+        XCTAssertEqual(entry.moment, day("2026-01-04").start)
     }
 
     func testPartOfADayGetsThePanelsHeatBySunshine() {

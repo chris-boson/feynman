@@ -74,6 +74,8 @@ public struct RodBar: Equatable, Sendable {
 public struct RodHistory: Equatable, Sendable {
     private struct Sum: Equatable, Sendable {
         var wattHours = 0.0, estimatedWh = 0.0, degrees = 0.0
+        /// The burner's hours that no reading shows.
+        var guessedHours = 0.0
         var burner = BurnerTime()
         var measured: Int32 = 0, readings: Int32 = 0, known: Int32 = 0
         var heated = SIMD8<Int32>()
@@ -121,6 +123,7 @@ public struct RodHistory: Equatable, Sendable {
                 let hours = Double(burner) / 4
                 next.known += 1
                 next.burner.hours += hours
+                if sources[index] != .burner { next.guessedHours += hours }
                 next.burner.cold += hours * Double(labels.cold[index])
                 next.burner.heatingUp += Double(labels.heatingUp[index]) / 4
             }
@@ -182,6 +185,8 @@ public struct RodHistory: Equatable, Sendable {
 
     /// How much of the burner's time between two moments was over at a third. Nil where too little is known, or far too little of the burner for that much oil.
     func burnerShare(from start: Double, to end: Double, until time: Double, litres: Double) -> Double? {
+        // The meter can be read a little later than the water.
+        let known = self.end ?? end, end = end - known < 6 * 3600 ? min(end, max(start, known)) : end
         let hours = burner(from: start, to: end).hours
         // It burns about a litre an hour.
         guard coverage(from: start, to: end) >= 0.95, hours > 0, litres <= 2 * hours else { return nil }
@@ -189,6 +194,12 @@ public struct RodHistory: Equatable, Sendable {
     }
 
     func burner(from start: Double, to end: Double) -> BurnerTime { total(max(start, end)).burner - total(start).burner }
+
+    /// How much of the burner's time in a stretch doesn't show in the water's temperature, because readings are missing.
+    func guessedShare(from start: Double, to end: Double) -> Double {
+        let a = total(start), b = total(max(start, end)), hours = b.burner.hours - a.burner.hours
+        return hours > 0.001 ? min(1, max(0, (b.guessedHours - a.guessedHours) / hours)) : 0
+    }
 
     /// The share of a stretch with readings of the water.
     func readShare(from start: Double, to end: Double) -> Double { share(from: start, to: end) { $0.readings } }

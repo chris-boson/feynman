@@ -12,7 +12,7 @@ public struct HeatBar: Equatable, Sendable {
     public let rodWh: Double?
     /// While nobody measured the rod.
     public let estimatedRodWh: Double
-    /// The part of the burner's heat that isn't the oil meter's own number.
+    /// The part of the burner's heat for which neither the meter nor the water tells when it was.
     public let estimatedBurnerWh: Double
     public let isBurnerEstimated: Bool
     public let panels: PanelHeat.Estimate?

@@ -280,9 +280,9 @@ struct HeatingTimelineView: View {
         case .water: return nil
         case .heat:
             guard let bar = selectedTime.flatMap({ content.heatBar(at: $0, in: model.shown) }) else {
-                return "Burner from the oil meter, rod measured. Paler parts are estimated, solar panels always."
+                return "Burner from the oil and the water temperature, rod measured. Paler parts are estimated, solar panels always."
             }
-            let burner = (bar.burnerWh ?? 0) <= 0 ? "" : bar.estimatedBurnerWh > 0.99 * (bar.burnerWh ?? 0) ? "Burner: estimated, see oil. " : bar.isBurnerEstimated ? "Burner: partly estimated, see oil. " : "Burner: oil meter. "
+            let burner = (bar.burnerWh ?? 0) <= 0 ? "" : bar.estimatedBurnerWh > 0.99 * (bar.burnerWh ?? 0) ? "Burner: estimated, see oil. " : bar.estimatedBurnerWh > 0.1 * (bar.burnerWh ?? 0) ? "Burner: partly estimated, see oil. " : "Burner: seen in the water or on the meter. "
             let rod = bar.estimatedRodWh > 0.1 * (bar.rodWh ?? 0) ? "Rod: estimated. " : bar.rodWh == nil ? "" : "Rod: measured. "
             return burner + rod + (bar.panels.map { "Panels: from the solar power, \(Format.energy($0.low)) to \(Format.energy($0.high))." } ?? "")
         case .rod:
@@ -293,13 +293,17 @@ struct HeatingTimelineView: View {
             return bar.wattHours == nil ? "No readings." : "Measured."
         case .oil:
             guard let bar = selectedTime.flatMap({ content.oilBar(at: $0, in: model.shown) }) else {
-                return "Full color: between two meter readings. Paler: split between two readings, or after the last one, so estimated."
+                return "Full color: the meter or the water temperature shows it. Paler: estimated, because readings of the water are missing."
             }
-            if bar.openLitres > 0.1 * bar.litres { return "After the last meter reading, estimated from the burner's hours. Your next reading corrects it." }
-            guard bar.isEstimated else { return "From your meter readings." }
-            guard bar.estimatedLitres > 0.99 * bar.litres, let around = oil.history.readings(around: bar.start, bar.end) else { return "\(Format.litres(bar.litres - bar.estimatedLitres)) from complete times between meter readings, the rest is estimated." }
+            let isGuessed = bar.estimatedLitres > 0.1 * bar.litres
+            if bar.openLitres > 0.1 * bar.litres {
+                return (isGuessed ? "Partly without readings of the water, so estimated. " : "From the burner seen in the water temperature. ") + "Your next meter reading corrects the litres."
+            }
+            guard let around = oil.history.readings(around: bar.start, bar.end), around.litres > bar.litres + 0.5 else {
+                return isGuessed ? "From your meter readings; a part is estimated, because readings of the water are missing." : "From your meter readings."
+            }
             let days = [around.first, around.last].map { $0.date.text(.dateTime.day().month().year()) }
-            return "The meter: \(Format.litres(around.litres)) from \(days[0]) to \(days[1]). Only the split over this time is estimated."
+            return "The meter: \(Format.litres(around.litres)) from \(days[0]) to \(days[1]), " + (isGuessed ? "split by estimates, because readings of the water are missing." : "split by the burner seen in the water temperature.")
         }
     }
 
@@ -323,7 +327,7 @@ struct HeatingTimelineView: View {
         "What heated the water is estimated from how its temperature changes. Water that stays hot by itself counts as heated by the burner. "
             + "A line in two colors: the rod ran, and the panels probably helped, judging by the sun, the temperature outside and how warm the tank already was. "
             + "Where readings of the water are missing, a small model that learned from the other years estimates the burner, also from the weather and the house's electricity. "
-            + "Burner: rooms and hot water, 10 kWh per litre and 85 % efficiency. Oil between two meter readings is the meter's own sum, split by the burner's hours. Only whole times between readings are drawn in full color. Paler parts are estimated. Those of the heating rod don't count in the costs and savings. "
+            + "Burner: rooms and hot water, 10 kWh per litre and 85 % efficiency. Oil between two meter readings is the meter's own sum, split by the burner's hours in the water temperature. Since the last one, those hours and the usual litres for each give the oil, until the next reading corrects it. Paler parts are estimated, because readings of the water are missing. Those of the heating rod don't count in the costs and savings. "
             + "Solar panels: estimated from the solar power of each day and hour, so short stretches are only rough. Temperature and rod: \(origin)"
     }
 }

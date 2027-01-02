@@ -4,14 +4,16 @@ public struct OilBar: Equatable, Sendable {
     public let start: Double
     public let end: Double
     public let litres: Double
-    /// The part that isn't the meter's own number: from times between two readings that only partly lie in here, and since the last reading.
+    /// The part about which neither the meter nor the water's temperature tells when it was burnt.
     public var estimatedLitres = 0.0
-    /// Of that, what came after the last reading.
+    /// What came after the last reading. The next one corrects it.
     public var openLitres = 0.0
+    /// Both of them, without counting anything twice.
+    public var unsureLitres = 0.0
     /// A reading in the middle of a month hardly matters to a year.
-    public var isEstimated: Bool { estimatedLitres > 0.1 * litres }
+    public var isEstimated: Bool { unsureLitres > 0.1 * litres }
     /// Estimates for days and weeks can be off by about a third.
-    public var estimatedRange: ClosedRange<Double> { litres - estimatedLitres / 3...litres + estimatedLitres / 3 }
+    public var estimatedRange: ClosedRange<Double> { litres - unsureLitres / 3...litres + unsureLitres / 3 }
     public var day: LocalDay { LocalDay(seconds: start) }
 }
 
@@ -57,8 +59,7 @@ public struct OilHistory: Equatable, Sendable {
         init(points: [Point], water: RodHistory) {
             self.points = points
             self.water = water
-            // Nobody knows at what time of the day the meter was read.
-            let start = (points.last?.time ?? .infinity) + 12 * 3600
+            let start = points.last?.time ?? .infinity
             open = water.end.flatMap { $0 > start && water.coverage(from: start, to: $0) >= Meter.leastKnown ? start...$0 : nil }
             openLitres = open.map { BurnerRate(points.map { ($0.time, $0.meter) }, water).litres(water.burner(from: $0.lowerBound, to: $0.upperBound)) } ?? 0
         }
@@ -77,17 +78,23 @@ public struct OilHistory: Equatable, Sendable {
                 if points[middle].time <= time { low = middle } else { high = middle }
             }
             let a = points[low], b = points[high]
-            let share = water.burnerShare(from: a.time, to: b.time, until: time, litres: b.meter - a.meter) ?? (time - a.time) / (b.time - a.time)
-            return a.meter + (b.meter - a.meter) * share
+            return a.meter + (b.meter - a.meter) * (burnerShare(a, b, until: time) ?? (time - a.time) / (b.time - a.time))
         }
 
-        /// Litres from stretches between readings that are cut off at the start or the end.
-        func split(_ start: Double, _ end: Double) -> Double {
-            guard let first = points.first, let last = points.last, points.count > 1 else { return 0 }
-            let start = max(start, first.time), end = min(end, last.time)
-            guard start < end else { return 0 }
-            let next = points.first { $0.time >= start }!.time, before = points.last { $0.time <= end }!.time
-            return next > before ? at(end) - at(start) : at(next) - at(start) + at(end) - at(before)
+        private func burnerShare(_ a: Point, _ b: Point, until time: Double) -> Double? {
+            water.burnerShare(from: a.time, to: b.time, until: time, litres: b.meter - a.meter)
+        }
+
+        /// Between two readings the meter knows the sum. When a part of it was burnt shows only where there are readings of the water.
+        func guessed(_ start: Double, _ end: Double) -> Double {
+            guard let first = points.first, let last = points.last, points.count > 1, start < last.time, end > first.time else { return 0 }
+            let low = max(0, (points.firstIndex { $0.time > start } ?? 1) - 1), high = min(points.count - 2, (points.lastIndex { $0.time < end } ?? 0))
+            // All stretches in between are complete.
+            return Set([low, high]).reduce(0) { sum, index in
+                let a = points[index], b = points[index + 1], from = max(start, a.time), to = min(end, b.time)
+                guard from < to, from > a.time || to < b.time else { return sum }
+                return sum + (at(to) - at(from)) * (burnerShare(a, b, until: to) == nil ? 1 : water.guessedShare(from: from, to: to))
+            }
         }
 
         func estimated(until time: Double) -> Double {
@@ -109,10 +116,9 @@ public struct OilHistory: Equatable, Sendable {
     public init(_ entries: [OilEntry] = [], water: RodHistory = RodHistory()) {
         var points: [Point] = []
         for entry in entries where entry.kind == .reading {
-            let time = entry.day.start
             // The last one of a day counts. A meter that went backwards is a typing error, which the app points out.
-            if points.last?.time == time { points.removeLast() }
-            points.append(Point(time: time, meter: max(entry.litres, points.last?.meter ?? 0)))
+            if let last = points.last, LocalDay(seconds: last.time) == entry.day { points.removeLast() }
+            points.append(Point(time: entry.moment, meter: max(entry.litres, points.last?.meter ?? 0)))
         }
         let meter = Meter(points: points, water: water)
         self.meter = meter
@@ -170,8 +176,9 @@ public struct OilHistory: Equatable, Sendable {
     }
 
     private static func bar(_ meter: Meter, _ start: Double, _ end: Double) -> OilBar {
-        let open = meter.estimated(until: end) - meter.estimated(until: start)
-        return OilBar(start: start, end: end, litres: meter.at(end) - meter.at(start), estimatedLitres: meter.split(start, end) + open, openLitres: open)
+        let open = meter.estimated(until: end) - meter.estimated(until: start), guessed = meter.guessed(start, end)
+        let openGuessed = meter.open.map { open * meter.water.guessedShare(from: max(start, $0.lowerBound), to: min(end, $0.upperBound)) } ?? 0
+        return OilBar(start: start, end: end, litres: meter.at(end) - meter.at(start), estimatedLitres: guessed + openGuessed, openLitres: open, unsureLitres: guessed + open)
     }
 
     /// For any stretch. Nil where nothing is known.
@@ -206,7 +213,7 @@ public struct OilHistory: Equatable, Sendable {
         var start = HeatingYear.first(of: LocalDay(seconds: first.time))
         while start.start < meter.end ?? last.time {
             let end = start.adding(1, .year)
-            let isComplete = first.time <= start.start && last.time >= end.start
+            let isComplete = LocalDay(seconds: first.time) <= start && last.time >= end.start
             years.append(HeatingYear(first: start, litres: meter.at(end.start) - meter.at(start.start), isComplete: isComplete))
             start = end
         }
@@ -216,6 +223,6 @@ public struct OilHistory: Equatable, Sendable {
     private static func level(_ entries: [OilEntry], _ meter: Meter) -> Double? {
         guard let known = entries.last(where: { $0.kind == .level }), let last = meter.end else { return nil }
         let delivered = entries.filter { $0.kind == .delivery && $0.day > known.day }.map(\.litres).reduce(0, +)
-        return max(0, known.litres + delivered - (meter.at(last) - meter.at(known.day.start)))
+        return max(0, known.litres + delivered - (meter.at(last) - meter.at(known.moment)))
     }
 }
