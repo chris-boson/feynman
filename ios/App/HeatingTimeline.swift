@@ -269,9 +269,9 @@ struct HeatingTimelineView: View {
 
     private var note: String {
         "What heated the water is estimated from how its temperature changes. Water that stays hot by itself counts as heated by the burner. "
-            + "A line in two colors: the rod ran, and in such strong sun the panels probably helped. "
+            + "A line in two colors: the rod ran, and the panels probably helped, because the sun was strong or they warmed the water by themselves that day. "
             + "Burner: rooms and hot water, 10 kWh per litre and 85 % efficiency. Oil follows the burner's hours between two meter readings; paler bars are estimated since the last one. "
-            + "Solar panels: estimated from each day's solar power, so single days are only rough. Temperature and rod: \(origin)"
+            + "Solar panels: estimated from the solar power of each day and hour, so short stretches are only rough. Temperature and rod: \(origin)"
     }
 }
 

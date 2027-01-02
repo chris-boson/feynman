@@ -57,7 +57,22 @@ public enum HeatSource: Int, CaseIterable, Sendable {
                 labels[index] = !isAfterBurner && sun.reached(time(series, index)) ? .panels : .unknown
             }
         }
+        addPanels(to: &labels, series, sun)
         return labels
+    }
+
+    /// If the panels warmed the water by themselves that day, they probably did beside the rod too, unless the sun was lower then.
+    /// Right after the rod, the water went on warming on 75 % of such days, and on 36 % of the others.
+    private static func addPanels(to labels: inout [HeatSource?], _ series: RodSeries, _ sun: Sunshine) {
+        func day(_ index: Int) -> Int { Int(time(series, index) / 86_400) }
+        var lowest: [Int: Double] = [:]
+        for index in labels.indices.dropFirst() where labels[index] == .panels && labels[index - 1] == .panels {
+            lowest[day(index)] = min(lowest[day(index)] ?? 90, Sunshine.height(at: time(series, index)))
+        }
+        for index in labels.indices where labels[index] == .rod {
+            guard let needed = lowest[day(index)], sun.reached(time(series, index)), Sunshine.height(at: time(series, index)) >= needed else { continue }
+            labels[index] = .rodAndPanels
+        }
     }
 
     private static func isHeld(_ series: RodSeries, _ index: Int, _ rise: Double) -> Bool {

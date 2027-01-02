@@ -54,11 +54,6 @@ public struct RodBar: Equatable, Sendable {
     public var waterRange: ClosedRange<Double>?
     /// How long each source heated the water.
     public let hours: [HeatSource: Double]
-    /// Nil if they didn't.
-    var panelHours: Double? {
-        let parts = [HeatSource.panels, .rodAndPanels].compactMap { hours[$0] }
-        return parts.isEmpty ? nil : parts.reduce(0, +)
-    }
     public var day: LocalDay { LocalDay(seconds: start) }
     public var middle: Double { (start + end) / 2 }
 }

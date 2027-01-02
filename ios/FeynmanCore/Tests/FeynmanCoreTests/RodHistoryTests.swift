@@ -161,11 +161,14 @@ final class HeatSourceTests: XCTestCase {
         XCTAssertEqual(sources("2024-12-20T11:00:00Z", solar: 15_000), [nil, .rod])
     }
 
-    func testCountsThePanelsBesideTheRod() {
-        let both = history("2024-06-10T11:00:00Z", [(40, 0), (41, 0), (45, 2000), (49, 2000)], sun: sun("2024-06-10", solar: 40_000)).days[0]
-        XCTAssertEqual(both.hours, [.panels: 0.25, .rodAndPanels: 0.5])
-        XCTAssertEqual(both.panelHours, 0.75)
-        XCTAssertNil(history("2024-06-10T11:00:00Z", [(40, 0), (44, 2000)]).days[0].panelHours)
+    func testPanelsSeenThatDayAlsoHelpTheRod() {
+        // Seen an hour before noon, so they help around noon, but not in the evening.
+        let seen: [(Double?, Double)] = [(40, 0), (40.5, 0), (41, 0), (45, 2000)]
+        XCTAssertEqual(sources(history("2026-09-27T10:00:00Z", seen)), [nil, .panels, .panels, .rodAndPanels])
+        let evening = Array(repeating: (Double?.some(41), 0.0), count: 20) + [(45, 2000)]
+        XCTAssertEqual(sources(history("2026-09-27T10:00:00Z", Array(seen.prefix(3)) + evening)).last ?? nil, HeatSource.rod)
+        // A single rise can be chance.
+        XCTAssertEqual(sources(history("2026-09-27T10:00:00Z", [(40, 0), (40.5, 0), (45, 2000)])), [nil, .panels, .rod])
     }
 
     func testAHotTankGoesOnWarmingAfterTheBurner() {
