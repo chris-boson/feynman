@@ -62,7 +62,7 @@ public enum HeatSource: Int, CaseIterable, Sendable {
     }
 
     /// If the panels warmed the water by themselves that day, they probably did beside the rod too, unless the sun was lower then.
-    /// Right after the rod, the water went on warming on 75 % of such days, and on 36 % of the others.
+    /// Right after the rod, the water went on warming on 76 % of such days, and on 37 % of the others.
     private static func addPanels(to labels: inout [HeatSource?], _ series: RodSeries, _ sun: Sunshine) {
         func day(_ index: Int) -> Int { Int(time(series, index) / 86_400) }
         var lowest: [Int: Double] = [:]
